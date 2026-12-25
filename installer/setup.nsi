@@ -4,7 +4,7 @@ Unicode true
 !include x64.nsh
 !include WinVer.nsh
 !define NAME "IT Toolbox"
-!define VER "1.0.1"
+!searchparse /file "..\src\ITToolbox.csproj" "<Version>" VER "</Version>"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox"
 Name "${NAME}"
 OutFile "..\dist\ITToolbox-Setup.exe"

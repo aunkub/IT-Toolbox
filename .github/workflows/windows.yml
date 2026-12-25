@@ -91,7 +91,7 @@ jobs:
           if (Get-NetFirewallRule -DisplayName 'IT Toolbox remote' -ErrorAction SilentlyContinue) { throw 'firewall rules left behind' }
           if ($code) { throw "$code remote checks failed" }
 
-  release: # เพิ่มเลข VER ใน installer/setup.nsi แล้ว push main = ออกเวอร์ชันใหม่เมื่อทดสอบผ่านทุกเครื่อง
+  release: # เพิ่มเลข Version ใน src/ITToolbox.csproj แล้ว push main = ออกเวอร์ชันใหม่เมื่อทดสอบผ่านทุกเครื่อง
     needs: [test, remote]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -107,7 +107,7 @@ jobs:
           name: windows-2022
           path: art
       - run: |
-          v="v$(sed -n 's/^!define VER "\([0-9.]*\)".*/\1/p' installer/setup.nsi)"
+          v="v$(sed -n 's:.*<Version>\([0-9.]*\)</Version>.*:\1:p' src/ITToolbox.csproj)"
           [ "$v" != v ]
           if gh release view "$v" >/dev/null 2>&1; then echo "$v already released"; exit 0; fi
           cp art/dist/ITToolbox-Setup.exe . && zip ITToolbox-Setup.zip ITToolbox-Setup.exe
