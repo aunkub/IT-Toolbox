@@ -100,7 +100,7 @@ namespace ITToolbox
             foreach (var (i, size) in all.Take(max))
             {
                 bool dirRow = i is DirectoryInfo && !IsLink(i);
-                t.Rows.Add(false, i.Name, i is FileInfo ? TypeName(i.Extension) : dirRow ? "โฟลเดอร์" : "ลิงก์", Util.Mb(size), size * 100 / total, i.LastWriteTime, i.FullName, i.FullName, depth, dirRow ? "▸" : "");
+                t.Rows.Add(false, i.Name, i is FileInfo ? TypeName(i.Extension) : dirRow ? "โฟลเดอร์" : "ลิงก์", Util.Mb(size), size * 100 / total, i.LastWriteTime, i.FullName, i.FullName, depth, dirRow ? "▶" : "");
             }
             if (all.Count > max) { var rest = all.Skip(max).Sum(i => i.size); t.Rows.Add(false, $"… อีก {all.Count - max:N0} รายการที่เล็กกว่า", "", Util.Mb(rest), rest * 100 / total, DBNull.Value, "", "", depth, ""); }
             return t;
@@ -109,10 +109,10 @@ namespace ITToolbox
         public static void Toggle(DiskScan r, DataTable t, DataRow row)
         {
             int at = t.Rows.IndexOf(row); long depth = (long)row["_depth"];
-            if ((string)row["_arrow"] == "▾") { while (at + 1 < t.Rows.Count && (long)t.Rows[at + 1]["_depth"] > depth) t.Rows.RemoveAt(at + 1); row["_arrow"] = "▸"; return; }
+            if ((string)row["_arrow"] == "▼") { while (at + 1 < t.Rows.Count && (long)t.Rows[at + 1]["_depth"] > depth) t.Rows.RemoveAt(at + 1); row["_arrow"] = "▶"; return; }
             if ((string)row["_arrow"] == "") return;
             foreach (DataRow c in Children(r, (string)row["_path"], (int)depth + 1, 500).Rows) { var n = t.NewRow(); n.ItemArray = c.ItemArray; t.Rows.InsertAt(n, ++at); }
-            row["_arrow"] = "▾";
+            row["_arrow"] = "▼";
         }
         public static bool Inside(string path, string dir) => path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
         /// <summary>หลังลบ: เอาแถวที่หายไปออก และปรับขนาดของโฟลเดอร์แม่ทุกชั้น</summary>

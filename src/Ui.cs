@@ -164,7 +164,7 @@ namespace ITToolbox
             Grid = new DataGrid { AutoGenerateColumns = true, EnableRowVirtualization = true, ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader };
             VirtualizingPanel.SetScrollUnit(Grid, ScrollUnit.Pixel);
             Grid.AutoGeneratingColumn += Column; Grid.MouseDoubleClick += (o, e) => { if (Grid.SelectedItem is DataRowView r && InRow(e.OriginalSource)) OnOpen?.Invoke(r); };
-            Grid.PreviewKeyDown += (o, e) => { if (OnToggle != null && (e.Key == Key.Right || e.Key == Key.Left) && Selected is DataRowView n && (string)n["_arrow"] == (e.Key == Key.Right ? "▸" : "▾")) { e.Handled = true; OnToggle(n); return; } if (e.Key == Key.Enter && Grid.SelectedItem is DataRowView r) { e.Handled = true; OnOpen?.Invoke(r); } };
+            Grid.PreviewKeyDown += (o, e) => { if (OnToggle != null && (e.Key == Key.Right || e.Key == Key.Left) && Selected is DataRowView n && (string)n["_arrow"] == (e.Key == Key.Right ? "▶" : "▼")) { e.Handled = true; OnToggle(n); return; } if (e.Key == Key.Enter && Grid.SelectedItem is DataRowView r) { e.Handled = true; OnOpen?.Invoke(r); } };
             SetRow(Grid, 1); Children.Add(Grid);
 
             _emptyText = UI.Text(emptyText, 14, UI.Br("Mute")); _emptyText.HorizontalAlignment = HorizontalAlignment.Center; _emptyText.TextAlignment = TextAlignment.Center; _emptyText.Margin = new Thickness(0, 14, 0, 0);

@@ -97,9 +97,12 @@ namespace ITToolbox
                 Point a = new Point(e.A.Pos.X + (left ? 26 : W - 26), e.A.Pos.Y + my), b = new Point(e.B.Pos.X + (right ? 22 : W - 22), e.B.Pos.Y + my);
                 double dx = right || left ? Math.Max(60, Math.Abs(b.X - a.X) * .5) : 110; int d1 = left ? -1 : 1, d2 = right ? -1 : 1;
                 Point c1 = new Point(a.X + dx * d1, a.Y), c2 = new Point(b.X + dx * d2, b.Y);
-                var g = new PathGeometry(new[] { new PathFigure(a, new[] { new BezierSegment(c1, c2, b, true) }, false) }); e.Glow.Data = e.Line.Data = g;
-                e.Head.RenderTransform = new TransformGroup { Children = { new RotateTransform(d2 < 0 ? 0 : 180), new TranslateTransform(b.X, b.Y) } };
                 double t = e.At, u = 1 - t; double B(double p0, double p1, double p2, double p3) => u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
+                var others = _n.Values.Where(n => n != e.A && n != e.B).Select(n => new Rect(n.Pos.X + 20, n.Pos.Y + 6, W - 40, H - 6)).ToList();
+                bool Clear(double bend) { for (int i = 1; i < 40; i++) { t = i / 40.0; u = 1 - t; var p = new Point(B(a.X, c1.X, c2.X, b.X), B(a.Y, c1.Y + bend, c2.Y + bend, b.Y)); if (p.Y < 4 || others.Any(o => o.Contains(p))) return false; } return true; }
+                double off = new[] { 0.0, -75, 130, -140, 200, -210, 290 }.Where(Clear).FirstOrDefault(); c1.Y += off; c2.Y += off; // โค้งหลบเครื่องที่ไม่เกี่ยวกับเส้นนี้
+                var g = new PathGeometry(new[] { new PathFigure(a, new[] { new BezierSegment(c1, c2, b, true) }, false) }); e.Glow.Data = e.Line.Data = g;
+                e.Head.RenderTransform = new TransformGroup { Children = { new RotateTransform(Math.Atan2(b.Y - c2.Y, b.X - c2.X) * 180 / Math.PI), new TranslateTransform(b.X, b.Y) } };
                 e.Tag.Measure(new Size(400, 400)); var z = e.Tag.DesiredSize; Rect At(double at) { t = at; u = 1 - t; return new Rect(B(a.X, c1.X, c2.X, b.X) - z.Width / 2, B(a.Y, c1.Y, c2.Y, b.Y) - z.Height / 2, z.Width, z.Height); }
                 var spot = new[] { e.At, .5, .36, .64, .27, .73, .2, .8 }.Select(At).FirstOrDefault(r => !used.Any(o => o.IntersectsWith(r))); if (spot.Width == 0) spot = At(e.At); // เลื่อนป้ายตามเส้นจนไม่ทับกัน
                 used.Add(spot); Canvas.SetLeft(e.Tag, spot.X); Canvas.SetTop(e.Tag, spot.Y);

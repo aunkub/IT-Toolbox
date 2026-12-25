@@ -291,7 +291,7 @@ namespace ITToolbox
         {
             var path = UI.Box("", 330, "ว่างไว้ = ทั้งไดรฟ์ระบบ"); DiskScan d = null; bool top = false; TableView tv = null; var where = UI.Text("", 13, UI.Br("Mute"));
             void Show() { if (d == null) return; if (top) { tv.Set(Disk.TopFiles(d)); where.Text = "ไฟล์ใหญ่ที่สุดใน " + d.Root + " (สูงสุด 1,000 รายการ)"; } else Shell.Try(() => { tv.Set(Disk.Children(d, d.Root)); Where();}); }
-            void Where() => where.Text = $"{d.Root}   ·   {Util.Size(d.Dirs[d.Root])}   ·   สแกนแล้ว {d.Files:N0} ไฟล์" + (d.Skipped > 0 ? $"   ·   เข้าไม่ได้ {d.Skipped:N0}" : "") + "   ·   กด ▸ หรือดับเบิลคลิกเพื่อกางโฟลเดอร์";
+            void Where() => where.Text = $"{d.Root}   ·   {Util.Size(d.Dirs[d.Root])}   ·   สแกนแล้ว {d.Files:N0} ไฟล์" + (d.Skipped > 0 ? $"   ·   เข้าไม่ได้ {d.Skipped:N0}" : "") + "   ·   กด ▶ หรือดับเบิลคลิกเพื่อกางโฟลเดอร์";
             void Del()
             {
                 var pick = tv.Checked(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ติ๊กเลือกไฟล์หรือโฟลเดอร์ที่ต้องการลบ", "disk"); return; }
