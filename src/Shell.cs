@@ -34,7 +34,7 @@ namespace ITToolbox
 
         public Shell()
         {
-            Title = "IT Toolbox"; Width = 1360; Height = 860; MinWidth = 1080; MinHeight = 680; WindowStartupLocation = WindowStartupLocation.CenterScreen; Resources = UI.Theme; FontFamily = UI.Font; FontSize = 13.5; Foreground = UI.Br("Ink"); UseLayoutRounding = true;
+            Title = "IT Toolbox"; Width = Math.Min(1360, SystemParameters.WorkArea.Width); Height = Math.Min(860, SystemParameters.WorkArea.Height); MinWidth = 1000; MinHeight = 640; WindowStartupLocation = WindowStartupLocation.CenterScreen; Resources = UI.Theme; FontFamily = UI.Font; FontSize = 13.5; Foreground = UI.Br("Ink"); UseLayoutRounding = true;
             Background = new LinearGradientBrush(Iso.C("#0D1730"), Iso.C("#080E1C"), 60);
             SourceInitialized += (o, e) => { try { int on = 1, cap = 0x2A150B; var h = new WindowInteropHelper(this).Handle; DwmSetWindowAttribute(h, 20, ref on, 4); DwmSetWindowAttribute(h, 35, ref cap, 4); } catch (DllNotFoundException) { } }; // แถบชื่อสีเข้มเข้าชุด
             _cancel = UI.Btn("ยกเลิก", () => _cts?.Cancel(), "Ghost"); _cancel.Padding = new Thickness(12, 3, 12, 3); _cancel.Visibility = Visibility.Hidden;
