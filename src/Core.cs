@@ -151,6 +151,11 @@ namespace ITToolbox
             if (_local == null) return Call("GetStringValue", key, name, "sValue") as string ?? "";
             using (var k = _local.OpenSubKey(key)) return k?.GetValue(name)?.ToString() ?? "";
         }
+        public string[] Values(string key)
+        {
+            if (_local == null) return Call("EnumValues", key, null, "sNames") as string[] ?? new string[0];
+            using (var k = _local.OpenSubKey(key)) return k?.GetValueNames() ?? new string[0];
+        }
         public int? Dword(string key, string name)
         {
             if (_local == null) { var v = Call("GetDWORDValue", key, name, "uValue"); return v == null ? (int?)null : unchecked((int)Convert.ToUInt32(v)); }
@@ -200,14 +205,19 @@ namespace ITToolbox
         static string Cell(object v) => v is DateTime d ? d.ToString("yyyy-MM-dd HH:mm:ss") : v is double n ? n.ToString("0.##") : v?.ToString() ?? "";
         static IEnumerable<DataColumn> Cols(DataTable t) => t.Columns.Cast<DataColumn>().Where(c => !c.ColumnName.StartsWith("_") && c.DataType != typeof(bool));
 
+        // กันสูตรแฝงเมื่อเปิดหรือวางใน Excel (ชื่อไฟล์/ข้อความ log มาจากภายนอก)
+        static string Safe(string s) => s.Length > 0 && "=+-@".IndexOf(s[0]) >= 0 && !double.TryParse(s, out _) ? "'" + s : s;
+
+        /// <summary>แถวที่แสดงอยู่ (หลังกรองและเรียง) คั่นด้วย tab: วางใน Excel ได้ตรงช่อง</summary>
+        public static string Tsv(DataTable t)
+        {
+            string C(string s) => Safe(System.Text.RegularExpressions.Regex.Replace(s, @"[\t\r\n]+", " "));
+            return string.Join("\r\n", new[] { string.Join("\t", Cols(t).Select(c => c.ColumnName)) }.Concat(t.DefaultView.Cast<DataRowView>().Select(r => string.Join("\t", Cols(t).Select(c => C(Cell(r[c.ColumnName])))))));
+        }
+
         public static void SaveCsv(string path, DataTable t)
         {
-            string Q(string s)
-            {
-                // กันสูตรแฝงเมื่อเปิดใน Excel (ชื่อไฟล์/ข้อความ log มาจากภายนอก)
-                if (s.Length > 0 && "=+-@".IndexOf(s[0]) >= 0 && !double.TryParse(s, out _)) s = "'" + s;
-                return "\"" + s.Replace("\"", "\"\"") + "\"";
-            }
+            string Q(string s) => "\"" + Safe(s).Replace("\"", "\"\"") + "\"";
             using (var w = new StreamWriter(path, false, new UTF8Encoding(true)))
             {
                 w.WriteLine(string.Join(",", Cols(t).Select(c => Q(c.ColumnName))));

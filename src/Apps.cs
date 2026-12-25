@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace ITToolbox
 {
-    public class App { public string Name, Version, Publisher, Location, Uninstall, Date, Key; public bool User; public double SizeMb; }
+    public class App { public string Name, Version, Publisher, Location, Uninstall, Date, Key, Icon = ""; public bool User; public double SizeMb; }
     public class Leftover { public string Kind, Path, Why; public bool Sure; }
 
     public static class Apps
@@ -34,7 +34,7 @@ namespace ITToolbox
             var un = s(key, "UninstallString");
             // MSI บางตัวลงทะเบียนเป็น /I (เปิดหน้าแก้ไข) ต้องใช้ /X จึงจะถอน
             if (Regex.IsMatch(un, @"msiexec", RegexOptions.IgnoreCase)) { var g = Regex.Match(un, @"\{[0-9A-Fa-f\-]{36}\}"); if (g.Success) un = "msiexec.exe /X" + g.Value; }
-            list.Add(new App { Name = name, Version = s(key, "DisplayVersion"), Publisher = s(key, "Publisher"), Location = s(key, "InstallLocation").Trim(' ', '"'), Uninstall = un, Date = s(key, "InstallDate"), Key = key, User = user, SizeMb = Math.Round((uint)(d(key, "EstimatedSize") ?? 0) / 1024.0, 1) });
+            list.Add(new App { Name = name, Version = s(key, "DisplayVersion"), Publisher = s(key, "Publisher"), Location = s(key, "InstallLocation").Trim(' ', '"'), Uninstall = un, Date = s(key, "InstallDate"), Icon = s(key, "DisplayIcon"), Key = key, User = user, SizeMb = Math.Round((uint)(d(key, "EstimatedSize") ?? 0) / 1024.0, 1) });
         }
         public static DataTable Table(List<App> apps)
         {
@@ -85,21 +85,37 @@ namespace ITToolbox
 
         static bool Under(string text, string dir) => text != null && dir != "" && Regex.IsMatch(text, @"(^|[""\s=>]|\\\?\?\\)" + Regex.Escape(dir) + @"(\\|""|<|$)", RegexOptions.IgnoreCase);
 
+        /// <summary>โฟลเดอร์ติดตั้ง: หลายโปรแกรมไม่ลงทะเบียน InstallLocation จึงใช้โฟลเดอร์ของไอคอนหรือตัวถอนแทน เฉพาะที่อยู่ใต้ที่ติดตั้งโปรแกรมปกติ</summary>
+        public static (string dir, bool exact) Home(App a)
+        {
+            string N(string p) { try { return Disk.Norm(p); } catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException) { return ""; } }
+            if (a.Location != "" && N(a.Location) is string loc && loc != "") return (loc, true);
+            var roots = new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData }.Select(Environment.GetFolderPath).Where(r => r != "").ToList();
+            foreach (var f in new[] { Regex.Replace(a.Icon.Trim(), @",\s*-?\d+$", "").Trim('"', ' '), Split(a.Uninstall, File.Exists).exe })
+            {
+                var dir = f.IndexOf('\\') > 0 && Path.IsPathRooted(f) && f.IndexOfAny(Path.GetInvalidPathChars()) < 0 ? N(Path.GetDirectoryName(f) ?? "") : "";
+                if (dir != "" && !Disk.IsProtected(dir) && dir.IndexOf("\\Common Files\\", StringComparison.OrdinalIgnoreCase) < 0 && roots.Any(r => dir.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))) return (dir, false);
+            }
+            return ("", false);
+        }
+
         public static List<Leftover> Leftovers(App a, List<App> others, Ctx x)
         {
             var r = new List<Leftover>(); string name = Simple(a.Name), pub = Simple(a.Publisher);
             bool nameOk = name.Length >= 4 && !Generic.Contains(name) && !others.Any(o => Simple(o.Name) == name);
-            string loc = ""; try { if (a.Location != "") loc = Disk.Norm(a.Location); } catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException) { }
+            var (loc, exact) = Home(a);
             // ไม่แตะโฟลเดอร์ที่โปรแกรมอื่นใช้ร่วมหรืออยู่ข้างใน
-            bool locOk = loc != "" && !Disk.IsProtected(loc) && !others.Any(o => o.Location != "" && (Same(o.Location, loc) || o.Location.StartsWith(loc + "\\", StringComparison.OrdinalIgnoreCase)));
+            bool locOk = loc != "" && !Disk.IsProtected(loc) && !others.Select(o => Home(o).dir).Any(o => o != "" && (Same(o, loc) || o.StartsWith(loc + "\\", StringComparison.OrdinalIgnoreCase)));
             void Add(string kind, string path, string why, bool sure) { if (!r.Any(l => l.Kind == kind && Same(l.Path, path))) r.Add(new Leftover { Kind = kind, Path = path, Why = why, Sure = sure }); }
 
-            if (locOk && Directory.Exists(loc)) Add("โฟลเดอร์", loc, "โฟลเดอร์ติดตั้งของโปรแกรม", true);
+            if (locOk && Directory.Exists(loc)) Add("โฟลเดอร์", loc, exact ? "โฟลเดอร์ติดตั้งของโปรแกรม" : "โฟลเดอร์ที่เก็บไฟล์โปรแกรมหรือตัวถอน", exact);
 
             string F(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
             x.Say("ค้นหาโฟลเดอร์ตกค้าง");
+            var mine = F(Environment.SpecialFolder.UserProfile); var profiles = new List<string>(); // โปรแกรมที่ลงให้ทั้งเครื่องทิ้งข้อมูลไว้ในโปรไฟล์ของผู้ใช้คนอื่นได้
+            if (!a.User && mine != "") profiles.AddRange(SubDirs(Path.GetDirectoryName(mine) ?? "").Where(d => !Same(d, mine) && (File.GetAttributes(d) & FileAttributes.ReparsePoint) == 0));
             if (nameOk)
-                foreach (var root in new[] { F(Environment.SpecialFolder.ProgramFiles), F(Environment.SpecialFolder.ProgramFilesX86), F(Environment.SpecialFolder.CommonApplicationData), F(Environment.SpecialFolder.LocalApplicationData), F(Environment.SpecialFolder.ApplicationData), Path.Combine(F(Environment.SpecialFolder.LocalApplicationData), "Programs") }.Where(d => d != "" && Directory.Exists(d)).Distinct())
+                foreach (var root in new[] { F(Environment.SpecialFolder.ProgramFiles), F(Environment.SpecialFolder.ProgramFilesX86), F(Environment.SpecialFolder.CommonApplicationData), F(Environment.SpecialFolder.LocalApplicationData), F(Environment.SpecialFolder.ApplicationData), Path.Combine(F(Environment.SpecialFolder.LocalApplicationData), "Programs"), Path.Combine(mine, @"AppData\LocalLow") }.Concat(profiles.SelectMany(d => new[] { "Local", "LocalLow", "Roaming" }.Select(n => Path.Combine(d, "AppData", n)))).Where(d => d != "" && Directory.Exists(d)).Distinct())
                     foreach (var d in SubDirs(root))
                     {
                         var s = Simple(Path.GetFileName(d));
@@ -123,15 +139,24 @@ namespace ITToolbox
                                     else if (n == pub && pub != "" ) using (var p = TryOpen(k, s)) foreach (var c in p?.GetSubKeyNames() ?? new string[0]) if (Simple(c) == name) Add("Registry", $@"{hn}{root}\{s}\{c}", "ชื่อตรงกับโปรแกรมใต้ผู้ผลิต", false);
                                 }
                     if (locOk)
-                        foreach (var root in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" })
+                        foreach (var root in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" }.SelectMany(p => new[] { p, p + "Once" }))
                             using (var k = h.OpenSubKey(root))
                                 foreach (var v in k?.GetValueNames() ?? new string[0]) if (Under(k.GetValue(v)?.ToString(), loc)) Add("เริ่มอัตโนมัติ", $"{hn}{root}|{v}", "ชี้ไปที่โฟลเดอร์ของโปรแกรม", true);
+                    if (locOk) // ทะเบียนที่ชี้ไปยังไฟล์ของโปรแกรม: ทางลัดชื่อ exe และส่วนขยาย COM (เช่น เมนูคลิกขวา)
+                        foreach (var (root, subs, why) in new[] { (@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", new[] { "" }, "App Paths ของโปรแกรม"), (@"SOFTWARE\Classes\CLSID", new[] { "InprocServer32", "LocalServer32" }, "ส่วนขยาย COM ของโปรแกรม"), (@"SOFTWARE\Classes\WOW6432Node\CLSID", new[] { "InprocServer32", "LocalServer32" }, "ส่วนขยาย COM ของโปรแกรม (32-bit)") })
+                            using (var k = h.OpenSubKey(root))
+                                foreach (var s in k?.GetSubKeyNames() ?? new string[0])
+                                {
+                                    x.Check(); if (subs.Any(b => { using (var o = TryOpen(k, b == "" ? s : s + "\\" + b)) return Under(o?.GetValue("")?.ToString(), loc); })) Add("Registry", $@"{hn}{root}\{s}", why, true);
+                                }
                 }
             if (locOk)
             {
-                x.Say("ค้นหาบริการและงานตกค้าง");
+                x.Say("ค้นหา service งานตามเวลา และกฎ Firewall ตกค้าง");
+                using (var h = Hive(false)) using (var k = h.OpenSubKey(Sys.FwLocal))
+                    foreach (var id in k?.GetValueNames() ?? new string[0]) if (Under(Environment.ExpandEnvironmentVariables(string.Concat(Sys.FwParse(k.GetValue(id)?.ToString() ?? "")["App"])), loc)) Add("กฎ Firewall", id, "กฎของไฟล์ในโฟลเดอร์ของโปรแกรม", true);
                 using (var h = Hive(false)) using (var k = h.OpenSubKey(@"SYSTEM\CurrentControlSet\Services"))
-                    foreach (var s in k?.GetSubKeyNames() ?? new string[0]) using (var o = TryOpen(k, s)) if (Under(o?.GetValue("ImagePath")?.ToString(), loc)) Add("บริการ", s, "ไฟล์อยู่ในโฟลเดอร์ของโปรแกรม", true);
+                    foreach (var s in k?.GetSubKeyNames() ?? new string[0]) using (var o = TryOpen(k, s)) if (Under(o?.GetValue("ImagePath")?.ToString(), loc)) Add("Service", s, "ไฟล์อยู่ในโฟลเดอร์ของโปรแกรม", true);
                 var tasks = Path.Combine(Environment.SystemDirectory, "Tasks");
                 if (Directory.Exists(tasks)) foreach (var f in Disk.Files(tasks, x, _ => { })) try { if (Under(File.ReadAllText(f.FullName), loc)) Add("งานตามเวลา", f.FullName.Substring(tasks.Length), "รันไฟล์ในโฟลเดอร์ของโปรแกรม", true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             }
@@ -171,10 +196,15 @@ namespace ITToolbox
                     var p = l.Path.Split(new[] { '|' }, 2); Export(p[0]);
                     using (var h = Hive(p[0].StartsWith("HKCU"))) using (var k = h.OpenSubKey(p[0].Substring(5), true)) k?.DeleteValue(p[1], false);
                     break;
-                case "บริการ":
+                case "กฎ Firewall":
+                    Export(@"HKLM\" + Sys.FwLocal);
+                    var ps = $"Remove-NetFirewallRule -Name '{l.Path.Replace("'", "''")}' -ErrorAction Stop";
+                    int c = Exec(@"WindowsPowerShell\v1.0\powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(ps))); if (c != 0) throw new UserError($"ลบกฎ Firewall ไม่ได้ (รหัส {c})");
+                    break;
+                case "Service":
                     Export(@"HKLM\SYSTEM\CurrentControlSet\Services\" + l.Path);
                     Exec("sc.exe", $"stop \"{l.Path}\"");
-                    int c = Exec("sc.exe", $"delete \"{l.Path}\""); if (c != 0) throw new UserError($"ลบบริการ {l.Path} ไม่ได้ (รหัส {c})");
+                    c = Exec("sc.exe", $"delete \"{l.Path}\""); if (c != 0) throw new UserError($"ลบ service {l.Path} ไม่ได้ (รหัส {c})");
                     break;
                 case "งานตามเวลา":
                     File.Copy(Path.Combine(Environment.SystemDirectory, "Tasks") + l.Path, Path.Combine(backupDir, Path.GetFileName(l.Path) + ".xml"), true);

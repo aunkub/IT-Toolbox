@@ -45,6 +45,9 @@ jobs:
           ([regex]::Replace((Get-Content out\selftest.html -Raw -Encoding UTF8), '(?s)<style.*?</style>', '') -replace '</tr>', "`n" -replace '</t[dh]>', ' | ' -replace '<[^>]+>', '') | ForEach-Object { [Net.WebUtility]::HtmlDecode($_) } | Out-File out\selftest.txt -Encoding utf8
           [Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content out\selftest.txt -Encoding UTF8
           if ($p.ExitCode) { throw "$($p.ExitCode) failed" }
+      - name: deep
+        if: always()
+        run: .\test\deep.ps1; if ($LASTEXITCODE) { throw "$LASTEXITCODE failed" }
       - name: screens
         if: always()
         run: |

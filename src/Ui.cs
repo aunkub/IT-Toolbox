@@ -27,7 +27,7 @@ namespace ITToolbox
         static PillConverter()
         {
             void A(Color c, string s) { foreach (var k in s.Split('|')) Map[k] = c; }
-            A(Iso.Red, "วิกฤต|ข้อผิดพลาด|Closed|ปิด|ปิดใช้งาน|ไม่สำเร็จ"); A(Iso.Amber, "คำเตือน|ตรวจสอบ|Filtered|TimeWait|CloseWait|ข้าม|แก้ไข"); A(Iso.Green, "Open|เปิด|Listen|พร้อม|Running|OK|ใช้งาน|สำเร็จ|ลบแล้ว|สร้างใหม่"); A(Iso.Cyan, "Established|กำลังทำงาน");
+            A(Iso.Red, "วิกฤต|ข้อผิดพลาด|Closed|ปิด|ปิดใช้งาน|ไม่สำเร็จ|สถานะต่างกัน|บล็อก"); A(Iso.Amber, "คำเตือน|ตรวจสอบ|Filtered|TimeWait|CloseWait|ข้าม|แก้ไข|เริ่มแบบต่างกัน"); A(Iso.Green, "Open|เปิด|Listen|พร้อม|Running|OK|ใช้งาน|สำเร็จ|ลบแล้ว|สร้างใหม่|เหมือนกัน|อนุญาต"); A(Iso.Cyan, "Established|กำลังทำงาน");
         }
         public object Convert(object v, Type t, object p, CultureInfo c)
         {
@@ -52,6 +52,17 @@ namespace ITToolbox
             var b = new Button { Content = s, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Bottom };
             if (kind == "Ghost") b.Background = new SolidColorBrush(Iso.C("#2A3B60")); else b.Background = Br(kind);
             b.Click += (o, e) => click(); return b;
+        }
+        /// <summary>ปุ่มคัดลอกลงคลิปบอร์ด และบอกผลบนปุ่มเอง</summary>
+        public static Button Copy(Func<string> text)
+        {
+            Button b = null; var back = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) }; back.Tick += (o, e) => { back.Stop(); b.Content = "คัดลอก"; };
+            return b = Btn("คัดลอก", () =>
+            {
+                var s = text(); if (s == "") return;
+                try { Clipboard.SetDataObject(s, true); } catch (System.Runtime.InteropServices.ExternalException e) { Dlg.Info("คัดลอกไม่ได้", "โปรแกรมอื่นกำลังใช้คลิปบอร์ดอยู่ ลองอีกครั้ง\n" + e.Message); return; }
+                b.Content = "คัดลอกแล้ว ✓"; back.Stop(); back.Start();
+            }, "Ghost");
         }
         public static TextBox Box(string text = "", double width = 200, string hint = null) => new TextBox { Text = text, Width = width, Height = 37, Tag = hint };
         public static ComboBox Combo(double width, int sel, params string[] items) { var c = new ComboBox { Width = width, ItemsSource = items, SelectedIndex = sel }; return c; }
@@ -126,20 +137,23 @@ namespace ITToolbox
     /// <summary>ตารางมาตรฐานของทุกหน้า: ค้นหา เรียง ส่งออก และภาพประกอบเมื่อยังไม่มีข้อมูล</summary>
     public class TableView : Grid
     {
-        public readonly DataGrid Grid; readonly TextBlock _count; readonly TextBox _find; readonly StackPanel _empty; readonly TextBlock _emptyText;
-        readonly DockPanel _bar = new DockPanel { Margin = new Thickness(12, 10, 12, 8), LastChildFill = false };
+        public readonly DataGrid Grid; readonly TextBlock _count, _note = UI.Text("", 13.5, new SolidColorBrush(Iso.Cyan), true); readonly WrapPanel _filters = new WrapPanel(); readonly TextBox _find; readonly StackPanel _empty; readonly TextBlock _emptyText;
+        readonly DockPanel _bar = new DockPanel { Margin = new Thickness(12, 10, 12, 8) };
         public DataTable Table; public string Title = "report"; public Action<DataRowView> OnOpen = Dlg.Row;
-        static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง" }, Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข" };
+        static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง", "ผลเทียบ", "การทำงาน" }
+            , Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข" }, Picks = new HashSet<string>(Pills) { "เริ่มแบบ", "ทิศทาง", "มีผลตอนนี้" }; // คอลัมน์ที่มีช่องเลือกกรอง
+        /// <summary>สรุปหนึ่งบรรทัดเหนือตาราง ติดไปกับรายงาน HTML ด้วย (Set ล้างค่าเดิม)</summary>
+        public string Note { get => _note.Text; set { _note.Text = value; _note.Visibility = value == "" ? Visibility.Collapsed : Visibility.Visible; } }
 
         public TableView(string art, string emptyText, params UIElement[] actions)
         {
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); RowDefinitions.Add(new RowDefinition());
             _find = UI.Box("", 210, "ค้นหาในตาราง"); _find.TextChanged += (o, e) => Filter(); System.Windows.Automation.AutomationProperties.SetName(_find, "ค้นหาในตาราง");
             _count = UI.Text("", 12.5, UI.Br("Mute")); _count.Margin = new Thickness(12, 0, 12, 0);
-            var left = new StackPanel { Orientation = Orientation.Horizontal }; left.Children.Add(_find); left.Children.Add(_count);
+            var left = new WrapPanel(); left.Children.Add(_find); left.Children.Add(_filters); left.Children.Add(_count);
             var right = new StackPanel { Orientation = Orientation.Horizontal }; foreach (var a in actions) right.Children.Add(a);
-            var ex = UI.Btn("ส่งออก", Export, "Ghost"); ex.Margin = new Thickness(0); right.Children.Add(ex);
-            DockPanel.SetDock(right, Dock.Right); _bar.Children.Add(left); _bar.Children.Add(right); Children.Add(_bar);
+            right.VerticalAlignment = VerticalAlignment.Top; right.Children.Add(UI.Copy(() => Table == null ? "" : Util.Tsv(Table))); var ex = UI.Btn("ส่งออก", Export, "Ghost"); ex.ToolTip = "ส่งออกเฉพาะแถวที่แสดงอยู่ (หลังกรอง)"; ex.Margin = new Thickness(0); right.Children.Add(ex);
+            DockPanel.SetDock(right, Dock.Right); _bar.Children.Add(right); _bar.Children.Add(left); _note.Margin = new Thickness(16, 0, 12, 10); Note = ""; var head = new StackPanel(); head.Children.Add(_bar); head.Children.Add(_note); Children.Add(head);
 
             Grid = new DataGrid { AutoGenerateColumns = true, EnableRowVirtualization = true, ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader };
             VirtualizingPanel.SetScrollUnit(Grid, ScrollUnit.Pixel);
@@ -155,7 +169,13 @@ namespace ITToolbox
 
         public void Set(DataTable t, string none = "ไม่พบข้อมูล")
         {
-            Table = t; bool has = t.Rows.Count > 0; _find.Text = "";
+            Table = t; bool has = t.Rows.Count > 0; _find.Text = Note = ""; _filters.Children.Clear();
+            foreach (var c in t.Columns.Cast<DataColumn>().Where(c => Picks.Contains(c.ColumnName)))
+            {
+                var vals = t.Rows.Cast<DataRow>().GroupBy(r => r[c].ToString()).Where(g => g.Key != "").OrderByDescending(g => g.Count()).ToList(); if (vals.Count < 2 || vals.Count > 15) continue;
+                var pick = UI.Combo(172, 0, new[] { c.ColumnName + ": ทั้งหมด" }.Concat(vals.Select(g => $"{g.Key} ({g.Count():N0})")).ToArray()); pick.Margin = new Thickness(10, 0, 0, 4); System.Windows.Automation.AutomationProperties.SetName(pick, "กรอง " + c.ColumnName);
+                pick.Tag = new Func<string>(() => pick.SelectedIndex <= 0 ? "" : $"[{c.ColumnName}] = '{vals[pick.SelectedIndex - 1].Key.Replace("'", "''")}'"); pick.SelectionChanged += (o, e) => Filter(); _filters.Children.Add(pick);
+            }
             Grid.ItemsSource = null; Grid.ItemsSource = t.DefaultView; _bar.Visibility = Grid.Visibility = has ? Visibility.Visible : Visibility.Collapsed; _empty.Visibility = has ? Visibility.Collapsed : Visibility.Visible; _emptyText.Text = none; Count();
             if (has) Grid.ScrollIntoView(t.DefaultView[0]);
         }
@@ -164,7 +184,8 @@ namespace ITToolbox
         {
             if (Table == null) return;
             var q = string.Concat(_find.Text.Trim().Select(c => "[]*%".IndexOf(c) >= 0 ? "[" + c + "]" : c == '\'' ? "''" : c.ToString()));
-            Table.DefaultView.RowFilter = q == "" ? "" : string.Join(" OR ", Table.Columns.Cast<DataColumn>().Where(c => !c.ColumnName.StartsWith("_") && (c.DataType == typeof(string) || c.DataType == typeof(long))).Select(c => $"CONVERT([{c.ColumnName}], 'System.String') LIKE '%{q}%'"));
+            var find = q == "" ? "" : "(" + string.Join(" OR ", Table.Columns.Cast<DataColumn>().Where(c => !c.ColumnName.StartsWith("_") && (c.DataType == typeof(string) || c.DataType == typeof(long))).Select(c => $"CONVERT([{c.ColumnName}], 'System.String') LIKE '%{q}%'")) + ")";
+            Table.DefaultView.RowFilter = string.Join(" AND ", _filters.Children.Cast<ComboBox>().Select(p => ((Func<string>)p.Tag)()).Concat(new[] { find }).Where(s => s != ""));
             Count();
         }
         void Column(object o, DataGridAutoGeneratingColumnEventArgs e)
@@ -182,7 +203,7 @@ namespace ITToolbox
                 f = new FrameworkElementFactory(typeof(ProgressBar)); b.Mode = BindingMode.OneWay; f.SetBinding(ProgressBar.ValueProperty, b); f.SetValue(WidthProperty, 120.0);
                 c = new DataGridTemplateColumn { CellTemplate = new DataTemplate { VisualTree = f }, SortMemberPath = n, Width = 150 };
             }
-            else if (Pills.Contains(n))
+            else if (Pills.Contains(n) || n.StartsWith("สถานะ "))
             {
                 b.Converter = new PillConverter(); f = new FrameworkElementFactory(typeof(ContentPresenter)); f.SetBinding(ContentPresenter.ContentProperty, b); f.SetValue(ContentPresenter.ContentTemplateProperty, UI.Theme["Pill"]);
                 c = new DataGridTemplateColumn { CellTemplate = new DataTemplate { VisualTree = f }, SortMemberPath = n };
@@ -204,7 +225,7 @@ namespace ITToolbox
         {
             var d = new Microsoft.Win32.SaveFileDialog { Filter = "รายงาน HTML|*.html|CSV (Excel)|*.csv", FileName = $"{Title}-{DateTime.Now:yyyyMMdd-HHmm}" };
             if (d.ShowDialog() != true) return;
-            try { if (d.FilterIndex == 2) Util.SaveCsv(d.FileName, Table); else Util.SaveHtml(d.FileName, Title, (Title, Table)); UI.Open(d.FileName); }
+            try { if (d.FilterIndex == 2) Util.SaveCsv(d.FileName, Table); else Util.SaveHtml(d.FileName, Title, (Note == "" ? Title : Note, Table)); UI.Open(d.FileName); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Dlg.Info("บันทึกไม่ได้", e.Message); }
         }
     }

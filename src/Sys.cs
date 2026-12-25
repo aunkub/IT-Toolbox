@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Data;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace ITToolbox
@@ -42,12 +44,12 @@ namespace ITToolbox
         public static readonly (string name, Func<Target, DataTable> get)[] Inventory = {
             ("ภาพรวม", Overview),
             ("หน่วยความจำ", t => Map(t, "SELECT * FROM Win32_PhysicalMemory", "ช่อง|ความจุ (GB):n|ความเร็ว (MHz):i|ผู้ผลิต|Part number|Serial", o => new object[] { Wmi.S(o, "DeviceLocator"), Gb(Wmi.D(o, "Capacity")), (long)Wmi.D(o, "Speed"), Wmi.S(o, "Manufacturer"), Wmi.S(o, "PartNumber"), Wmi.S(o, "SerialNumber") })),
-            ("ไดรฟ์", t => Map(t, "SELECT * FROM Win32_LogicalDisk WHERE DriveType=3", "ไดรฟ์|ชื่อ|ระบบไฟล์|ทั้งหมด (GB):n|ว่าง (GB):n|สัดส่วน:n", o => { double s = Wmi.D(o, "Size"), f = Wmi.D(o, "FreeSpace"); return new object[] { Wmi.S(o, "DeviceID"), Wmi.S(o, "VolumeName"), Wmi.S(o, "FileSystem"), Gb(s), Gb(f), s > 0 ? (s - f) * 100 / s : 0 }; })),
+            ("ไดรฟ์", t => Map(t, "SELECT * FROM Win32_LogicalDisk WHERE DriveType=3", "ไดรฟ์|ชื่อ|ระบบไฟล์|ทั้งหมด (GB):n|ว่าง (GB):n|ว่าง (%):n|สัดส่วน:n", o => { double s = Wmi.D(o, "Size"), f = Wmi.D(o, "FreeSpace"); return new object[] { Wmi.S(o, "DeviceID"), Wmi.S(o, "VolumeName"), Wmi.S(o, "FileSystem"), Gb(s), Gb(f), s > 0 ? Math.Round(f * 100 / s, 1) : 0, s > 0 ? (s - f) * 100 / s : 0 }; })),
             ("ดิสก์จริง", t => Map(t, "SELECT * FROM Win32_DiskDrive", "รุ่น|เชื่อมต่อ|ความจุ (GB):n|สถานะ|Serial", o => new object[] { Wmi.S(o, "Model"), Wmi.S(o, "InterfaceType"), Gb(Wmi.D(o, "Size")), Wmi.S(o, "Status"), Wmi.S(o, "SerialNumber") })),
             ("เครือข่าย", t => Map(t, "SELECT * FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=TRUE", "การ์ด|IP|Subnet|Gateway|DNS|DHCP|MAC", o => new object[] { Wmi.S(o, "Description"), Wmi.S(o, "IPAddress"), Wmi.S(o, "IPSubnet"), Wmi.S(o, "DefaultIPGateway"), Wmi.S(o, "DNSServerSearchOrder"), Wmi.S(o, "DHCPEnabled") == "True" ? "ใช่ " + Wmi.S(o, "DHCPServer") : "ไม่", Wmi.S(o, "MACAddress") })),
             ("โปรแกรมที่ทำงาน", Processes),
             ("โปรแกรมที่ติดตั้ง", t => Apps.Table(Apps.List(t))),
-            ("บริการ", t => Map(t, "SELECT * FROM Win32_Service", "ชื่อ|ชื่อที่แสดง|สถานะ|เริ่มแบบ|บัญชี|ไฟล์", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "DisplayName"), Wmi.S(o, "State"), Wmi.S(o, "StartMode"), Wmi.S(o, "StartName"), Wmi.S(o, "PathName") })),
+            ("Services", t => Map(t, "SELECT * FROM Win32_Service", "ชื่อ|ชื่อที่แสดง|สถานะ|เริ่มแบบ|บัญชี|ไฟล์", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "DisplayName"), Wmi.S(o, "State"), Wmi.S(o, "StartMode"), Wmi.S(o, "StartName"), Wmi.S(o, "PathName") })),
             ("Hotfix", t => Map(t, "SELECT * FROM Win32_QuickFixEngineering", "KB|ชนิด|ติดตั้งเมื่อ|ติดตั้งโดย", o => new object[] { Wmi.S(o, "HotFixID"), Wmi.S(o, "Description"), Wmi.S(o, "InstalledOn"), Wmi.S(o, "InstalledBy") })),
             ("ผู้ใช้ในเครื่อง", t => Map(t, "SELECT * FROM Win32_UserAccount WHERE LocalAccount=TRUE", "ชื่อ|ชื่อเต็ม|สถานะ|ล็อก|รหัสผ่านหมดอายุ", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "FullName"), Wmi.S(o, "Disabled") == "True" ? "ปิดใช้งาน" : "ใช้งาน", Wmi.S(o, "Lockout") == "True" ? "ล็อก" : "", Wmi.S(o, "PasswordExpires") == "True" ? "ใช่" : "ไม่" })),
             ("แชร์", t => Map(t, "SELECT * FROM Win32_Share", "ชื่อ|Path|คำอธิบาย", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "Path"), Wmi.S(o, "Description") })),
@@ -90,6 +92,24 @@ namespace ITToolbox
             return r;
         }
 
+        /// <summary>เทียบ service ของสองเครื่อง: รายการที่ต่างกันอยู่บนสุด พร้อมสรุปหนึ่งบรรทัด</summary>
+        public static (DataTable table, string summary) CompareServices(DataTable a, DataTable b, string an, string bn)
+        {
+            // service รายผู้ใช้มีรหัส session ต่อท้ายที่ไม่ตรงกันทุกเครื่อง เช่น CDPUserSvc_5f3a2
+            Dictionary<string, string[]> Read(DataTable t) => t.Rows.Cast<DataRow>().GroupBy(r => Regex.Replace((string)r["ชื่อ"], "_[0-9a-f]{4,}$", "_*"), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => { var r = g.OrderBy(i => (string)i["สถานะ"] == "Running" ? 0 : 1).First(); return new[] { Regex.Replace((string)r["ชื่อที่แสดง"], "_[0-9a-f]{4,}$", ""), (string)r["สถานะ"], (string)r["เริ่มแบบ"] }; }, StringComparer.OrdinalIgnoreCase);
+            var x = Read(a); var y = Read(b); var none = new[] { "", "", "" };
+            var order = new[] { "สถานะต่างกัน", "เริ่มแบบต่างกัน", "มีเฉพาะ " + an, "มีเฉพาะ " + bn, "เหมือนกัน" };
+            var rows = x.Keys.Union(y.Keys, StringComparer.OrdinalIgnoreCase).Select(k =>
+            {
+                bool ia = x.TryGetValue(k, out var p), ib = y.TryGetValue(k, out var q); p = p ?? none; q = q ?? none;
+                return (k, p, q, d: !ib ? 2 : !ia ? 3 : p[1] != q[1] ? 0 : p[2] != q[2] ? 1 : 4);
+            }).OrderBy(r => r.d).ThenBy(r => r.k, StringComparer.OrdinalIgnoreCase).ToList();
+            var t2 = Util.Tab("ชื่อ", "ชื่อที่แสดง", "ผลเทียบ", "สถานะ " + an, "สถานะ " + bn, "เริ่มแบบ " + an, "เริ่มแบบ " + bn);
+            foreach (var r in rows) t2.Rows.Add(r.k, r.p[0] != "" ? r.p[0] : r.q[0], order[r.d], r.p[1], r.q[1], r.p[2], r.q[2]);
+            return (t2, $"{an} เทียบกับ {bn}: " + (rows.All(r => r.d == 4) ? "เหมือนกันทุกรายการ" : string.Join(" · ", order.Select((n, i) => (n, c: rows.Count(r => r.d == i))).Where(i => i.c > 0).Select(i => $"{i.n} {i.c:N0}"))));
+        }
+
         // ---------- Firewall ----------
         public class Profile { public string Name, State, Inbound, From; public bool Active; }
 
@@ -106,6 +126,39 @@ namespace ITToolbox
             }
             catch (UserError) { }
             return (list, svc);
+        }
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int SHLoadIndirectString(string src, StringBuilder buf, int len, IntPtr reserved);
+        static readonly Dictionary<string, string> Protocols = new Dictionary<string, string> { ["1"] = "ICMPv4", ["2"] = "IGMP", ["6"] = "TCP", ["17"] = "UDP", ["41"] = "IPv6", ["47"] = "GRE", ["58"] = "ICMPv6" };
+        const string FwRoot = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\";
+        public const string FwLocal = FwRoot + "FirewallRules";
+
+        /// <summary>แยกกฎหนึ่งบรรทัดจาก registry (ไวยากรณ์ใน MS-GPFAS 2.2.2.19) ชื่อเดียวกันมีได้หลายค่า</summary>
+        public static ILookup<string, string> FwParse(string rule) => rule.Split('|').Select(p => p.Split(new[] { '=' }, 2)).Where(p => p.Length == 2).ToLookup(p => Regex.Replace(p[0], @"^([LR](Port|A4|A6))2(_10|_20|_24|_25)?$", "$1"), p => p[1], StringComparer.OrdinalIgnoreCase);
+        static string FwName(string n)
+        {
+            if (!n.StartsWith("@")) return n;
+            var b = new StringBuilder(512); if (SHLoadIndirectString(Environment.ExpandEnvironmentVariables(n), b, b.Capacity, IntPtr.Zero) == 0 && b.Length > 0) return b.ToString();
+            var m = Regex.Match(n, @"^@\{([^_?]+)"); return m.Success ? m.Groups[1].Value : n; // แอปจาก Store: ใช้ชื่อแพ็กเกจแทน
+        }
+
+        /// <summary>กฎที่เปิดใช้อยู่ทั้งหมด ทั้งที่ตั้งในเครื่องและมาจาก Group Policy/MDM</summary>
+        public static DataTable FirewallRules(Target t, List<Profile> profiles, Ctx x)
+        {
+            var r = Util.Tab("ชื่อกฎ", "ทิศทาง", "การทำงาน", "มีผลตอนนี้", "โปรโตคอล", "พอร์ต", "IP อีกฝั่ง", "โปรไฟล์", "โปรแกรม / Service", "ที่มา"); var reg = new Reg(t);
+            var live = new HashSet<string>(profiles.Where(p => p.Active && p.State == "เปิด").Select(p => p.Name));
+            foreach (var (key, from) in new[] { (FwLocal, "ในเครื่อง"), (@"SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules", "Group Policy"), (FwRoot + @"Mdm\FirewallRules", "MDM") })
+                foreach (var id in reg.Values(key))
+                {
+                    x.Check(); var f = FwParse(reg.Str(key, id)); string G(string n, string sep = ", ") => string.Join(sep, f[n]);
+                    if (!G("Active").Equals("TRUE", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (r.Rows.Count % 50 == 0) x.Say($"อ่านกฎ Firewall ของ {t.Label} แล้ว {r.Rows.Count:N0} กฎ");
+                    bool inb = G("Dir") == "In"; var pr = f["Profile"].ToList(); var proto = G("Protocol"); var port = G(inb ? "LPort" : "RPort"); var ip = string.Join(", ", f["RA4"].Concat(f["RA6"]).Distinct());
+                    r.Rows.Add(FwName(G("Name")), inb ? "ขาเข้า" : "ขาออก", G("Action") == "Block" ? "บล็อก" : "อนุญาต", live.Count == 0 ? "ไม่" : pr.Count == 0 || pr.Any(live.Contains) ? "ใช่" : "ไม่",
+                        proto == "" ? "ทั้งหมด" : Protocols.TryGetValue(proto, out var pn) ? pn : proto, port == "" ? "ทั้งหมด" : port, ip == "" ? "ทั้งหมด" : ip, pr.Count == 0 ? "ทั้งหมด" : string.Join(", ", pr),
+                        string.Join(" · ", new[] { G("App"), G("Svc"), G("AppPkgId") != "" ? "แอปจาก Store" : "" }.Where(s => s != "")), from);
+                }
+            r.DefaultView.Sort = "[ทิศทาง] ASC, [มีผลตอนนี้] ASC, [ชื่อกฎ] ASC"; // ขาเข้าและที่มีผลอยู่บนสุด
+            return r;
         }
         static List<Profile> ActiveStore()
         {

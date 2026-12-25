@@ -41,7 +41,13 @@ Step '03-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP 
 Step '04-tracert' { Page 'ทดสอบเครือข่าย'; Fill 'ปลายทาง' '127.0.0.1'; Press 'Tracert'; Idle; Press 'IP Config'; Idle }
 Step '05-ports-used' { Page 'พอร์ต'; Press 'ดูพอร์ตที่ใช้งานในเครื่อง'; Idle }
 Step '06-inventory' { Page 'Inventory'; Press 'อ่านข้อมูล'; Idle }
-$n = 0; foreach ($t in 'เครือข่าย', 'โปรแกรมที่ทำงาน', 'บริการ') { $n++; Step "06-inventory-$n" { $r = Find $t $Radio; if ($r) { $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() } else { Press $t }; Idle } }
+$n = 0; foreach ($t in 'เครือข่าย', 'โปรแกรมที่ทำงาน', 'ไดรฟ์', 'Services') { $n++; Step "06-inventory-$n" { $r = Find $t $Radio; if ($r) { $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() } else { Press $t }; Idle } }
+Step '06-services-running' {
+  $c = Find 'กรอง สถานะ' ([Windows.Automation.ControlType]::ComboBox); $x = $c.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern); $x.Expand(); Start-Sleep 1
+  $i = $c.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like 'Running*' }; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $x.Collapse(); Start-Sleep 1
+  Press 'คัดลอก'; Start-Sleep 1; $t = @(Get-Clipboard); $real = @(Get-Service | Where-Object Status -eq Running).Count
+  if ($t.Count -lt 20 -or @($t | Select-Object -Skip 1 | Where-Object { $_ -notmatch "\tRunning\t" })) { throw "copied $($t.Count) lines, not only running" }; "      copied $($t.Count - 1) running services, Windows says $real"
+}
 Step '07-firewall' { Page 'Firewall'; Idle }
 Step '08-logs' { Page 'วิเคราะห์ Log'; Press 'วิเคราะห์'; Idle 180 }
 Step '09-apps' { Page 'ถอนโปรแกรม'; Idle }

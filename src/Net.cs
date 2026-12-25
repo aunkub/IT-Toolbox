@@ -217,8 +217,8 @@ namespace ITToolbox
 
         public static List<TcpRow> TcpRows(Target t)
         {
-            var procs = Procs(t);
-            return Wmi.Q(t, "SELECT LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess FROM MSFT_NetTCPConnection", "StandardCimv2").Select(o => new TcpRow
+            var procs = Procs(t); int me = t.IsLocal ? System.Diagnostics.Process.GetCurrentProcess().Id : -1; // การเชื่อมต่อที่โปรแกรมนี้ใช้อ่านเครื่องอื่นไม่ใช่สิ่งที่ผู้ใช้อยากเห็น
+            return Wmi.Q(t, "SELECT LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess FROM MSFT_NetTCPConnection", "StandardCimv2").Where(o => (int)Wmi.D(o, "OwningProcess") != me).Select(o => new TcpRow
             {
                 LocalIP = NormIp(Wmi.S(o, "LocalAddress")), RemoteIP = NormIp(Wmi.S(o, "RemoteAddress")), LocalPort = (int)Wmi.D(o, "LocalPort"), RemotePort = (int)Wmi.D(o, "RemotePort"),
                 State = (int)Wmi.D(o, "State"), Proc = Wmi.D(o, "OwningProcess") == 0 ? "" : Name(procs, (uint)Wmi.D(o, "OwningProcess"))
@@ -264,7 +264,7 @@ namespace ITToolbox
             foreach (var h in hosts)
             {
                 var listen = new HashSet<int>(h.Value.Where(r => r.State == 2).Select(r => r.LocalPort));
-                foreach (var g in h.Value.Where(r => r.State > 2 && r.State < 12 && !Skip(r.RemoteIP) && !Skip(r.LocalIP)).GroupBy(r =>
+                foreach (var g in h.Value.Where(r => r.State > 4 && r.State < 12 && !Skip(r.RemoteIP) && !Skip(r.LocalIP)).GroupBy(r =>
                 {
                     string peer = alias.TryGetValue(r.RemoteIP, out var a) ? a : r.RemoteIP;
                     return listen.Contains(r.LocalPort) ? (peer, h.Key, r.LocalPort) : (h.Key, peer, r.RemotePort);

@@ -26,7 +26,7 @@ namespace ITToolbox
             P("tools", "เครือข่าย", "ทดสอบเครือข่าย", "ทดสอบเครือข่าย", "Ping, Telnet, Tracert และคำสั่งพื้นฐาน", "#047857", "#0B2C3A", false, Tools),
             P("ports", "เครือข่าย", "พอร์ต", "พอร์ต", "ทดสอบพอร์ตปลายทาง และดูพอร์ตที่ถูกใช้งานอยู่", "#B45309", "#33203A", true, Ports),
             P("inventory", "เครื่อง", "Inventory", "Inventory", "ฮาร์ดแวร์ ซอฟต์แวร์ และทรัพยากรของเครื่องเป้าหมาย", "#6D28D9", "#1C1C4E", true, Inventory),
-            P("firewall", "เครื่อง", "Firewall", "Windows Firewall", "สถานะเปิด/ปิดของแต่ละโปรไฟล์", "#C2410C", "#3A1630", true, Firewall),
+            P("firewall", "เครื่อง", "Firewall", "Windows Firewall", "สถานะแต่ละโปรไฟล์ และกฎที่เปิดใช้อยู่", "#C2410C", "#3A1630", true, Firewall),
             P("logs", "เครื่อง", "วิเคราะห์ Log", "วิเคราะห์ Log", "รวมเหตุการณ์ผิดปกติ พร้อมความหมายและแนวทางแก้ไข", "#B7791F", "#2B2140", true, LogPage),
             P("apps", "ดูแลรักษา", "ถอนโปรแกรม", "ถอนโปรแกรม", "ถอนการติดตั้ง แล้วเก็บกวาดไฟล์และ registry ที่ตกค้าง", "#7C3AED", "#2A1548", false, AppPage),
             P("disk", "ดูแลรักษา", "พื้นที่ดิสก์", "พื้นที่ดิสก์", "ไฟล์และโฟลเดอร์ เรียงจากใหญ่ไปเล็ก", "#0369A1", "#11284F", true, DiskPage),
@@ -154,7 +154,7 @@ namespace ITToolbox
             Button Cmd(string name, string exe, Func<string> args, string kind = "Ghost") => UI.Btn(name, () => Shell.Try(() => { var a = args(); s.Run(name, x => { Line($"> {exe} {a}"); Net.Command(exe + ".exe", a, Line, x.Ct); Line(""); return 0; }, _ => { }); }), kind);
             var bar = UI.Bar(UI.Field("ปลายทาง", host), Cmd("Ping", "ping", () => "-n 4 " + H(), "Accent"), Cmd("Ping ต่อเนื่อง", "ping", () => "-t " + H()), Cmd("Tracert", "tracert", () => "-d -w 1000 " + H()), Cmd("PathPing", "pathping", () => "-n -q 10 " + H()), Cmd("NSLookup", "nslookup", H), UI.Field("พอร์ต", port),
                 UI.Btn("Telnet", () => Shell.Try(() => { var h = H(); int p = Net.ParsePorts(port.Text)[0]; s.Run("Telnet", x => { Line($"> telnet {h} {p}"); Net.Telnet(h, p, Line); Line(""); return 0; }, _ => { }); }), "Accent"));
-            var bar2 = UI.Bar(Cmd("IP Config", "ipconfig", () => "/all"), Cmd("ARP", "arp", () => "-a"), Cmd("Route", "route", () => "print"), Cmd("ล้าง DNS Cache", "ipconfig", () => "/flushdns"), UI.Btn("ล้างหน้าจอ", () => con.Clear(), "Ghost"));
+            var bar2 = UI.Bar(Cmd("IP Config", "ipconfig", () => "/all"), Cmd("ARP", "arp", () => "-a"), Cmd("Route", "route", () => "print"), Cmd("ล้าง DNS Cache", "ipconfig", () => "/flushdns"), UI.Copy(() => con.Text), UI.Btn("ล้างหน้าจอ", () => con.Clear(), "Ghost"));
             var st = new StackPanel(); st.Children.Add(bar); st.Children.Add(bar2);
             return UI.Rows((UI.Card(st), false), (UI.Card(con, 6), true));
         }
@@ -173,40 +173,64 @@ namespace ITToolbox
         // ---------- Inventory ----------
         static UIElement Inventory(Shell s)
         {
-            int cur = 0; var tv = new TableView("inventory", "กดอ่านข้อมูลเพื่อเริ่ม"); void Load() => Shell.Try(() => { var t = s.Target; var i = Sys.Inventory[cur]; tv.Title = $"{t.Label}-{i.name}"; s.Run($"อ่าน{i.name}ของ {t.Label}", x => i.get(t), r => tv.Set(r)); });
-            var seg = UI.Seg(Sys.Inventory.Select(i => i.name).ToArray(), i => { cur = i; Load(); }); seg.VerticalAlignment = VerticalAlignment.Center;
+            int cur = 0; var tv = new TableView("inventory", "กดอ่านข้อมูลเพื่อเริ่ม"); var drives = new WrapPanel { Margin = new Thickness(-7, -6, -7, -6) }; var driveBox = new ScrollViewer { Content = drives, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 270, Visibility = Visibility.Collapsed, Focusable = false };
+            void Load() => Shell.Try(() =>
+            {
+                var t = s.Target; var i = Sys.Inventory[cur]; tv.Title = $"{t.Label}-{i.name}";
+                s.Run($"อ่าน {i.name} ของ {t.Label}", x => i.get(t), r => { tv.Set(r); driveBox.Visibility = i.name == "ไดรฟ์" ? Visibility.Visible : Visibility.Collapsed; if (i.name == "ไดรฟ์") Drives(drives, r); });
+            });
+            var other = UI.Box("", 190, "IP หรือชื่อเครื่อง"); var compare = UI.Bar(UI.Field("เทียบกับเครื่อง", other), UI.Btn("เปรียบเทียบ Services", () => Shell.Try(() =>
+            {
+                var a = s.Target; var b = new Target { Host = Target.CleanHost(other.Text), User = a.User, Pass = a.Pass }; if (other.Text.Trim() == "") throw new UserError("ใส่ IP หรือชื่อเครื่องที่ต้องการเทียบ"); if (a.Label.Equals(b.Label, StringComparison.OrdinalIgnoreCase)) throw new UserError("ทั้งสองช่องเป็นเครื่องเดียวกัน");
+                var get = Sys.Inventory.First(i => i.name == "Services").get; tv.Title = $"services-{a.Label}-{b.Label}";
+                s.Run($"เทียบ Services ของ {a.Label} กับ {b.Label}", x => { var one = Task.Run(() => get(a)); var two = get(b); return Sys.CompareServices(one.GetAwaiter().GetResult(), two, a.Label, b.Label); }, r => { tv.Set(r.table); tv.Note = r.summary; });
+            })), UI.Text("ใช้บัญชีและรหัสผ่านด้านบนกับเครื่องที่ไม่ใช่เครื่องนี้", 12.5, UI.Br("Mute"))); compare.Visibility = Visibility.Collapsed;
+            var seg = UI.Seg(Sys.Inventory.Select(i => i.name).ToArray(), i => { cur = i; compare.Visibility = Sys.Inventory[i].name == "Services" ? Visibility.Visible : Visibility.Collapsed; Load(); }); seg.VerticalAlignment = VerticalAlignment.Center;
             var full = UI.Btn("รายงานฉบับเต็ม", () => Shell.Try(() =>
             {
                 var t = s.Target; var d = new Microsoft.Win32.SaveFileDialog { Filter = "รายงาน HTML|*.html", FileName = $"inventory-{t.Label}-{DateTime.Now:yyyyMMdd}" }; if (d.ShowDialog() != true) return;
                 s.Run("สร้างรายงานของ " + t.Label, x => { Util.SaveHtml(d.FileName, "Inventory " + t.Label, Sys.Report(t, x)); return d.FileName; }, UI.Open);
             }), "Ghost");
             var bar = new DockPanel(); var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }; right.Children.Add(UI.Btn("อ่านข้อมูล", Load)); full.Margin = new Thickness(0); right.Children.Add(full); DockPanel.SetDock(right, Dock.Right); bar.Children.Add(right); bar.Children.Add(seg);
-            return UI.Rows((UI.Card(bar), false), (TableCard(tv), true));
+            var top = new StackPanel(); compare.Margin = new Thickness(0, 10, 0, 0); top.Children.Add(bar); top.Children.Add(compare);
+            return UI.Rows((UI.Card(top), false), (driveBox, false), (TableCard(tv), true));
+        }
+        static void Drives(Panel p, DataTable t)
+        {
+            p.Children.Clear();
+            foreach (DataRow r in t.Rows)
+            {
+                double free = (double)r["ว่าง (%)"]; var g = new DockPanel(); g.Children.Add(new Image { Source = Iso.Tank(100 - free), Height = 92, Margin = new Thickness(0, 0, 14, 0) }); var l = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; g.Children.Add(l);
+                l.Children.Add(UI.Text($"{r["ไดรฟ์"]} {((string)r["ชื่อ"] == "" ? "Local Disk" : r["ชื่อ"])}", 15, null, true)); l.Children.Add(UI.Text($"ว่าง {free:N1}%", 21, new SolidColorBrush(free < 10 ? Iso.Red : free < 20 ? Iso.Amber : Iso.Cyan), true)); l.Children.Add(UI.Text($"{r["ว่าง (GB)"]:N2} จาก {r["ทั้งหมด (GB)"]:N2} GB", 12, UI.Br("Mute")));
+                var c = UI.Card(g, 12); c.Width = 272; c.Margin = new Thickness(7, 6, 7, 6); p.Children.Add(c);
+            }
         }
 
         // ---------- Firewall ----------
         static UIElement Firewall(Shell s)
         {
-            var cards = new UniformGrid { Rows = 1, Margin = new Thickness(-8, 0, -8, 0), VerticalAlignment = VerticalAlignment.Top }; var svc = UI.Text("", 13.5, UI.Br("Mute")); svc.Margin = new Thickness(6, 0, 0, 0);
-            void Load() => Shell.Try(() => { var t = s.Target; s.Run("ตรวจ Firewall ของ " + t.Label, x => Sys.Firewall(t), r =>
+            var cards = new UniformGrid { Rows = 1, Margin = new Thickness(-8, 0, -8, 0), VerticalAlignment = VerticalAlignment.Top }; var svc = UI.Text("", 13.5, UI.Br("Mute")); svc.Margin = new Thickness(6, 0, 0, 0); var tv = new TableView("firewall", "กำลังอ่านกฎ");
+            void Load() => Shell.Try(() => { var t = s.Target; s.Run("ตรวจ Firewall ของ " + t.Label, x => { var f = Sys.Firewall(t); return (f.profiles, f.service, rules: Sys.FirewallRules(t, f.profiles, x)); }, r =>
             {
-                cards.Children.Clear(); svc.Text = $"บริการ Windows Defender Firewall: {(r.service == "Running" ? "ทำงานอยู่" : r.service)}";
+                tv.Title = "firewall-" + t.Label; tv.Set(r.rules, "ไม่มีกฎที่เปิดใช้อยู่"); int N(string q) => r.rules.Select(q).Length;
+                if (r.rules.Rows.Count > 0) tv.Note = $"กฎที่เปิดใช้ {r.rules.Rows.Count:N0} กฎ · มีผลกับเครือข่ายที่ใช้อยู่ตอนนี้: ขาเข้าอนุญาต {N("[ทิศทาง]='ขาเข้า' AND [การทำงาน]='อนุญาต' AND [มีผลตอนนี้]='ใช่'"):N0} · บล็อก {N("[การทำงาน]='บล็อก' AND [มีผลตอนนี้]='ใช่'"):N0}";
+                cards.Children.Clear(); svc.Text = $"Service Windows Defender Firewall: {(r.service == "Running" ? "ทำงานอยู่" : r.service)}";
                 foreach (var p in r.profiles)
                 {
-                    bool on = p.State == "เปิด" && r.service == "Running"; var c = on ? Iso.Green : p.State == "ไม่ทราบ" ? Iso.Amber : Iso.Red; var g = new StackPanel { Margin = new Thickness(6, 10, 6, 10) }; g.Children.Add(new Image { Source = Iso.Image("firewall"), Height = 150, Opacity = on ? 1 : .45 });
-                    void L(string v, double z, Brush b, bool bold) { var l = UI.Text(v, z, b, bold); l.HorizontalAlignment = HorizontalAlignment.Center; l.Margin = new Thickness(0, 4, 0, 0); g.Children.Add(l); }
-                    L(p.Name, 18, null, true); L(p.State, 28, new SolidColorBrush(c), true); L(p.Active ? "● กำลังใช้โปรไฟล์นี้" : "ไม่ได้ใช้อยู่", 13, p.Active ? new SolidColorBrush(Iso.Cyan) : UI.Br("Mute"), p.Active); L(p.State == "ไม่ทราบ" ? "อ่านค่าไม่ได้" : $"ขาเข้า: {p.Inbound} · {p.From}", 12.5, UI.Br("Mute"), false);
-                    var card = UI.Card(g); card.Margin = new Thickness(8); cards.Children.Add(card);
+                    bool on = p.State == "เปิด" && r.service == "Running"; var c = on ? Iso.Green : p.State == "ไม่ทราบ" ? Iso.Amber : Iso.Red; var g = new DockPanel(); g.Children.Add(new Image { Source = Iso.Image("firewall"), Height = 88, Margin = new Thickness(0, 0, 14, 0), Opacity = on ? 1 : .45 }); var ls = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; g.Children.Add(ls);
+                    void L(string v, double z, Brush b, bool bold) { ls.Children.Add(UI.Text(v, z, b, bold)); }
+                    L(p.Name, 15, null, true); L(p.State, 21, new SolidColorBrush(c), true); L(p.Active ? "● กำลังใช้โปรไฟล์นี้" : "ไม่ได้ใช้อยู่", 12.5, p.Active ? new SolidColorBrush(Iso.Cyan) : UI.Br("Mute"), p.Active); L(p.State == "ไม่ทราบ" ? "อ่านค่าไม่ได้" : $"ขาเข้า: {p.Inbound} · {p.From}", 12, UI.Br("Mute"), false);
+                    var card = UI.Card(g, 12); card.Margin = new Thickness(8, 0, 8, 0); cards.Children.Add(card);
                 }
             }); });
-            var ui = UI.Rows((UI.Card(UI.Bar(UI.Btn("ตรวจสอบ", Load), UI.Btn("เปิดหน้าตั้งค่า Firewall", () => UI.Open("wf.msc"), "Ghost"), svc)), false), (cards, true)); Load(); return ui;
+            var ui = UI.Rows((UI.Card(UI.Bar(UI.Btn("ตรวจสอบ", Load), UI.Btn("เปิดหน้าตั้งค่า Firewall", () => UI.Open("wf.msc"), "Ghost"), svc)), false), (cards, false), (TableCard(tv), true)); Load(); return ui;
         }
 
         // ---------- Log ----------
         static UIElement LogPage(Shell s)
         {
             var log = UI.Combo(230, 0, "System + Application", "System", "Application", "Security", "Setup"); log.IsEditable = true; log.Text = "System + Application"; var span = UI.Combo(130, 1, "24 ชั่วโมง", "7 วัน", "30 วัน", "90 วัน"); int[] hours = { 24, 168, 720, 2160 }; var warn = UI.Check("รวมคำเตือน", true);
-            var tv = new TableView("logs", "กดวิเคราะห์เพื่อค้นหาความผิดปกติ") { Title = "log-analysis" }; var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 6) };
+            var tv = new TableView("logs", "กดวิเคราะห์เพื่ออ่าน Windows Event Log โดยตรง ไม่ต้อง export ไฟล์") { Title = "log-analysis" }; var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 6) };
             void Show(DataTable t, bool capped)
             {
                 chips.Children.Clear(); foreach (var lv in new[] { "วิกฤต", "ข้อผิดพลาด", "คำเตือน", "ตรวจสอบ" }) { long n = t.Rows.Cast<DataRow>().Where(r => (string)r["ระดับ"] == lv).Sum(r => t.Columns.Contains("จำนวน") ? (long)r["จำนวน"] : 1); if (n > 0) chips.Children.Add(new ContentPresenter { Content = new PillConverter().Convert(lv, null, null, null) is PillInfo p ? new PillInfo { Text = $"{lv} {n:N0}", Dot = p.Dot, Fill = p.Fill } : null, ContentTemplate = (DataTemplate)UI.Theme["Pill"], Margin = new Thickness(0, 0, 8, 0) }); }
@@ -217,7 +241,7 @@ namespace ITToolbox
                 var t = s.Target; var logs = log.Text.Split('+').Select(l => l.Trim()).Where(l => l != "").ToList(); int h = hours[span.SelectedIndex]; bool w = warn.IsChecked == true, cap = false;
                 s.Run("วิเคราะห์ log ของ " + t.Label, x => { var ev = new List<Ev>(); foreach (var l in logs) { ev.AddRange(EventReader.Read(t, l, null, h, w, x, out var c)); cap |= c; } x.Say("จัดกลุ่มและวิเคราะห์"); return Logs.Analyze(ev); }, r => Show(r, cap));
             }));
-            var file = UI.Btn("เปิดไฟล์ log", () =>
+            var file = UI.Btn("เปิดไฟล์ .evtx / .log", () =>
             {
                 var d = new Microsoft.Win32.OpenFileDialog { Filter = "ไฟล์ log|*.evtx;*.log;*.txt|ทุกไฟล์|*.*" }; if (d.ShowDialog() != true) return; bool w = warn.IsChecked == true, cap = false;
                 s.Run("อ่าน " + Path.GetFileName(d.FileName), x => d.FileName.EndsWith(".evtx", StringComparison.OrdinalIgnoreCase) ? Logs.Analyze(EventReader.Read(new Target(), Path.GetFileName(d.FileName), d.FileName, 0, w, x, out cap)) : Logs.TextLog(d.FileName, x), r => Show(r, cap));
@@ -251,7 +275,7 @@ namespace ITToolbox
             }
             void Uninstall()
             {
-                var a = Sel(); if (a == null || !Dlg.Ask("ถอน " + a.Name + "?", $"จะรันตัวถอนการติดตั้งของโปรแกรม แล้วค้นหาสิ่งตกค้างให้เลือกลบ\n\n{a.Uninstall}", "ถอนการติดตั้ง", "apps")) return;
+                var a = Sel(); if (a == null || !Dlg.Ask("ถอน " + a.Name + "?", $"1. รันตัวถอนการติดตั้งของโปรแกรมเอง\n2. ค้นหาไฟล์ registry service งานตามเวลา shortcut และกฎ Firewall ที่ตกค้าง\n3. ให้คุณเลือกลบ โดยสำรอง registry ให้ก่อน\n\n{a.Uninstall}", "ถอนการติดตั้ง", "apps")) return;
                 s.Run("ถอน " + a.Name, x => { Apps.RunUninstaller(a, x); return 0; }, _ =>
                 {
                     while (Apps.StillInstalled(a)) if (!Dlg.Ask("รอตัวถอนการติดตั้ง", $"{a.Name} ยังลงทะเบียนอยู่ในเครื่อง\nถ้าหน้าต่างถอนการติดตั้งยังเปิดอยู่ ให้ทำจนเสร็จแล้วกดตรวจอีกครั้ง", "ตรวจอีกครั้ง", "sched", false)) { Load(); return; }
