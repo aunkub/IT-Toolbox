@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [windows-2022, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -36,6 +36,16 @@ jobs:
       - name: screens
         if: always()
         run: .\test\ui.ps1
+      - name: shots
+        if: always()
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $enc = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+          $q = New-Object Drawing.Imaging.EncoderParameters 1; $q.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 72L
+          Get-ChildItem out\*.png | ForEach-Object {
+            $i = [Drawing.Image]::FromFile($_.FullName); $m = New-Object IO.MemoryStream; $i.Save($m, $enc, $q); $b = [Convert]::ToBase64String($m.ToArray()); $i.Dispose()
+            for ($k = 0; $k -lt $b.Length; $k += 6000) { "B64 $($_.BaseName) " + $b.Substring($k, [Math]::Min(6000, $b.Length - $k)) }
+          }
       - name: uninstall
         if: always()
         run: |
