@@ -1,6 +1,6 @@
 # IT Toolbox
 
-เครื่องมือดูแลระบบสำหรับ Windows 10 / 11 / Server 2022 / Server 2025 (64-bit)
+เครื่องมือดูแลระบบสำหรับ Windows 10 / 11 / Server 2022 / Server 2025 (64-bit) · [แผนพัฒนา](ROADMAP.md)
 
 ## ติดตั้ง / ถอน
 - [ดาวน์โหลดเวอร์ชันล่าสุด](https://github.com/aunkub/IT-Toolbox/releases/latest) (`.exe` หรือ `.zip`) ติดตั้งทับเวอร์ชันเดิมได้

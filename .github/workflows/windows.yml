@@ -53,11 +53,6 @@ jobs:
         run: |
           Stop-Process -Name WWAHost, CloudExperienceHost*, WebExperienceHost* -Force -ErrorAction SilentlyContinue # หน้าตั้งค่าแรกเข้าของ Windows 11 บังจอ
           .\test\ui.ps1
-      - name: peek
-        if: always() && matrix.os != 'windows-2022'
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          foreach ($n in '03-flow', '06-inventory-3', '07-firewall', '10-disk-tree', '12-changes-versions', '12-changes-restored') { if (Test-Path "out\$n.png") { $i = [Drawing.Image]::FromFile("$pwd\out\$n.png"); $b = New-Object Drawing.Bitmap $i, 1280, 720; $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); "SHOT $n"; [Convert]::ToBase64String($m.ToArray()) -split '(.{4000})' -ne '' | ForEach-Object { "B64 $_" } } }
       - name: uninstall
         if: always()
         run: |
@@ -96,6 +91,7 @@ jobs:
           $pw = "Aa1!" + [guid]::NewGuid().ToString('N'); "::add-mask::$pw"; $env:PW = $pw
           New-LocalUser labadmin -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Administrators labadmin
           Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1 -Type DWord
+          Start-Service docker; for ($i = 0; $i -lt 30 -and !(Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4 -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 } # บางเครื่องของ GitHub ยังไม่เปิด docker
           $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'; docker pull -q $img
           $ip = (Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4).IPAddress; "host $ip"
           $probe = "foreach (`$p in 135, 445) { `$c = New-Object Net.Sockets.TcpClient; `$ok = `$c.ConnectAsync('$ip', `$p).Wait(4000); 'port ' + `$p + ' open=' + `$ok }"
