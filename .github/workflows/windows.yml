@@ -90,3 +90,26 @@ jobs:
           Start-Process "$env:ProgramFiles\ITToolbox\uninstall.exe" /S -Wait; Start-Sleep 8
           if (Get-NetFirewallRule -DisplayName 'IT Toolbox remote' -ErrorAction SilentlyContinue) { throw 'firewall rules left behind' }
           if ($code) { throw "$code remote checks failed" }
+
+  release: # เพิ่มเลข VER ใน installer/setup.nsi แล้ว push main = ออกเวอร์ชันใหม่เมื่อทดสอบผ่านทุกเครื่อง
+    needs: [test, remote]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-2022
+          path: art
+      - run: |
+          v="v$(sed -n 's/^!define VER "\([0-9.]*\)".*/\1/p' installer/setup.nsi)"
+          [ "$v" != v ]
+          if gh release view "$v" >/dev/null 2>&1; then echo "$v already released"; exit 0; fi
+          cp art/dist/ITToolbox-Setup.exe . && zip ITToolbox-Setup.zip ITToolbox-Setup.exe
+          gh release create "$v" ITToolbox-Setup.exe ITToolbox-Setup.zip --target "$GITHUB_SHA" --title "IT Toolbox ${v#v}" \
+            --notes "ทดสอบผ่านบน Windows Server 2022, Server 2025 และ Windows 11 (ARM) ติดตั้งทับเวอร์ชันเดิมได้ ถ้าโหลด .exe ไม่ได้ให้ใช้ .zip"
