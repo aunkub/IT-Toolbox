@@ -38,6 +38,12 @@ namespace ITToolbox
         public object ConvertBack(object v, Type t, object p, CultureInfo c) => null;
     }
 
+    public class IndentConverter : IValueConverter
+    {
+        public object Convert(object v, Type t, object p, CultureInfo c) => new Thickness(v is long d ? d * 20 : 0, 0, 0, 0);
+        public object ConvertBack(object v, Type t, object p, CultureInfo c) => null;
+    }
+
     public static class UI
     {
         // ตัวไทยของ Leelawadee UI เล็กกว่าตัวอังกฤษของ Segoe UI ที่ขนาดเดียวกัน จึงขยายเฉพาะช่วงอักขระไทย
@@ -139,7 +145,7 @@ namespace ITToolbox
     {
         public readonly DataGrid Grid; readonly TextBlock _count, _note = UI.Text("", 13.5, new SolidColorBrush(Iso.Cyan), true); readonly WrapPanel _filters = new WrapPanel(); readonly TextBox _find; readonly StackPanel _empty; readonly TextBlock _emptyText;
         readonly DockPanel _bar = new DockPanel { Margin = new Thickness(12, 10, 12, 8) };
-        public DataTable Table; public string Title = "report"; public Action<DataRowView> OnOpen = Dlg.Row;
+        public DataTable Table; public string Title = "report"; public Action<DataRowView> OnOpen = Dlg.Row, OnToggle;
         static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง", "ผลเทียบ", "การทำงาน" }
             , Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข" }, Picks = new HashSet<string>(Pills) { "เริ่มแบบ", "ทิศทาง", "มีผลตอนนี้" }; // คอลัมน์ที่มีช่องเลือกกรอง
         /// <summary>สรุปหนึ่งบรรทัดเหนือตาราง ติดไปกับรายงาน HTML ด้วย (Set ล้างค่าเดิม)</summary>
@@ -158,7 +164,7 @@ namespace ITToolbox
             Grid = new DataGrid { AutoGenerateColumns = true, EnableRowVirtualization = true, ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader };
             VirtualizingPanel.SetScrollUnit(Grid, ScrollUnit.Pixel);
             Grid.AutoGeneratingColumn += Column; Grid.MouseDoubleClick += (o, e) => { if (Grid.SelectedItem is DataRowView r && InRow(e.OriginalSource)) OnOpen?.Invoke(r); };
-            Grid.PreviewKeyDown += (o, e) => { if (e.Key == Key.Enter && Grid.SelectedItem is DataRowView r) { e.Handled = true; OnOpen?.Invoke(r); } };
+            Grid.PreviewKeyDown += (o, e) => { if (OnToggle != null && (e.Key == Key.Right || e.Key == Key.Left) && Selected is DataRowView n && (string)n["_arrow"] == (e.Key == Key.Right ? "▸" : "▾")) { e.Handled = true; OnToggle(n); return; } if (e.Key == Key.Enter && Grid.SelectedItem is DataRowView r) { e.Handled = true; OnOpen?.Invoke(r); } };
             SetRow(Grid, 1); Children.Add(Grid);
 
             _emptyText = UI.Text(emptyText, 14, UI.Br("Mute")); _emptyText.HorizontalAlignment = HorizontalAlignment.Center; _emptyText.TextAlignment = TextAlignment.Center; _emptyText.Margin = new Thickness(0, 14, 0, 0);
@@ -179,6 +185,8 @@ namespace ITToolbox
             Grid.ItemsSource = null; Grid.ItemsSource = t.DefaultView; _bar.Visibility = Grid.Visibility = has ? Visibility.Visible : Visibility.Collapsed; _empty.Visibility = has ? Visibility.Collapsed : Visibility.Visible; _emptyText.Text = none; Count();
             if (has) Grid.ScrollIntoView(t.DefaultView[0]);
         }
+        /// <summary>แสดงผลใหม่หลังแก้แถวในตารางเดิม โดยคงตำแหน่งที่ดูอยู่</summary>
+        public void Changed() { _find.Text = ""; Count(); Grid.Items.Refresh(); }
         void Count() => _count.Text = Table == null ? "" : Table.DefaultView.Count == Table.Rows.Count ? $"{Table.Rows.Count:N0} รายการ" : $"{Table.DefaultView.Count:N0} จาก {Table.Rows.Count:N0}";
         void Filter()
         {
@@ -198,6 +206,14 @@ namespace ITToolbox
                 f = new FrameworkElementFactory(typeof(CheckBox)); b.Mode = BindingMode.TwoWay; b.UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged; f.SetBinding(CheckBox.IsCheckedProperty, b);
                 c = new DataGridTemplateColumn { CellTemplate = new DataTemplate { VisualTree = f }, Width = 64 };
             }
+            else if (n == "ชื่อ" && Table.Columns.Contains("_arrow"))
+            {
+                f = new FrameworkElementFactory(typeof(DockPanel)); f.SetBinding(MarginProperty, new Binding("[_depth]") { Mode = BindingMode.OneWay, Converter = new IndentConverter() });
+                var a = new FrameworkElementFactory(typeof(Button)); a.SetValue(StyleProperty, UI.Theme["Arrow"]); a.SetBinding(ContentControl.ContentProperty, new Binding("[_arrow]") { Mode = BindingMode.OneWay }); a.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, new Binding("[ชื่อ]") { Mode = BindingMode.OneWay, StringFormat = "กางหรือพับ {0}" });
+                a.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((x, y) => { if (((FrameworkElement)x).DataContext is DataRowView r) OnToggle?.Invoke(r); })); f.AppendChild(a);
+                b.Mode = BindingMode.OneWay; var l = new FrameworkElementFactory(typeof(TextBlock)); l.SetBinding(TextBlock.TextProperty, b); l.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis); l.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center); f.AppendChild(l);
+                c = new DataGridTemplateColumn { CellTemplate = new DataTemplate { VisualTree = f }, Width = 430 };
+            }
             else if (n == "สัดส่วน")
             {
                 f = new FrameworkElementFactory(typeof(ProgressBar)); b.Mode = BindingMode.OneWay; f.SetBinding(ProgressBar.ValueProperty, b); f.SetValue(WidthProperty, 120.0);
@@ -216,6 +232,7 @@ namespace ITToolbox
                 if (num) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right)); if (!num && !wrap && e.PropertyType == typeof(string)) st.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 20.0));
                 c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : 330; if (n == "เอกสารอ้างอิง") c.Width = 180;
             }
+            if (Table.Columns.Contains("_arrow")) c.CanUserSort = false; // เรียงใหม่แล้วลูกจะหลุดจากแม่
             c.Header = n; c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;
         }
         public List<DataRow> Checked() => Table == null || !Table.Columns.Contains("เลือก") ? new List<DataRow>() : Table.Rows.Cast<DataRow>().Where(r => r.RowState != DataRowState.Deleted && r["เลือก"] is bool b && b).ToList();

@@ -289,31 +289,27 @@ namespace ITToolbox
         // ---------- ดิสก์ ----------
         static UIElement DiskPage(Shell s)
         {
-            var path = UI.Box("", 330, "ว่างไว้ = ทั้งไดรฟ์ระบบ"); DiskScan d = null; string dir = null; bool top = false; TableView tv = null; var where = UI.Text("", 13, UI.Br("Mute"));
-            void Show() { if (d == null) return; if (top) { tv.Set(Disk.TopFiles(d)); where.Text = "ไฟล์ใหญ่ที่สุดใน " + d.Root + " (สูงสุด 1,000 รายการ)"; } else Shell.Try(() => { tv.Set(Disk.Children(d, dir)); where.Text = $"{dir}   ·   {Util.Size(d.Dirs[dir])}   ·   สแกนแล้ว {d.Files:N0} ไฟล์" + (d.Skipped > 0 ? $"   ·   เข้าไม่ได้ {d.Skipped:N0}" : ""); }); }
+            var path = UI.Box("", 330, "ว่างไว้ = ทั้งไดรฟ์ระบบ"); DiskScan d = null; bool top = false; TableView tv = null; var where = UI.Text("", 13, UI.Br("Mute"));
+            void Show() { if (d == null) return; if (top) { tv.Set(Disk.TopFiles(d)); where.Text = "ไฟล์ใหญ่ที่สุดใน " + d.Root + " (สูงสุด 1,000 รายการ)"; } else Shell.Try(() => { tv.Set(Disk.Children(d, d.Root)); Where();}); }
+            void Where() => where.Text = $"{d.Root}   ·   {Util.Size(d.Dirs[d.Root])}   ·   สแกนแล้ว {d.Files:N0} ไฟล์" + (d.Skipped > 0 ? $"   ·   เข้าไม่ได้ {d.Skipped:N0}" : "") + "   ·   กด ▸ หรือดับเบิลคลิกเพื่อกางโฟลเดอร์";
             void Del()
             {
                 var pick = tv.Checked(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ติ๊กเลือกไฟล์หรือโฟลเดอร์ที่ต้องการลบ", "disk"); return; }
-                var paths = pick.Select(r => (string)r["_path"]).ToList(); var guard = paths.Where(Disk.IsProtected).ToList(); if (guard.Count > 0) { Dlg.Info("เป็นไฟล์ของระบบ", "ลบไม่ได้ เพราะ Windows อาจเสียหาย:\n" + string.Join("\n", guard.Take(10)), "firewall"); return; }
+                pick = pick.Where(r => !pick.Any(o => Disk.Inside((string)r["_path"], (string)o["_path"]))).ToList(); // ติ๊กทั้งแม่และลูก: นับและลบครั้งเดียวที่แม่
+                var paths = pick.Select(r => (string)r["_path"]).ToList(); var guard = paths.Where(Disk.IsProtected).ToList(); if (guard.Count > 0) { Dlg.Info("เป็นไฟล์ของระบบ", "ลบไม่ได้ เพราะ Windows อาจเสียหาย:\n" + string.Join("\n", guard.Take(10)) + "\n\nกางโฟลเดอร์แล้วเลือกเฉพาะรายการข้างในแทน", "firewall"); return; }
                 bool net = d.Root.StartsWith(@"\\"); double mb = pick.Sum(r => (double)r["ขนาด (MB)"]);
                 if (!Dlg.Ask($"ลบ {paths.Count} รายการ ({Util.Size(mb * Util.MB)})?", string.Join("\n", paths.Take(12)) + (paths.Count > 12 ? $"\n... อีก {paths.Count - 12}" : "") + (net ? "\n\nเครื่องปลายทางไม่มีถังรีไซเคิล: ลบแล้วกู้คืนไม่ได้" : "\n\nย้ายไปถังรีไซเคิล (รายการที่ใหญ่เกินถังจะถูกลบถาวร)"), "ลบ", "clean")) return;
                 s.Run("ลบไฟล์", x => { var bad = new List<string>(); foreach (var p in paths) { x.Check(); x.Say("ลบ " + p); try { Disk.Delete(p); } catch (Exception e) when (!(e is OperationCanceledException)) { bad.Add(p + ": " + e.Message); } } return bad; }, bad =>
                 {
-                    foreach (var p in paths.Where(p => !File.Exists(p) && !Directory.Exists(p)))
-                    {
-                        long size = d.Dirs.TryGetValue(p, out var ds) ? ds : (long)((double)pick.First(r => (string)r["_path"] == p)["ขนาด (MB)"] * Util.MB);
-                        for (var a = Path.GetDirectoryName(p); a != null && d.Dirs.ContainsKey(a); a = a.Equals(d.Root, StringComparison.OrdinalIgnoreCase) ? null : Path.GetDirectoryName(a)) d.Dirs[a] -= size;
-                        d.Top.RemoveAll(f => f.FullName.Equals(p, StringComparison.OrdinalIgnoreCase) || f.FullName.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase));
-                    }
-                    Show(); if (bad.Count > 0) Dlg.Info($"ลบไม่ได้ {bad.Count} รายการ", string.Join("\n", bad.Take(20)), "disk");
+                    Disk.Removed(d, tv.Table, pick.Select(r => (p: (string)r["_path"], mb: (double)r["ขนาด (MB)"])).Where(i => !File.Exists(i.p) && !Directory.Exists(i.p)).Select(i => (i.p, d.Dirs.TryGetValue(i.p, out var ds) ? ds : (long)(i.mb * Util.MB))).ToList());
+                    tv.Changed(); if (!top) Where(); if (bad.Count > 0) Dlg.Info($"ลบไม่ได้ {bad.Count} รายการ", string.Join("\n", bad.Take(20)), "disk");
                 });
             }
             tv = new TableView("disk", "กดสแกนเพื่อดูว่าอะไรใช้พื้นที่มากที่สุด", UI.Btn("เปิดตำแหน่ง", () => { if (tv.Selected is DataRowView r) UI.Open(Path.GetDirectoryName((string)r["_path"])); }, "Ghost"), UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "disk-usage" };
-            tv.OnOpen = r => { var p = (string)r["_path"]; if (!top && (string)r["ชนิด"] == "โฟลเดอร์") { dir = p; Show(); } else Dlg.Row(r); };
-            var up = UI.Btn("↑ ขึ้นหนึ่งชั้น", () => { if (d != null && !top && !dir.Equals(d.Root, StringComparison.OrdinalIgnoreCase)) { dir = Path.GetDirectoryName(dir); Show(); } }, "Ghost");
-            var go = UI.Btn("สแกน", () => Shell.Try(() => { var t = s.Target; var p = path.Text.Trim() == "" ? t.Root + "\\" : path.Text.Trim(); if (!t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; s.Run("สแกนพื้นที่ " + p, x => { t.ConnectShare(); return Disk.Scan(p, x); }, r => { d = r; dir = r.Root; Show(); }); }));
+            tv.OnToggle = r => Shell.Try(() => { Disk.Toggle(d, tv.Table, r.Row); tv.Changed(); }); tv.OnOpen = r => { if (!top && (string)r["_arrow"] != "") tv.OnToggle(r); else Dlg.Row(r); };
+            var go = UI.Btn("สแกน", () => Shell.Try(() => { var t = s.Target; var p = path.Text.Trim() == "" ? t.Root + "\\" : path.Text.Trim(); if (!t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; s.Run("สแกนพื้นที่ " + p, x => { t.ConnectShare(); return Disk.Scan(p, x); }, r => { d = r; Show(); }); }));
             var seg = UI.Seg(new[] { "โฟลเดอร์", "ไฟล์ใหญ่ที่สุด" }, i => { top = i == 1; Show(); }); seg.Margin = new Thickness(0, 0, 12, 0); seg.VerticalAlignment = VerticalAlignment.Bottom; where.Margin = new Thickness(4, 8, 0, 0);
-            var st = new StackPanel(); st.Children.Add(UI.Bar(UI.Field("โฟลเดอร์", path), go, seg, up)); st.Children.Add(where);
+            var st = new StackPanel(); st.Children.Add(UI.Bar(UI.Field("โฟลเดอร์", path), go, seg)); st.Children.Add(where);
             return UI.Rows((UI.Card(st), false), (TableCard(tv), true));
         }
 
@@ -341,7 +337,20 @@ namespace ITToolbox
         {
             const string F = "yyyy-MM-dd HH:mm"; var path = UI.Box("", 270, "ว่างไว้ = โฟลเดอร์ Users"); var ext = UI.Box("", 130, "docx, xlsx"); var span = UI.Combo(130, 0, "24 ชั่วโมง", "7 วัน", "30 วัน", "กำหนดเอง"); var from = UI.Box(DateTime.Today.AddDays(-1).ToString(F), 150); var to = UI.Box(DateTime.Now.ToString(F), 150);
             var custom = UI.Bar(UI.Field("ตั้งแต่", from), UI.Field("ถึง", to)); custom.Visibility = Visibility.Collapsed; span.SelectionChanged += (o, e) => custom.Visibility = span.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-            DataTable files = null, sum = null; bool detail = true; var tv = new TableView("changes", "เลือกช่วงเวลา แล้วกดค้นหา") { Title = "file-changes" }; void Show() { if (files != null) tv.Set(detail ? files : sum, "ไม่มีไฟล์เปลี่ยนแปลงในช่วงเวลานี้"); }
+            DataTable files = null, sum = null; bool detail = true; TableView tv = null;
+            void Previous() => Shell.Try(() =>
+            {
+                if (!detail || !(tv.Selected is DataRowView sel)) throw new UserError("คลิกเลือกไฟล์ในตาราง \"รายไฟล์\" ก่อน");
+                var file = (string)sel["_path"]; s.Run("หาเวอร์ชันก่อนหน้า", x => Disk.Versions(file), v =>
+                {
+                    if (v.table.Rows.Count == 0) { Dlg.Info("ไม่มีเวอร์ชันก่อนหน้า", (v.snaps == 0 ? $"Windows ยังไม่มีจุดสำรองของไดรฟ์ {file.Substring(0, 2)}" : $"มีจุดสำรอง {v.snaps} จุด แต่ไม่มีไฟล์นี้เวอร์ชันอื่น") + "\n\nไฟล์จะย้อนได้เมื่อมีจุดสำรองก่อนถูกแก้ไขเท่านั้น เปิดไว้ล่วงหน้าได้ที่\n• Windows 10/11: System Protection ของไดรฟ์\n• Windows Server: Shadow Copies ของไดรฟ์", "changes"); return; }
+                    var vt = new TableView("changes", "") { Title = "versions", Height = 260 }; vt.Set(v.table); vt.Grid.SelectedIndex = 0; var over = UI.Check("เขียนทับไฟล์ปัจจุบัน (เก็บสำเนาของปัจจุบันไว้ก่อน)"); var body = new StackPanel(); var note = UI.Text(file, 12.5, UI.Br("Mute")); note.Margin = new Thickness(4, 0, 0, 8); over.Margin = new Thickness(4, 12, 0, 0); body.Children.Add(note); body.Children.Add(vt); body.Children.Add(over);
+                    if (!Dlg.Custom("เวอร์ชันก่อนหน้าของไฟล์", body, "ย้อนไฟล์", "changes") || !(vt.Selected is DataRowView r)) return;
+                    string src = (string)r["_src"]; var when = (DateTime)r["แก้ไขเมื่อ"]; bool o = over.IsChecked == true;
+                    s.Run("ย้อนไฟล์", x => { var bak = o ? Util.DataDir(Path.Combine("Backup", DateTime.Now.ToString("yyyyMMdd-HHmmss"))) : ""; return (to: Disk.Restore(src, file, when, o, bak), bak); }, d => Dlg.Info("ย้อนไฟล์แล้ว", $"เวอร์ชันของ {when:yyyy-MM-dd HH:mm} อยู่ที่\n{d.to}" + (o ? $"\n\nสำเนาก่อนย้อนอยู่ที่\n{d.bak}" : ""), "changes"));
+                });
+            });
+            tv = new TableView("changes", "เลือกช่วงเวลา แล้วกดค้นหา", UI.Btn("เวอร์ชันก่อนหน้า", Previous, "Ghost")) { Title = "file-changes" }; void Show() { if (files != null) tv.Set(detail ? files : sum, "ไม่มีไฟล์เปลี่ยนแปลงในช่วงเวลานี้"); }
             DateTime D(TextBox b) => DateTime.TryParseExact(b.Text.Trim(), new[] { F, "yyyy-MM-dd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new UserError("รูปแบบวันที่: ปปปป-ดด-วว ชช:นน (ค.ศ.) เช่น " + DateTime.Now.ToString(F));
             var go = UI.Btn("ค้นหา", () => Shell.Try(() =>
             {

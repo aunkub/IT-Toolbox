@@ -91,18 +91,42 @@ namespace ITToolbox
         }
         static void Trim(DiskScan r) => r.Top = r.Top.OrderByDescending(OnDisk).Take(1000).ToList();
 
-        public static DataTable Children(DiskScan r, string dir)
+        /// <summary>รายการในโฟลเดอร์หนึ่งชั้น ใหญ่ไปเล็ก; สัดส่วนเทียบกับพื้นที่ที่สแกนทั้งหมด</summary>
+        public static DataTable Children(DiskScan r, string dir, int depth = 0, int max = int.MaxValue)
         {
-            var t = Util.Tab("เลือก:b", "ชื่อ", "ชนิด", "ขนาด (MB):n", "สัดส่วน:n", "แก้ไขล่าสุด:d", "_path");
-            double total = r.Dirs.TryGetValue(dir, out var s) && s > 0 ? s : 1;
-            foreach (var i in new DirectoryInfo(dir).GetFileSystemInfos())
+            var t = Util.Tab("เลือก:b", "ชื่อ", "ชนิด", "ขนาด (MB):n", "สัดส่วน:n", "แก้ไขล่าสุด:d", "ตำแหน่ง", "_path", "_depth:i", "_arrow");
+            double total = r.Dirs.TryGetValue(r.Root, out var s) && s > 0 ? s : 1;
+            var all = new DirectoryInfo(dir).GetFileSystemInfos().Select(i => (i, size: i is FileInfo f ? OnDisk(f) : r.Dirs.TryGetValue(i.FullName, out var ds) ? ds : 0)).OrderByDescending(i => i.size).ToList();
+            foreach (var (i, size) in all.Take(max))
             {
-                bool isDir = i is DirectoryInfo;
-                double size = isDir ? (r.Dirs.TryGetValue(i.FullName, out var ds) ? ds : 0) : OnDisk((FileInfo)i);
-                t.Rows.Add(false, i.Name, isDir ? (IsLink(i) ? "ลิงก์" : "โฟลเดอร์") : TypeName(i.Extension), Util.Mb(size), size * 100 / total, i.LastWriteTime, i.FullName);
+                bool dirRow = i is DirectoryInfo && !IsLink(i);
+                t.Rows.Add(false, i.Name, i is FileInfo ? TypeName(i.Extension) : dirRow ? "โฟลเดอร์" : "ลิงก์", Util.Mb(size), size * 100 / total, i.LastWriteTime, i.FullName, i.FullName, depth, dirRow ? "▸" : "");
             }
-            t.DefaultView.Sort = "[ขนาด (MB)] DESC";
+            if (all.Count > max) { var rest = all.Skip(max).Sum(i => i.size); t.Rows.Add(false, $"… อีก {all.Count - max:N0} รายการที่เล็กกว่า", "", Util.Mb(rest), rest * 100 / total, DBNull.Value, "", "", depth, ""); }
             return t;
+        }
+        /// <summary>กาง/พับโฟลเดอร์ในตารางเดิม แถวลูกอยู่ใต้แม่ จึงไม่เสียรายการที่ติ๊กไว้</summary>
+        public static void Toggle(DiskScan r, DataTable t, DataRow row)
+        {
+            int at = t.Rows.IndexOf(row); long depth = (long)row["_depth"];
+            if ((string)row["_arrow"] == "▾") { while (at + 1 < t.Rows.Count && (long)t.Rows[at + 1]["_depth"] > depth) t.Rows.RemoveAt(at + 1); row["_arrow"] = "▸"; return; }
+            if ((string)row["_arrow"] == "") return;
+            foreach (DataRow c in Children(r, (string)row["_path"], (int)depth + 1, 500).Rows) { var n = t.NewRow(); n.ItemArray = c.ItemArray; t.Rows.InsertAt(n, ++at); }
+            row["_arrow"] = "▾";
+        }
+        public static bool Inside(string path, string dir) => path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        /// <summary>หลังลบ: เอาแถวที่หายไปออก และปรับขนาดของโฟลเดอร์แม่ทุกชั้น</summary>
+        public static void Removed(DiskScan r, DataTable t, List<(string path, long size)> gone)
+        {
+            foreach (var (p, size) in gone)
+            {
+                for (var a = Path.GetDirectoryName(p); a != null && r.Dirs.ContainsKey(a); a = a.Equals(r.Root, StringComparison.OrdinalIgnoreCase) ? null : Path.GetDirectoryName(a)) r.Dirs[a] -= size;
+                r.Top.RemoveAll(f => f.FullName.Equals(p, StringComparison.OrdinalIgnoreCase) || Inside(f.FullName, p));
+                for (int i = t.Rows.Count - 1; i >= 0; i--) { var q = (string)t.Rows[i]["_path"]; if (q.Equals(p, StringComparison.OrdinalIgnoreCase) || Inside(q, p)) t.Rows.RemoveAt(i); }
+            }
+            if (!t.Columns.Contains("_arrow")) return;
+            double total = Math.Max(1, r.Dirs[r.Root]);
+            foreach (DataRow i in t.Rows) { if (r.Dirs.TryGetValue((string)i["_path"], out var s)) i["ขนาด (MB)"] = Util.Mb(s); i["สัดส่วน"] = (double)i["ขนาด (MB)"] * Util.MB * 100 / total; }
         }
         public static DataTable TopFiles(DiskScan r)
         {
@@ -148,6 +172,33 @@ namespace ITToolbox
             return (t, g, skipped, capped);
         }
 
+        // ---------- ย้อนไฟล์จาก Volume Shadow Copy ----------
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CopyFile(string from, string to, bool failIfExists);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool GetVolumeNameForVolumeMountPoint(string root, System.Text.StringBuilder name, int len);
+
+        /// <summary>เวอร์ชันก่อนหน้าของไฟล์ในจุดสำรองของ Windows; เวอร์ชันที่เหมือนกันหลายจุดแสดงครั้งเดียว (snaps = จำนวนจุดสำรองของไดรฟ์นี้)</summary>
+        public static (DataTable table, int snaps) Versions(string file)
+        {
+            if (!Regex.IsMatch(file, @"^[A-Za-z]:\\")) throw new UserError("ดูเวอร์ชันก่อนหน้าได้เฉพาะไฟล์ของเครื่องนี้");
+            var t = Util.Tab("แก้ไขเมื่อ:d", "จุดสำรองเมื่อ:d", "ขนาด (MB):n", "_src"); var vol = new System.Text.StringBuilder(100); GetVolumeNameForVolumeMountPoint(file.Substring(0, 3), vol, vol.Capacity);
+            var snaps = Wmi.Q(new Target(), "SELECT DeviceObject,VolumeName,InstallDate FROM Win32_ShadowCopy").Where(o => Wmi.S(o, "VolumeName").Equals(vol.ToString(), StringComparison.OrdinalIgnoreCase)).OrderByDescending(o => Wmi.T(o, "InstallDate")).ToList();
+            var seen = new HashSet<(long, long)>(); if (File.Exists(file)) { var f = new FileInfo(file); seen.Add((f.LastWriteTimeUtc.ToFileTimeUtc(), f.Length)); }
+            foreach (var o in snaps)
+            {
+                var src = Wmi.S(o, "DeviceObject") + file.Substring(2); var h = FindFirstFile(src, out var d); if (h == new IntPtr(-1)) continue; FindClose(h);
+                long w = d.W, size = ((long)d.SizeHi << 32) + d.SizeLo; if ((d.Attr & 0x10) != 0 || !seen.Add((w, size))) continue;
+                t.Rows.Add(DateTime.FromFileTimeUtc(w).ToLocalTime(), Util.Db(Wmi.T(o, "InstallDate")), Util.Mb(size), src);
+            }
+            return (t, snaps.Count);
+        }
+        /// <summary>replace = เขียนทับไฟล์ปัจจุบันหลังเก็บสำเนาไว้ใน backupDir; ไม่เช่นนั้นวางเป็นไฟล์ใหม่ข้างกัน คืนค่า path ที่ได้</summary>
+        public static string Restore(string src, string file, DateTime when, bool replace, string backupDir)
+        {
+            void Copy(string a, string b, bool isNew) { if (!CopyFile(a, b, isNew)) throw new UserError($"คัดลอกไม่ได้: {b}\n{new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()).Message}"); }
+            if (replace) { if (File.Exists(file)) Copy(file, Path.Combine(backupDir, Path.GetFileName(file)), true); Copy(src, file, false); return file; }
+            var to = Path.Combine(Path.GetDirectoryName(file), $"{Path.GetFileNameWithoutExtension(file)} ({when:yyyy-MM-dd HHmmss}){Path.GetExtension(file)}"); Copy(src, to, true); return to;
+        }
+
         // ---------- ลบไฟล์ ----------
         /// <summary>true = ห้ามลบ: โฟลเดอร์ระบบ, root ของไดรฟ์, โฟลเดอร์หลักของโปรแกรม/ผู้ใช้</summary>
         public static bool IsProtected(string path)
@@ -159,7 +210,7 @@ namespace ITToolbox
             p = Regex.Replace(p, @"^\\\\[^\\]+\\([A-Za-z])\$", "$1:");
             if (!Regex.IsMatch(p, @"^[A-Za-z]:\\.")) return true;
             var rel = p.Substring(3).ToLowerInvariant();
-            if (Regex.IsMatch(rel, @"^(windows|recovery|boot|efi|system volume information|\$[^\\]*|program files( \(x86\))?\\(windowsapps|windows defender|common files\\microsoft shared)|programdata\\microsoft)(\\|$)")) return true;
+            if (Regex.IsMatch(rel, @"^(windows|recovery|boot|efi|system volume information|\$[^\\]*|program files( \(x86\))?\\(windowsapps|windows defender|common files\\microsoft shared)|programdata\\microsoft(?!\\windows\\start menu\\programs\\.+\.lnk$))(\\|$)")) return true; // ยกเว้นไฟล์ shortcut ใน Start Menu ซึ่งโปรแกรมที่ถอนแล้วทิ้งไว้
             if (Regex.IsMatch(rel, @"^(program files( \(x86\))?(\\common files)?|programdata|users(\\[^\\]+(\\appdata(\\(local|locallow|roaming)(\\(programs|microsoft|temp|packages))?)?)?)?|pagefile\.sys|hiberfil\.sys|swapfile\.sys|bootmgr|bootnxt)$")) return true;
             var win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             return p.Equals(win, StringComparison.OrdinalIgnoreCase) || p.StartsWith(win + "\\", StringComparison.OrdinalIgnoreCase);

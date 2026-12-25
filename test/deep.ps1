@@ -12,6 +12,16 @@ T 'firewall rules match Windows' {
   "$($r.Rows.Count) rules, $in inbound allow, $($d.Count) names differ, $ms ms"
 }
 
+T 'previous versions' {
+  $d = 'C:\ittbver'; $f = "$d\doc.txt"; New-Item -ItemType Directory -Force $d | Out-Null; Set-Content $f 'good'; (Get-Item $f).LastWriteTime = '2026-01-02 03:04:05'
+  $s = Invoke-CimMethod Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = 'C:\'; Context = 'ClientAccessible' }; if ($s.ReturnValue) { throw "shadow copy $($s.ReturnValue)" }
+  Set-Content $f 'broken'; $v = [ITToolbox.Disk]::Versions($f); if ($v.Item1.Rows.Count -ne 1) { throw "$($v.Item1.Rows.Count) versions, $($v.Item2) snapshots" }
+  $r = $v.Item1.Rows[0]; $side = [ITToolbox.Disk]::Restore($r['_src'], $f, $r['แก้ไขเมื่อ'], $false, ''); if ((Get-Content $side) -ne 'good' -or (Get-Content $f) -ne 'broken') { throw 'copy beside is wrong' }
+  $bak = "$d\bak"; New-Item -ItemType Directory $bak | Out-Null; $null = [ITToolbox.Disk]::Restore($r['_src'], $f, $r['แก้ไขเมื่อ'], $true, $bak); if ((Get-Content $f) -ne 'good' -or (Get-Content "$bak\doc.txt") -ne 'broken') { throw 'overwrite is wrong' }
+  Remove-Item $f; if ([ITToolbox.Disk]::Versions($f).Item1.Rows.Count -ne 1) { throw 'deleted file has no version' }
+  Get-CimInstance Win32_ShadowCopy | Where-Object ID -eq $s.ShadowID | Remove-CimInstance; "$side"
+}
+
 $demo = 'ITTB Deep Demo'; $dir = "$env:ProgramFiles\$demo"; $u = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$demo"; $com = '{' + [guid]::NewGuid() + '}'; $other = "$env:SystemDrive\Users\ittbother\AppData\Roaming\$demo"
 New-Item -ItemType Directory -Force $dir, $other, "$env:ProgramData\$demo" | Out-Null; Copy-Item "$env:WINDIR\System32\whoami.exe" "$dir\app.exe"
 New-Item $u -Force | Out-Null; Set-ItemProperty $u DisplayName "$demo 2.0"; Set-ItemProperty $u DisplayIcon "$dir\app.exe,0"; Set-ItemProperty $u UninstallString 'cmd.exe /c exit' # ไม่ลงทะเบียน InstallLocation เหมือนโปรแกรมจำนวนมาก
@@ -21,7 +31,7 @@ New-NetFirewallRule -DisplayName ittbdemo -Program "$dir\app.exe" -Direction Inb
 $keys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\ittbdemo.exe", "HKLM:\SOFTWARE\Classes\CLSID\$com\InprocServer32", "HKLM:\SOFTWARE\Classes\WOW6432Node\CLSID\$com\InprocServer32"
 foreach ($k in $keys) { New-Item $k -Force -Value "$dir\app.exe" | Out-Null }
 Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce ittbdemo "`"$dir\app.exe`""
-$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\zz ittb.lnk"); $s.TargetPath = "$dir\app.exe"; $s.Save()
+$menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\$demo"; New-Item -ItemType Directory -Force $menu | Out-Null; $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$menu\zz ittb.lnk"); $s.TargetPath = "$dir\app.exe"; $s.Save()
 
 T 'uninstall leftovers' {
   $all = [ITToolbox.Apps]::List($me); $a = $all | Where-Object Name -eq "$demo 2.0"; $rest = New-Object 'Collections.Generic.List[ITToolbox.App]'; $all | Where-Object Name -ne "$demo 2.0" | ForEach-Object { $rest.Add($_) }
@@ -33,7 +43,7 @@ T 'uninstall leftovers' {
   if (!($left | Where-Object Path -eq $other)) { throw 'missed the other user profile' }
   $bak = "$env:TEMP\ittbbak"; New-Item -ItemType Directory -Force $bak | Out-Null
   foreach ($l in $left) { try { [ITToolbox.Apps]::Remove($l, $bak) } catch { throw "$($l.Kind) $($l.Path): $($_.Exception.InnerException.Message)" } }
-  $still = @($dir, $other, "$env:ProgramData\$demo") + $keys | Where-Object { Test-Path -LiteralPath $_ }
+  $still = @($dir, $other, "$env:ProgramData\$demo", $menu) + $keys | Where-Object { Test-Path -LiteralPath $_ }
   if (Get-NetFirewallRule -DisplayName ittbdemo -ErrorAction SilentlyContinue) { $still += 'firewall rule' }; if (Get-ScheduledTask ittbdemo -ErrorAction SilentlyContinue) { $still += 'task' }; if (Get-Service ittbdemo -ErrorAction SilentlyContinue) { $still += 'service' }
   if ($still) { throw "still there: $still" }
   "`n      removed $($left.Count) in one pass, $(@(Get-ChildItem $bak).Count) backups, scan $ms ms"

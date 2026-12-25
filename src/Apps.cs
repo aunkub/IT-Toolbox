@@ -167,7 +167,7 @@ namespace ITToolbox
                     bool byPath = locOk && Under(LinkTarget(f.FullName), loc);
                     if (byPath || nameOk && Simple(Path.GetFileNameWithoutExtension(f.Name)) == name) Add("Shortcut", f.FullName, byPath ? "ชี้ไปที่โฟลเดอร์ของโปรแกรม" : "ชื่อตรงกับโปรแกรม", byPath);
                 }
-            return r;
+            return r.OrderBy(l => l.Kind == "โฟลเดอร์").ToList(); // โฟลเดอร์ไปท้ายสุด: หยุด service และลบงานที่ใช้ไฟล์อยู่ก่อน
         }
         static bool Same(string a, string b) => a.TrimEnd('\\').Equals(b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         static string[] SubDirs(string d) { try { return Directory.GetDirectories(d); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return new string[0]; } }
@@ -187,7 +187,11 @@ namespace ITToolbox
             }
             switch (l.Kind)
             {
-                case "โฟลเดอร์": case "Shortcut": Disk.Delete(l.Path); break;
+                case "โฟลเดอร์": Disk.Delete(l.Path); break;
+                case "Shortcut":
+                    Disk.Delete(l.Path); var menu = Path.GetDirectoryName(l.Path); // โฟลเดอร์ของโปรแกรมใน Start Menu ที่ว่างแล้ว
+                    if (Path.GetFileName(Path.GetDirectoryName(menu)) == "Programs" && !Directory.EnumerateFileSystemEntries(menu).Any()) Directory.Delete(menu);
+                    break;
                 case "Registry":
                     Export(l.Path);
                     using (var h = Hive(l.Path.StartsWith("HKCU"))) h.DeleteSubKeyTree(l.Path.Substring(5), false);

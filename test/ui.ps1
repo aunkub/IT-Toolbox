@@ -33,7 +33,7 @@ function Step($n, [scriptblock]$do) {
   }
 }
 $ip = (Get-NetRoute 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1 | ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 } | Select-Object -First 1).IPAddress
-New-Item -ItemType Directory -Force C:\lab | Out-Null; fsutil file createnew C:\lab\big.bin 50000000 | Out-Null
+New-Item -ItemType Directory -Force C:\lab | Out-Null; fsutil file createnew C:\lab\big.bin 50000000 | Out-Null; New-Item -ItemType Directory -Force C:\lab\sub\deep | Out-Null; fsutil file createnew C:\lab\sub\deep\inner.bin 30000000 | Out-Null
 
 Step '01-dashboard' { Idle }
 Step '02-scan' { Page 'สแกนเครือข่าย'; Fill 'วง IP' "$ip"; Press 'สแกน'; Idle }
@@ -52,6 +52,10 @@ Step '07-firewall' { Page 'Firewall'; Idle }
 Step '08-logs' { Page 'วิเคราะห์ Log'; Press 'วิเคราะห์'; Idle 180 }
 Step '09-apps' { Page 'ถอนโปรแกรม'; Idle }
 Step '10-disk' { Page 'พื้นที่ดิสก์'; Fill 'โฟลเดอร์' 'C:\lab'; Press 'สแกน'; Idle }
+Step '10-disk-tree' {
+  Press 'กางหรือพับ sub'; Start-Sleep 1; Press 'กางหรือพับ deep'; Start-Sleep 1
+  $t = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::NameProperty 'inner.bin')) }; if (!$t) { throw 'inner.bin not shown' }
+}
 Step '11-clean' { Page 'ล้างไฟล์ขยะ'; Press 'ตรวจสอบ'; Idle 180 }
 Step '12-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' 'C:\lab'; Press 'ค้นหา'; Idle }
 Step '13-schedule' {
