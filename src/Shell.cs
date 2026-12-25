@@ -34,7 +34,7 @@ namespace ITToolbox
 
         public Shell()
         {
-            Title = "IT Toolbox"; Width = 1360; Height = 860; MinWidth = 1080; MinHeight = 680; WindowStartupLocation = WindowStartupLocation.CenterScreen; Resources = UI.Theme; FontFamily = UI.Font; FontSize = 13.5; Foreground = UI.Br("Ink"); UseLayoutRounding = true;
+            Title = "IT Toolbox"; Width = Math.Min(1360, SystemParameters.WorkArea.Width); Height = Math.Min(860, SystemParameters.WorkArea.Height); MinWidth = 1000; MinHeight = 640; WindowStartupLocation = WindowStartupLocation.CenterScreen; Resources = UI.Theme; FontFamily = UI.Font; FontSize = 13.5; Foreground = UI.Br("Ink"); UseLayoutRounding = true;
             Background = new LinearGradientBrush(Iso.C("#0D1730"), Iso.C("#080E1C"), 60);
             SourceInitialized += (o, e) => { try { int on = 1, cap = 0x2A150B; var h = new WindowInteropHelper(this).Handle; DwmSetWindowAttribute(h, 20, ref on, 4); DwmSetWindowAttribute(h, 35, ref cap, 4); } catch (DllNotFoundException) { } }; // แถบชื่อสีเข้มเข้าชุด
             _cancel = UI.Btn("ยกเลิก", () => _cts?.Cancel(), "Ghost"); _cancel.Padding = new Thickness(12, 3, 12, 3); _cancel.Visibility = Visibility.Hidden;
@@ -43,6 +43,7 @@ namespace ITToolbox
             // ชั้น hero
             _art.Margin = new Thickness(0, 0, 26, 0);
             _targetBar.Children.Add(UI.Field("เครื่องเป้าหมาย", Host)); _targetBar.Children.Add(UI.Field("บัญชีผู้ดูแล (ถ้าต่างเครื่อง)", User)); _targetBar.Children.Add(UI.Field("รหัสผ่าน", Pass));
+            foreach (StackPanel f in _targetBar.Children) ((TextBlock)f.Children[0]).Foreground = _sub.Foreground; // บนพื้นสี สีเทาอ่านไม่ออก
             var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 260, 4) }; _sub.Margin = new Thickness(0, 4, 0, 0); txt.Children.Add(_title); txt.Children.Add(_sub); txt.Children.Add(_targetBar);
             var hg = new Grid(); hg.Children.Add(txt); hg.Children.Add(_art); _hero.Child = hg; _hero.BorderBrush = UI.Br("CardEdge");
             var heroBox = new Grid { Height = 174 }; heroBox.Children.Add(new Border { CornerRadius = new CornerRadius(18), Background = Brushes.Black, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 8, Direction = 270, Opacity = .6, Color = Iso.C("#02050D") } }); heroBox.Children.Add(_hero);

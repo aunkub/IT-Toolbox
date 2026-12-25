@@ -32,7 +32,7 @@ function Step($n, [scriptblock]$do) {
     "      dialog: $($t -join ' / ')"; $script:bad += "$n (dialog)"; $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1
   }
 }
-$ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+$ip = (Get-NetRoute 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1 | ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 } | Select-Object -First 1).IPAddress
 New-Item -ItemType Directory -Force C:\lab | Out-Null; fsutil file createnew C:\lab\big.bin 50000000 | Out-Null
 
 Step '01-dashboard' { Idle }

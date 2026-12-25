@@ -4,7 +4,7 @@ Unicode true
 !include x64.nsh
 !include WinVer.nsh
 !define NAME "IT Toolbox"
-!define VER "1.0.0"
+!define VER "1.0.1"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox"
 Name "${NAME}"
 OutFile "..\dist\ITToolbox-Setup.exe"
@@ -22,11 +22,13 @@ VIAddVersionKey LegalCopyright ""
 !define MUI_ICON "..\src\app.ico"
 !define MUI_UNICON "..\src\app.ico"
 !define MUI_ABORTWARNING
+!define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunApp
 !insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -48,6 +50,28 @@ LangString DelData ${LANG_ENGLISH} "Also delete reports and registry backups in 
 Function RunApp
   Exec '"$INSTDIR\ITToolbox.exe"'
 FunctionEnd
+
+LangString SecRemote ${LANG_THAI} "ให้เครื่องอื่นดูข้อมูลเครื่องนี้ได้"
+LangString SecRemote ${LANG_ENGLISH} "Allow other PCs to inspect this PC"
+LangString DescMain ${LANG_THAI} "ตัวโปรแกรม"
+LangString DescMain ${LANG_ENGLISH} "The application"
+LangString DescRemote ${LANG_THAI} "เปิด Firewall ขาเข้าสำหรับ WMI, แชร์ไฟล์ และ Event Log เฉพาะเครือข่ายแบบ Domain/Private ผู้เชื่อมต่อยังต้องใช้บัญชีผู้ดูแลของเครื่องนี้"
+LangString DescRemote ${LANG_ENGLISH} "Opens inbound WMI, file sharing and Event Log on Domain/Private networks only. Callers still need an administrator account on this PC."
+
+; ใช้กฎของเราเอง ไม่แตะกฎเดิมของ Windows: ไม่ขึ้นกับภาษา และถอนออกได้หมดจด
+!define FW '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall'
+!macro CloseFirewall
+  nsExec::Exec '${FW} delete rule name="IT Toolbox remote"'
+  Pop $0
+!macroend
+!macro OpenFirewall ARGS
+  nsExec::Exec '${FW} add rule name="IT Toolbox remote" dir=in action=allow profile=domain,private protocol=TCP ${ARGS}'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "netsh: $0"
+    SetErrors
+  ${EndIf}
+!macroend
 
 ; exe ที่กำลังทำงานเปิดเพื่อเขียนไม่ได้
 !macro CheckInUse
@@ -78,9 +102,11 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-Section
+Section "${NAME}" SecMain
+  SectionIn RO
   !insertmacro CheckInUse
   SetShellVarContext all
+  !insertmacro CloseFirewall
   SetOutPath $INSTDIR
   File "..\src\bin\Release\net472\ITToolbox.exe"
   File "..\src\bin\Release\net472\ITToolbox.exe.config"
@@ -97,9 +123,21 @@ Section
   WriteRegStr HKLM "${KEY}" QuietUninstallString '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKLM "${KEY}" NoModify 1
   WriteRegDWORD HKLM "${KEY}" NoRepair 1
-  SectionGetSize 0 $0
+  SectionGetSize ${SecMain} $0
   WriteRegDWORD HKLM "${KEY}" EstimatedSize $0
 SectionEnd
+
+Section "$(SecRemote)" SecFw
+  !insertmacro OpenFirewall 'localport=RPC-EPMap program="$WINDIR\System32\svchost.exe" service=RpcSs'
+  !insertmacro OpenFirewall 'localport=RPC program="$WINDIR\System32\svchost.exe" service=Winmgmt'
+  !insertmacro OpenFirewall 'localport=RPC program="$WINDIR\System32\svchost.exe" service=EventLog'
+  !insertmacro OpenFirewall 'localport=445 program=System'
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "$(DescMain)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecFw} "$(DescRemote)"
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Function un.onInit
   SetRegView 64
@@ -108,6 +146,7 @@ FunctionEnd
 Section Uninstall
   !insertmacro CheckInUse
   SetShellVarContext all
+  !insertmacro CloseFirewall
   ExecWait '"$INSTDIR\ITToolbox.exe" /removetasks'
   Delete "$INSTDIR\ITToolbox.exe"
   Delete "$INSTDIR\ITToolbox.exe.config"

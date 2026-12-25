@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [windows-2022, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -35,10 +35,13 @@ jobs:
           if ($p.ExitCode) { throw "$($p.ExitCode) failed" }
       - name: screens
         if: always()
-        run: .\test\ui.ps1
+        run: |
+          Stop-Process -Name WWAHost, CloudExperienceHost*, WebExperienceHost* -Force -ErrorAction SilentlyContinue # หน้าตั้งค่าแรกเข้าของ Windows 11 บังจอ
+          .\test\ui.ps1
       - name: uninstall
         if: always()
         run: |
+          Stop-Process -Name ITToolbox -Force -ErrorAction SilentlyContinue; Start-Sleep 1
           Start-Process "$env:ProgramFiles\ITToolbox\uninstall.exe" /S -Wait; Start-Sleep 8
           $left = @("$env:ProgramFiles\ITToolbox", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\IT Toolbox.lnk", "$env:Public\Desktop\IT Toolbox.lnk") | Where-Object { Test-Path $_ }
           $left += Get-ScheduledTask -TaskPath \ITToolbox\ -ErrorAction SilentlyContinue | ForEach-Object TaskName
@@ -50,3 +53,40 @@ jobs:
           path: |
             out
             dist/ITToolbox-Setup.exe
+
+  remote: # container = เครื่องผู้ดูแล, runner = เครื่องปลายทาง
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: |
+          dotnet build src -c Release
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          New-Item -ItemType Directory -Force dist, C:\lab, C:\w | Out-Null; fsutil file createnew C:\lab\a.bin 1000
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 installer\setup.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item src\bin\Release\net472\ITToolbox.exe, test\remote.ps1 C:\w
+      - name: remote
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $pw = "Aa1!" + [guid]::NewGuid().ToString('N'); "::add-mask::$pw"; $env:PW = $pw
+          New-LocalUser labadmin -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Administrators labadmin
+          Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1 -Type DWord
+          $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'; docker pull -q $img
+          $ip = (Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4).IPAddress; "host $ip"
+          $probe = "foreach (`$p in 135, 445) { `$c = New-Object Net.Sockets.TcpClient; `$ok = `$c.ConnectAsync('$ip', `$p).Wait(4000); 'port ' + `$p + ' open=' + `$ok }"
+          "--- before install"; docker run --rm $img powershell -Command "try { $probe } catch { `$_.Exception.Message }"
+          Start-Process dist\ITToolbox-Setup.exe /S -Wait
+          Get-NetFirewallRule -DisplayName 'IT Toolbox remote' | ForEach-Object { $f = $_ | Get-NetFirewallPortFilter; "$($_.Profile) $($_.Action) $($f.LocalPort) $(($_ | Get-NetFirewallServiceFilter).Service)" }
+          if (@(Get-NetFirewallRule -DisplayName 'IT Toolbox remote').Count -ne 4) { throw 'rules missing' }
+          Set-NetFirewallRule -DisplayName 'IT Toolbox remote' -Profile Any # เครือข่าย NAT ของ docker เป็นแบบ Public
+          "--- after install"; docker run --rm $img powershell -Command "try { $probe } catch { `$_.Exception.Message }"
+          docker run --rm -e PW -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\remote.ps1 -Computer $ip -User "$env:COMPUTERNAME\labadmin"
+          $code = $LASTEXITCODE
+          Start-Process "$env:ProgramFiles\ITToolbox\uninstall.exe" /S -Wait; Start-Sleep 8
+          if (Get-NetFirewallRule -DisplayName 'IT Toolbox remote' -ErrorAction SilentlyContinue) { throw 'firewall rules left behind' }
+          if ($code) { throw "$code remote checks failed" }

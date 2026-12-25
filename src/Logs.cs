@@ -87,8 +87,8 @@ namespace ITToolbox
             var t = Util.Tab("ระดับ", "จำนวน:i", "Source", "Event ID:i", "ความหมาย", "แนวทางแก้ไข", "ครั้งล่าสุด:d", "ครั้งแรก:d", "ข้อความล่าสุด", "Log", "เอกสารอ้างอิง", "_rank:i");
             foreach (var g in events.GroupBy(e => (e.Log, e.Source, e.Id, e.Level)))
             {
-                var last = g.OrderByDescending(e => e.Time).First(); var a = Lookup(g.Key.Source, g.Key.Id);
-                t.Rows.Add(g.Key.Level, g.Count(), g.Key.Source.Replace("Microsoft-Windows-", ""), g.Key.Id, a.Meaning, a.Fix, last.Time, g.Min(e => e.Time), last.Message(), g.Key.Log, a.Url, g.Key.Level == Levels[0] ? 2 : Array.IndexOf(Levels, g.Key.Level));
+                var last = g.OrderByDescending(e => e.Time).First(); var a = Lookup(g.Key.Source, g.Key.Id); var msg = last.Message() ?? ""; var line = msg.Split('\r', '\n').FirstOrDefault(l => l.Trim() != "")?.Trim() ?? "";
+                t.Rows.Add(g.Key.Level, g.Count(), g.Key.Source.Replace("Microsoft-Windows-", ""), g.Key.Id, a.Known || line == "" ? a.Meaning : line.Length > 200 ? line.Substring(0, 200) + "…" : line, a.Fix, last.Time, g.Min(e => e.Time), msg, g.Key.Log, a.Url, g.Key.Level == Levels[0] ? 2 : Array.IndexOf(Levels, g.Key.Level));
             }
             t.DefaultView.Sort = "_rank ASC, [จำนวน] DESC";
             return t;
