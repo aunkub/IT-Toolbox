@@ -40,7 +40,9 @@ namespace ITToolbox
 
     public static class UI
     {
-        public static readonly FontFamily Font = new FontFamily("Segoe UI, Leelawadee UI, Noto Sans Thai, Loma");
+        // ตัวไทยของ Leelawadee UI เล็กกว่าตัวอังกฤษของ Segoe UI ที่ขนาดเดียวกัน จึงขยายเฉพาะช่วงอักขระไทย
+        public static readonly FontFamily Font = new FontFamily { FamilyMaps = {
+            new FontFamilyMap { Unicode = "0E00-0E7F", Target = "Leelawadee UI, Noto Sans Thai, Loma, Segoe UI", Scale = 1.13 }, new FontFamilyMap { Target = "Segoe UI" } } };
         public static readonly ResourceDictionary Theme = (ResourceDictionary)XamlReader.Load(Assembly.GetExecutingAssembly().GetManifestResourceStream("Theme.xaml"));
         public static Brush Br(string k) => (Brush)Theme[k];
 
