@@ -12,9 +12,9 @@ T 'firewall rules match Windows' {
   "$($r.Rows.Count) rules, $in inbound allow, $($d.Count) names differ, $ms ms"
 }
 
-$n = 'ITTB Deep Demo'; $dir = "$env:ProgramFiles\$n"; $u = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$n"; $com = '{' + [guid]::NewGuid() + '}'; $other = "$env:SystemDrive\Users\ittbother\AppData\Roaming\$n"
-New-Item -ItemType Directory -Force $dir, $other, "$env:ProgramData\$n" | Out-Null; Copy-Item "$env:WINDIR\System32\whoami.exe" "$dir\app.exe"
-New-Item $u -Force | Out-Null; Set-ItemProperty $u DisplayName "$n 2.0"; Set-ItemProperty $u DisplayIcon "$dir\app.exe,0"; Set-ItemProperty $u UninstallString 'cmd.exe /c exit' # ไม่ลงทะเบียน InstallLocation เหมือนโปรแกรมจำนวนมาก
+$demo = 'ITTB Deep Demo'; $dir = "$env:ProgramFiles\$demo"; $u = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$demo"; $com = '{' + [guid]::NewGuid() + '}'; $other = "$env:SystemDrive\Users\ittbother\AppData\Roaming\$demo"
+New-Item -ItemType Directory -Force $dir, $other, "$env:ProgramData\$demo" | Out-Null; Copy-Item "$env:WINDIR\System32\whoami.exe" "$dir\app.exe"
+New-Item $u -Force | Out-Null; Set-ItemProperty $u DisplayName "$demo 2.0"; Set-ItemProperty $u DisplayIcon "$dir\app.exe,0"; Set-ItemProperty $u UninstallString 'cmd.exe /c exit' # ไม่ลงทะเบียน InstallLocation เหมือนโปรแกรมจำนวนมาก
 New-Service ittbdemo -BinaryPathName "`"$dir\app.exe`"" | Out-Null
 Register-ScheduledTask ittbdemo -Action (New-ScheduledTaskAction "$dir\app.exe") | Out-Null
 New-NetFirewallRule -DisplayName ittbdemo -Program "$dir\app.exe" -Direction Inbound -Action Allow | Out-Null
@@ -24,7 +24,7 @@ Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce ittbdem
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\zz ittb.lnk"); $s.TargetPath = "$dir\app.exe"; $s.Save()
 
 T 'uninstall leftovers' {
-  $all = [ITToolbox.Apps]::List($me); $a = $all | Where-Object Name -eq "$n 2.0"; $rest = New-Object 'Collections.Generic.List[ITToolbox.App]'; $all | Where-Object Name -ne "$n 2.0" | ForEach-Object { $rest.Add($_) }
+  $all = [ITToolbox.Apps]::List($me); $a = $all | Where-Object Name -eq "$demo 2.0"; $rest = New-Object 'Collections.Generic.List[ITToolbox.App]'; $all | Where-Object Name -ne "$demo 2.0" | ForEach-Object { $rest.Add($_) }
   Remove-Item $u # ตัวถอนของโปรแกรมลบแค่รายการนี้
   $sw = [Diagnostics.Stopwatch]::StartNew(); $left = [ITToolbox.Apps]::Leftovers($a, $rest, $x); $ms = $sw.ElapsedMilliseconds
   $left | ForEach-Object { "`n      [$(if ($_.Sure) { 'x' } else { ' ' })] $($_.Kind)  $($_.Path)" }
@@ -33,7 +33,7 @@ T 'uninstall leftovers' {
   if (!($left | Where-Object Path -eq $other)) { throw 'missed the other user profile' }
   $bak = "$env:TEMP\ittbbak"; New-Item -ItemType Directory -Force $bak | Out-Null
   foreach ($l in $left) { try { [ITToolbox.Apps]::Remove($l, $bak) } catch { throw "$($l.Kind) $($l.Path): $($_.Exception.InnerException.Message)" } }
-  $still = @($dir, $other, "$env:ProgramData\$n") + $keys | Where-Object { Test-Path -LiteralPath $_ }
+  $still = @($dir, $other, "$env:ProgramData\$demo") + $keys | Where-Object { Test-Path -LiteralPath $_ }
   if (Get-NetFirewallRule -DisplayName ittbdemo -ErrorAction SilentlyContinue) { $still += 'firewall rule' }; if (Get-ScheduledTask ittbdemo -ErrorAction SilentlyContinue) { $still += 'task' }; if (Get-Service ittbdemo -ErrorAction SilentlyContinue) { $still += 'service' }
   if ($still) { throw "still there: $still" }
   "`n      removed $($left.Count) in one pass, $(@(Get-ChildItem $bak).Count) backups, scan $ms ms"
