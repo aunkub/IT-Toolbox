@@ -32,7 +32,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: img, merge-multiple: true }
       - run: |
-          $env:WSL_UTF8 = 1; wsl --version; wsl --status
-          foreach ($n in 'ubuntu', 'debian', 'rocky') { wsl --import $n C:\wsl\$n img\$n.tar.gz --version 2; "import $n $LASTEXITCODE" }
-          wsl -d ubuntu -u root -- sh -c 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'; wsl --terminate ubuntu
-          wsl -d ubuntu -u root -- sh -c 'sleep 8; systemctl is-system-running; ps -p1 -o comm=; hostname -I; ss -tlnp'
+          $env:WSL_UTF8 = 1; New-Item -ItemType Directory -Force C:\wsl | Out-Null; Get-ChildItem img -Recurse | Select-Object FullName, Length
+          foreach ($n in 'ubuntu', 'debian', 'rocky') {
+            wsl --import $n C:\wsl\$n "$pwd\img\$n.tar.gz" --version 2; "import $n $LASTEXITCODE"
+            wsl -d $n -u root -- sh -c 'sleep 8; systemctl is-system-running; systemctl --failed --no-legend; ps -p1 -o comm=; hostname -I; ss -tlnp'; wsl --terminate $n
+          }
+          exit 0

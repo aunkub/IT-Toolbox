@@ -19,6 +19,7 @@ printf '[Unit]\nDescription=ITTB failing demo\n[Service]\nType=oneshot\nExecStar
 systemctl enable ittb-fail
 mkdir -p "/srv/lab/sub dir/ลึก"; head -c 30000000 /dev/zero > /srv/lab/big.bin; head -c 9000000 /dev/zero > "/srv/lab/sub dir/ลึก/ไฟล์ ไทย.bin"
 mkdir -p /var/log/journal
+printf '[boot]\nsystemd=true\n[automount]\nenabled=false\n[interop]\nenabled=false\n' > /etc/wsl.conf # ใช้เมื่อเปิดด้วย WSL2 บน GitHub
 # คลังแพ็กเกจในเครื่อง: ittb-demo 1.0 ติดตั้งอยู่ และมี 2.0 ให้อัปเดต จึงทดสอบอัปเกรด/ย้อนได้โดยไม่พึ่งอินเทอร์เน็ต
 mkdir -p /srv/repo; cd /srv/repo
 for v in 1.0 2.0; do
