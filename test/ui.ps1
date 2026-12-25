@@ -58,6 +58,13 @@ Step '10-disk-tree' {
 }
 Step '11-clean' { Page 'ล้างไฟล์ขยะ'; Press 'ตรวจสอบ'; Idle 180 }
 Step '12-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' 'C:\lab'; Press 'ค้นหา'; Idle }
+Step '12-changes-restore' {
+  $f = 'C:\lab\doc.txt'; Set-Content $f 'good'; $null = Invoke-CimMethod Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = 'C:\'; Context = 'ClientAccessible' }; Start-Sleep 1; Set-Content $f 'broken'
+  Fill 'นามสกุล' 'txt'; Press 'ค้นหา'; Idle
+  $row = foreach ($w in Wins) { $w.FindFirst($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::DataItem))) }; $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+  Press 'เวอร์ชันก่อนหน้า'; Start-Sleep 6; Shot '12-changes-versions'; Press 'ย้อนไฟล์'; Start-Sleep 4; Shot '12-changes-restored'
+  if (@(Get-ChildItem C:\lab\doc*.txt | Get-Content) -notcontains 'good') { throw 'old version not restored' }; Press 'ตกลง'; Start-Sleep 1
+}
 Step '13-schedule' {
   Page 'ตั้งเวลา'; Fill 'ชื่องาน' 'ci-cleanup'; Press 'สร้างงาน'; Start-Sleep 3
   $t = Get-ScheduledTask -TaskPath \ITToolbox\ -TaskName ci-cleanup; "      $($t.Principal.UserId) $($t.Actions.Execute) $($t.Actions.Arguments)"
