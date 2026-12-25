@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Microsoft.Win32;
+
+namespace ITToolbox
+{
+    /// <summary>ข้อความที่แสดงให้ผู้ใช้อ่านได้ตรง ๆ</summary>
+    public class UserError : Exception { public UserError(string m) : base(m) { } }
+
+    /// <summary>ตัวยกเลิก + ช่องรายงานความคืบหน้าของงานหนึ่งงาน</summary>
+    public class Ctx
+    {
+        public CancellationToken Ct = CancellationToken.None;
+        public Action<string> Say = _ => { };
+        public void Check() => Ct.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>เครื่องเป้าหมาย (เครื่องนี้ หรือเครื่องอื่นผ่าน WMI/SMB)</summary>
+    public class Target
+    {
+        public string Host = "", User = "", Pass = "";
+
+        public static string CleanHost(string h)
+        {
+            h = (h ?? "").Trim();
+            if (h == "" || h == ".") return "";
+            // ค่านี้ถูกส่งต่อเป็น argument ของ ping/tracert และ path ของ WMI จึงรับเฉพาะอักขระของชื่อเครื่อง/IP
+            if (!Regex.IsMatch(h, @"^[A-Za-z0-9][A-Za-z0-9._:\-]*$")) throw new UserError("ชื่อเครื่องหรือ IP ไม่ถูกต้อง: " + h);
+            return h;
+        }
+
+        public bool IsLocal
+        {
+            get
+            {
+                if (Host == "" || Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || Host == "127.0.0.1" || Host == "::1"
+                    || Host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return true;
+                return IPAddress.TryParse(Host, out var ip) && Net.LocalIPs().Contains(ip);
+            }
+        }
+        public string Label => IsLocal ? Environment.MachineName : Host;
+
+        // shortcut: เครื่องปลายทางถือว่า Windows อยู่ที่ C$, เพิ่มช่องเลือกไดรฟ์ถ้ามีเครื่องที่ลงไดรฟ์อื่น
+        public string Root => IsLocal ? Path.GetPathRoot(Environment.SystemDirectory).TrimEnd('\\') : @"\\" + Host + @"\C$";
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct NETRESOURCE { public int Scope, Type, Display, Usage; public string Local, Remote, Comment, Provider; }
+        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+        static extern int WNetAddConnection2(ref NETRESOURCE r, string pass, string user, int flags);
+
+        /// <summary>เปิด session SMB ด้วยบัญชีที่กรอก เพื่อให้เข้า \\host\C$ ได้</summary>
+        public void ConnectShare()
+        {
+            if (IsLocal || User == "") return;
+            var r = new NETRESOURCE { Type = 0, Remote = @"\\" + Host + @"\IPC$" };
+            int e = WNetAddConnection2(ref r, Pass, User, 0);
+            if (e == 1219) return; // มี session เดิมกับเครื่องนี้อยู่แล้ว ใช้ต่อ
+            if (e != 0) throw new UserError($"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})");
+        }
+    }
+
+    public static class Wmi
+    {
+        public static ManagementScope Scope(Target t, string ns)
+        {
+            var o = new ConnectionOptions { Impersonation = ImpersonationLevel.Impersonate, Timeout = TimeSpan.FromSeconds(20) };
+            if (!t.IsLocal)
+            {
+                o.Authentication = AuthenticationLevel.PacketPrivacy;
+                if (t.User != "") { o.Username = t.User; o.Password = t.Pass; }
+            }
+            return new ManagementScope($@"\\{(t.IsLocal ? "." : t.Host)}\root\{ns}", o);
+        }
+
+        public static List<ManagementObject> Q(Target t, string wql, string ns = "cimv2")
+        {
+            try
+            {
+                var s = Scope(t, ns);
+                s.Connect();
+                using (var q = new ManagementObjectSearcher(s, new ObjectQuery(wql))) return q.Get().Cast<ManagementObject>().ToList();
+            }
+            catch (Exception e) when (!(e is UserError)) { throw new UserError(Explain(t, e)); }
+        }
+
+        public static string Explain(Target t, Exception e)
+        {
+            if (t.IsLocal) return "อ่าน WMI ของเครื่องนี้ไม่ได้: " + e.Message;
+            if (e is UnauthorizedAccessException)
+                return $"{t.Host} ปฏิเสธสิทธิ์: ใช้บัญชีที่เป็น Administrator ของเครื่องนั้น (เครื่องที่ไม่อยู่ใน Domain อาจติด UAC remote restrictions)";
+            if (e is COMException c && (uint)c.ErrorCode == 0x800706BA)
+                return $"ติดต่อ WMI ของ {t.Host} ไม่ได้ (RPC unavailable): เครื่องปิดอยู่ ไม่ใช่ Windows หรือ Firewall ยังไม่เปิดกลุ่ม \"Windows Management Instrumentation (WMI)\"";
+            return $"อ่าน WMI ของ {t.Host} ไม่ได้: {e.Message}";
+        }
+
+        public static object V(ManagementObject o, string p) { try { return o[p]; } catch { return null; } }
+        public static string S(ManagementObject o, string p)
+        {
+            var v = V(o, p);
+            return v is Array a ? string.Join(", ", a.Cast<object>()) : v?.ToString().Trim() ?? "";
+        }
+        public static double D(ManagementObject o, string p) { try { return Convert.ToDouble(V(o, p) ?? 0); } catch { return 0; } }
+        public static DateTime? T(ManagementObject o, string p)
+        {
+            try { var s = V(o, p) as string; return string.IsNullOrEmpty(s) ? (DateTime?)null : ManagementDateTimeConverter.ToDateTime(s); } catch { return null; }
+        }
+    }
+
+    /// <summary>อ่าน HKLM ของเครื่องนี้ หรือเครื่องอื่นผ่าน WMI StdRegProv</summary>
+    public class Reg
+    {
+        const uint HKLM = 0x80000002;
+        readonly ManagementClass _p;
+        readonly RegistryKey _local;
+        public Reg(Target t)
+        {
+            if (t.IsLocal) { _local = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64); return; }
+            try { var s = Wmi.Scope(t, "default"); s.Connect(); _p = new ManagementClass(s, new ManagementPath("StdRegProv"), null); }
+            catch (Exception e) { throw new UserError(Wmi.Explain(t, e)); }
+        }
+        object Call(string method, string key, string value, string result)
+        {
+            using (var a = _p.GetMethodParameters(method))
+            {
+                a["hDefKey"] = HKLM; a["sSubKeyName"] = key;
+                if (value != null) a["sValueName"] = value;
+                using (var r = _p.InvokeMethod(method, a, null)) return Convert.ToUInt32(r["ReturnValue"]) == 0 ? r[result] : null;
+            }
+        }
+        public string[] Keys(string key)
+        {
+            if (_local == null) return Call("EnumKey", key, null, "sNames") as string[] ?? new string[0];
+            using (var k = _local.OpenSubKey(key)) return k?.GetSubKeyNames() ?? new string[0];
+        }
+        public string Str(string key, string name)
+        {
+            if (_local == null) return Call("GetStringValue", key, name, "sValue") as string ?? "";
+            using (var k = _local.OpenSubKey(key)) return k?.GetValue(name)?.ToString() ?? "";
+        }
+        public int? Dword(string key, string name)
+        {
+            if (_local == null) { var v = Call("GetDWORDValue", key, name, "uValue"); return v == null ? (int?)null : unchecked((int)Convert.ToUInt32(v)); }
+            using (var k = _local.OpenSubKey(key)) return k?.GetValue(name) as int?;
+        }
+    }
+
+    public static class Util
+    {
+        public const double MB = 1024 * 1024, GB = 1024 * 1024 * 1024;
+
+        /// <summary>สร้างตาราง: ต่อท้ายชื่อคอลัมน์ด้วย :n ทศนิยม :i จำนวนเต็ม :b เลือก :d วันเวลา</summary>
+        public static DataTable Tab(params string[] cols)
+        {
+            var t = new DataTable();
+            foreach (var c in cols)
+            {
+                int i = c.LastIndexOf(':');
+                var type = i < 0 ? typeof(string) : c[i + 1] == 'n' ? typeof(double) : c[i + 1] == 'i' ? typeof(long) : c[i + 1] == 'b' ? typeof(bool) : typeof(DateTime);
+                t.Columns.Add(i < 0 ? c : c.Substring(0, i), type);
+            }
+            return t;
+        }
+        public static object Db(DateTime? d) => d.HasValue ? (object)d.Value : DBNull.Value;
+        public static double Mb(double bytes) => Math.Round(bytes / MB, 2);
+        public static string Size(double b) => b >= GB ? $"{b / GB:N2} GB" : b >= MB ? $"{b / MB:N1} MB" : $"{b / 1024:N0} KB";
+
+        /// <summary>โฟลเดอร์รายงาน/สำรอง: เฉพาะ Administrators+SYSTEM เพราะงานตามเวลารันด้วยสิทธิ์ SYSTEM</summary>
+        public static string DataDir(string sub)
+        {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ITToolbox");
+            var acl = new DirectorySecurity();
+            acl.SetAccessRuleProtection(true, false);
+            var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            acl.SetOwner(admins);
+            foreach (var sid in new[] { admins, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+                acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            if (Directory.Exists(root))
+            {
+                if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw new UserError(root + " เป็นลิงก์ ไม่ปลอดภัยที่จะเขียนรายงาน");
+                Directory.SetAccessControl(root, acl);
+            }
+            else Directory.CreateDirectory(root, acl);
+            return Directory.CreateDirectory(Path.Combine(root, sub)).FullName;
+        }
+
+        static string Cell(object v) => v is DateTime d ? d.ToString("yyyy-MM-dd HH:mm:ss") : v is double n ? n.ToString("0.##") : v?.ToString() ?? "";
+        static IEnumerable<DataColumn> Cols(DataTable t) => t.Columns.Cast<DataColumn>().Where(c => !c.ColumnName.StartsWith("_") && c.DataType != typeof(bool));
+
+        public static void SaveCsv(string path, DataTable t)
+        {
+            string Q(string s)
+            {
+                // กันสูตรแฝงเมื่อเปิดใน Excel (ชื่อไฟล์/ข้อความ log มาจากภายนอก)
+                if (s.Length > 0 && "=+-@".IndexOf(s[0]) >= 0 && !double.TryParse(s, out _)) s = "'" + s;
+                return "\"" + s.Replace("\"", "\"\"") + "\"";
+            }
+            using (var w = new StreamWriter(path, false, new UTF8Encoding(true)))
+            {
+                w.WriteLine(string.Join(",", Cols(t).Select(c => Q(c.ColumnName))));
+                foreach (DataRowView r in t.DefaultView) w.WriteLine(string.Join(",", Cols(t).Select(c => Q(Cell(r[c.ColumnName])))));
+            }
+        }
+
+        public static void SaveHtml(string path, string title, params (string name, DataTable t)[] tables)
+        {
+            string E(string s) => WebUtility.HtmlEncode(s);
+            using (var w = new StreamWriter(path, false, new UTF8Encoding(true)))
+            {
+                w.Write("<!DOCTYPE html><html lang=th><meta charset=utf-8><title>" + E(title) + "</title><style>body{font:14px 'Segoe UI','Leelawadee UI',sans-serif;margin:0;background:#f1f5f9;color:#0f172a}" +
+                    "header{background:linear-gradient(120deg,#1d4ed8,#0891b2);color:#fff;padding:24px 32px}h1{margin:0;font-size:24px}h2{margin:24px 32px 8px;font-size:17px}" +
+                    ".b{margin:0 32px 24px;overflow:auto;background:#fff;border-radius:12px;box-shadow:0 4px 16px #0f172a22}table{border-collapse:collapse;width:100%}th{background:#e2e8f0;text-align:left}" +
+                    "th,td{padding:8px 12px;border-bottom:1px solid #e2e8f0;vertical-align:top}tr:nth-child(even) td{background:#f8fafc}</style>");
+                w.Write($"<header><h1>{E(title)}</h1>{E(Environment.MachineName)} · {DateTime.Now:yyyy-MM-dd HH:mm}</header>");
+                foreach (var (name, t) in tables)
+                {
+                    w.Write($"<h2>{E(name)} ({t.DefaultView.Count:N0} รายการ)</h2><div class=b><table><tr>" + string.Concat(Cols(t).Select(c => "<th>" + E(c.ColumnName))) + "</tr>");
+                    foreach (DataRowView r in t.DefaultView) w.Write("<tr>" + string.Concat(Cols(t).Select(c => "<td>" + E(Cell(r[c.ColumnName])))) + "</tr>\n");
+                    w.Write("</table></div>");
+                }
+            }
+        }
+    }
+}

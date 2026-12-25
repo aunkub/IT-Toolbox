@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace ITToolbox
+{
+
+    public class PageDef { public string Id, Group, Name, Title, Sub; public Color C1, C2; public bool Remote; public Func<Shell, UIElement> Build; public UIElement View; }
+
+    public class Shell : Window
+    {
+        readonly Dictionary<string, PageDef> _pages = Pages.All.ToDictionary(p => p.Id); readonly Dictionary<string, RadioButton> _nav = new Dictionary<string, RadioButton>();
+        readonly ContentControl _view = new ContentControl { Focusable = false }; readonly Border _hero = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1) };
+        readonly TextBlock _title = UI.Text("", 25, Brushes.White, true), _sub = UI.Text("", 13.5, new SolidColorBrush(Iso.C("#D4E3FF"))), _status = UI.Text("พร้อมใช้งาน", 12.5, UI.Br("Mute"));
+        readonly Image _art = new Image { Height = 156, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        readonly StackPanel _targetBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0) };
+        public readonly TextBox Host = UI.Box("", 190, "เครื่องนี้"), User = UI.Box("", 170, @"DOMAIN\admin"); public readonly PasswordBox Pass = new PasswordBox { Width = 150, Height = 37 };
+        readonly Border _run = new Border { Width = 170, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Field"), Visibility = Visibility.Hidden, ClipToBounds = true, Margin = new Thickness(14, 0, 14, 0) };
+        readonly Button _cancel; CancellationTokenSource _cts;
+        public readonly Dictionary<string, string> Names = new Dictionary<string, string>(); // IP → ชื่อเครื่อง จากการสแกนล่าสุด
+        public string Current;
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+
+        public Shell()
+        {
+            Title = "IT Toolbox"; Width = 1360; Height = 860; MinWidth = 1080; MinHeight = 680; WindowStartupLocation = WindowStartupLocation.CenterScreen; Resources = UI.Theme; FontFamily = UI.Font; FontSize = 13.5; Foreground = UI.Br("Ink"); UseLayoutRounding = true;
+            Background = new LinearGradientBrush(Iso.C("#0D1730"), Iso.C("#080E1C"), 60);
+            SourceInitialized += (o, e) => { try { int on = 1, cap = 0x2A150B; var h = new WindowInteropHelper(this).Handle; DwmSetWindowAttribute(h, 20, ref on, 4); DwmSetWindowAttribute(h, 35, ref cap, 4); } catch (DllNotFoundException) { } }; // แถบชื่อสีเข้มเข้าชุด
+            _cancel = UI.Btn("ยกเลิก", () => _cts?.Cancel(), "Ghost"); _cancel.Padding = new Thickness(12, 3, 12, 3); _cancel.Visibility = Visibility.Hidden;
+
+            var root = new Grid(); root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) }); root.ColumnDefinitions.Add(new ColumnDefinition()); root.Children.Add(Side());
+            // ชั้น hero
+            _art.Margin = new Thickness(0, 0, 26, 0);
+            _targetBar.Children.Add(UI.Field("เครื่องเป้าหมาย", Host)); _targetBar.Children.Add(UI.Field("บัญชีผู้ดูแล (ถ้าต่างเครื่อง)", User)); _targetBar.Children.Add(UI.Field("รหัสผ่าน", Pass));
+            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 260, 4) }; _sub.Margin = new Thickness(0, 4, 0, 0); txt.Children.Add(_title); txt.Children.Add(_sub); txt.Children.Add(_targetBar);
+            var hg = new Grid(); hg.Children.Add(txt); hg.Children.Add(_art); _hero.Child = hg; _hero.BorderBrush = UI.Br("CardEdge");
+            var heroBox = new Grid { Height = 174 }; heroBox.Children.Add(new Border { CornerRadius = new CornerRadius(18), Background = Brushes.Black, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 8, Direction = 270, Opacity = .6, Color = Iso.C("#02050D") } }); heroBox.Children.Add(_hero);
+
+            var foot = new DockPanel { LastChildFill = true, Margin = new Thickness(6, 0, 6, 0), Height = 28 }; DockPanel.SetDock(_cancel, Dock.Right); DockPanel.SetDock(_run, Dock.Right); foot.Children.Add(_cancel); foot.Children.Add(_run); _status.TextTrimming = TextTrimming.CharacterEllipsis; _status.TextWrapping = TextWrapping.NoWrap; foot.Children.Add(_status);
+            var bar = new Border { Width = 60, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Accent"), HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() }; _run.Child = bar;
+            var main = UI.Rows((heroBox, false), (_view, true), (foot, false)); main.Margin = new Thickness(20, 18, 22, 10); Grid.SetColumn(main, 1); root.Children.Add(main); Content = root;
+            Loaded += (o, e) => { ((TranslateTransform)bar.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-60, 170, TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever }); Go("home"); };
+            Closing += (o, e) => { if (_cts != null && !Dlg.Ask("มีงานกำลังทำอยู่", "ปิดโปรแกรมตอนนี้ งานจะหยุดกลางคัน", "ปิดโปรแกรม", "sched")) e.Cancel = true; else _cts?.Cancel(); };
+        }
+
+        UIElement Side()
+        {
+            var list = new StackPanel { Margin = new Thickness(0, 0, 0, 10) }; string g = null;
+            foreach (var p in Pages.All)
+            {
+                if (p.Group != g) { g = p.Group; var t = UI.Text(g, 11.5, new SolidColorBrush(Iso.C("#7086B0")), true); t.Margin = new Thickness(22, 10, 0, 3); list.Children.Add(t); }
+                var row = new StackPanel { Orientation = Orientation.Horizontal }; row.Children.Add(new Image { Source = Iso.Image(p.Id), Width = 34, Height = 30, Margin = new Thickness(0, 0, 10, 0) }); row.Children.Add(new TextBlock { Text = p.Name, VerticalAlignment = VerticalAlignment.Center, FontSize = 13.5 });
+                var r = new RadioButton { Content = row, Style = (Style)UI.Theme["Nav"] }; System.Windows.Automation.AutomationProperties.SetName(r, p.Name); r.Checked += (o, e) => Go(p.Id); _nav[p.Id] = r; list.Children.Add(r);
+            }
+            var logo = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 16, 0, 6) }; logo.Children.Add(UI.Art("logo", 46)); var n = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }; n.Children.Add(UI.Text("IT Toolbox", 18, Brushes.White, true)); n.Children.Add(UI.Text("ศูนย์ดูแลระบบ", 11.5, UI.Br("Mute"))); logo.Children.Add(n);
+            var test = UI.Btn("ทดสอบโปรแกรม", () => Pages.SelfTest(this), "Ghost"); test.Margin = new Thickness(16, 8, 16, 14); test.ToolTip = "ตรวจทุกฟังก์ชันบนเครื่องนี้โดยไม่แก้ไขข้อมูลของคุณ";
+            var d = new DockPanel(); DockPanel.SetDock(logo, Dock.Top); DockPanel.SetDock(test, Dock.Bottom); d.Children.Add(logo); d.Children.Add(test); d.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+            return new Border { Background = new LinearGradientBrush(Iso.C("#16233F"), Iso.C("#0B1326"), 90), BorderBrush = UI.Br("Line"), BorderThickness = new Thickness(0, 0, 1, 0), Child = d, Effect = null };
+        }
+
+        public Target Target => new Target { Host = Target.CleanHost(Host.Text), User = User.Text.Trim(), Pass = Pass.Password };
+
+        public void Go(string id)
+        {
+            if (Current == id) return; Current = id; var p = _pages[id]; _nav[id].IsChecked = true;
+            _title.Text = p.Title; _sub.Text = p.Sub; _art.Source = Iso.Image(id); _targetBar.Visibility = p.Remote ? Visibility.Visible : Visibility.Collapsed;
+            _hero.Background = new LinearGradientBrush(p.C1, p.C2, 18);
+            if (p.View == null) p.View = p.Build(this);
+            _view.Content = p.View;
+            _view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+            _art.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)));
+        }
+
+        /// <summary>รันงานเบื้องหลังทีละงาน พร้อมสถานะ ปุ่มยกเลิก และข้อความผิดพลาดที่อ่านรู้เรื่อง</summary>
+        public async void Run<T>(string what, Func<Ctx, T> work, Action<T> done, bool quiet = false)
+        {
+            if (_cts != null) { if (!quiet) Dlg.Info("มีงานกำลังทำอยู่", "รอให้งานปัจจุบันเสร็จ หรือกดยกเลิกที่มุมขวาล่าง", "sched"); return; }
+            var cts = _cts = new CancellationTokenSource(); long last = 0;
+            void Idle() { if (_cts == cts) _cts = null; if (_cts == null) _run.Visibility = _cancel.Visibility = Visibility.Hidden; }
+            var x = new Ctx { Ct = cts.Token, Say = s => { long now = Environment.TickCount; if (now - Interlocked.Read(ref last) < 80) return; Interlocked.Exchange(ref last, now); Dispatcher.BeginInvoke(new Action(() => { if (_cts == cts) _status.Text = s; })); } };
+            _status.Text = what + " ..."; _run.Visibility = _cancel.Visibility = Visibility.Visible; var sw = System.Diagnostics.Stopwatch.StartNew(); string end;
+            try { var r = await Task.Run(() => work(x)); _cts = null; Idle(); end = $"{what} เสร็จใน {sw.Elapsed.TotalSeconds:N1} วินาที"; _status.Text = end; done(r); return; }
+            catch (OperationCanceledException) { end = what + " ถูกยกเลิก"; }
+            catch (Exception e) { end = what + " ไม่สำเร็จ"; Idle(); _status.Text = end; Dlg.Info(end, e is UserError ? e.Message : e.Message + "\n\n" + e.GetType().Name); }
+            finally { if (_cts == cts) _cts = null; Idle(); cts.Dispose(); }
+            _status.Text = end;
+        }
+        /// <summary>ตรวจค่าที่กรอกบน UI thread; ค่าผิดแสดงเป็นข้อความ ไม่ใช่ exception</summary>
+        public static void Try(Action a) { try { a(); } catch (UserError e) { Dlg.Info("ตรวจสอบข้อมูลที่กรอก", e.Message); } catch (Exception e) { Dlg.Info("ทำรายการไม่สำเร็จ", e.Message); } }
+    }
+}

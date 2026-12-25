@@ -1,0 +1,52 @@
+name: windows
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: dotnet build src -c Release
+      - name: installer
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          New-Item -ItemType Directory -Force dist, out | Out-Null
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 installer\setup.nsi
+          if ($LASTEXITCODE) { exit 1 }
+      - name: install
+        run: |
+          $p = Start-Process dist\ITToolbox-Setup.exe /S -Wait -PassThru; if ($p.ExitCode) { throw "setup exit $($p.ExitCode)" }
+          Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox | Format-List DisplayName, DisplayVersion, InstallLocation
+      - name: self-test
+        run: |
+          $p = Start-Process "$env:ProgramFiles\ITToolbox\ITToolbox.exe" "/selftest $pwd\out\selftest.html" -Wait -PassThru
+          ([regex]::Replace((Get-Content out\selftest.html -Raw -Encoding UTF8), '(?s)<style.*?</style>', '') -replace '</tr>', "`n" -replace '</t[dh]>', ' | ' -replace '<[^>]+>', '') | ForEach-Object { [Net.WebUtility]::HtmlDecode($_) } | Out-File out\selftest.txt -Encoding utf8
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content out\selftest.txt -Encoding UTF8
+          if ($p.ExitCode) { throw "$($p.ExitCode) failed" }
+      - name: screens
+        if: always()
+        run: .\test\ui.ps1
+      - name: uninstall
+        if: always()
+        run: |
+          Start-Process "$env:ProgramFiles\ITToolbox\uninstall.exe" /S -Wait; Start-Sleep 8
+          $left = @("$env:ProgramFiles\ITToolbox", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\IT Toolbox.lnk", "$env:Public\Desktop\IT Toolbox.lnk") | Where-Object { Test-Path $_ }
+          $left += Get-ScheduledTask -TaskPath \ITToolbox\ -ErrorAction SilentlyContinue | ForEach-Object TaskName
+          if ($left) { throw "left behind: $left" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            out
+            dist/ITToolbox-Setup.exe

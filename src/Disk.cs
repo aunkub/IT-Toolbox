@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace ITToolbox
+{
+    public class CleanItem
+    {
+        public string Name, Note; public string[] Paths; public bool Default;
+        public CleanItem(string name, bool def, string note, params string[] paths) { Name = name; Default = def; Note = note; Paths = paths; }
+    }
+
+    public class DiskScan
+    {
+        public string Root; public int Skipped; public long Files;
+        public Dictionary<string, long> Dirs = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        public List<FileInfo> Top = new List<FileInfo>();
+    }
+
+    public static class Disk
+    {
+        // ---------- เดินไฟล์ ----------
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)] // FILETIME เรียงแบบ 4 ไบต์
+        struct FindData
+        {
+            public uint Attr; public long C, A, W; public uint SizeHi, SizeLo, Tag, R1;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string Alt;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindFirstFile(string p, out FindData d);
+        [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
+
+        /// <summary>junction/symlink ชี้ไปที่อื่น (ห้ามเดินเข้า) ต่างจาก OneDrive/Dedup ที่เป็น reparse point แต่เป็นโฟลเดอร์จริง</summary>
+        static bool IsLink(FileSystemInfo f)
+        {
+            if ((f.Attributes & FileAttributes.ReparsePoint) == 0) return false;
+            var h = FindFirstFile(f.FullName.TrimEnd('\\'), out var d);
+            if (h == new IntPtr(-1)) return true;
+            FindClose(h);
+            return (d.Tag & 0x20000000) != 0; // IsReparseTagNameSurrogate
+        }
+
+        public static string Norm(string p) { p = Path.GetFullPath(p); return p.Length > 3 ? p.TrimEnd('\\') : p; }
+
+        /// <summary>ไฟล์ทั้งหมดใต้ root; โฟลเดอร์ที่เข้าไม่ได้ถูกนับใน skipped ไม่ถูกละเงียบ ๆ</summary>
+        public static IEnumerable<FileInfo> Files(string root, Ctx x, Action<string> skipped)
+        {
+            // shortcut: path ยาวเกิน 260 ตัวอักษรถูกนับเป็น "ข้าม" ถ้าเครื่องไม่ได้เปิด LongPathsEnabled, ใช้ \\?\ ถ้าต้องครบทุกไฟล์
+            if (!Directory.Exists(root)) throw new UserError("ไม่พบโฟลเดอร์หรือไม่มีสิทธิ์: " + root);
+            var stack = new Stack<DirectoryInfo>(); stack.Push(new DirectoryInfo(root));
+            while (stack.Count > 0)
+            {
+                x.Check();
+                var d = stack.Pop();
+                FileSystemInfo[] items;
+                try { items = d.GetFileSystemInfos(); }
+                catch (Exception e) when (e is UnauthorizedAccessException || e is IOException) { skipped(d.FullName); continue; }
+                foreach (var i in items)
+                    if (i is DirectoryInfo sub) { if (!IsLink(sub)) stack.Push(sub); }
+                    else yield return (FileInfo)i;
+            }
+        }
+
+        // ไฟล์ OneDrive ที่ยังไม่ดาวน์โหลดไม่ได้กินพื้นที่จริง
+        static long OnDisk(FileInfo f) => ((int)f.Attributes & 0x401000) != 0 ? 0 : f.Length;
+
+        public static DiskScan Scan(string root, Ctx x)
+        {
+            var r = new DiskScan { Root = Norm(root) };
+            r.Dirs[r.Root] = 0;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var f in Files(r.Root, x, _ => r.Skipped++))
+            {
+                long len; string p;
+                try { len = OnDisk(f); p = f.DirectoryName; } catch (IOException) { r.Skipped++; continue; }
+                r.Files++;
+                r.Dirs[p] = (r.Dirs.TryGetValue(p, out var s) ? s : 0) + len;
+                r.Top.Add(f);
+                if (r.Top.Count > 20000) Trim(r);
+                if (sw.ElapsedMilliseconds > 300) { x.Say($"สแกนแล้ว {r.Files:N0} ไฟล์ · {p}"); sw.Restart(); }
+            }
+            Trim(r);
+            foreach (var kv in r.Dirs.ToList()) // บวกขนาดของแต่ละโฟลเดอร์ขึ้นไปทุกชั้นจนถึง root
+                for (var p = kv.Key; !p.Equals(r.Root, StringComparison.OrdinalIgnoreCase) && (p = Path.GetDirectoryName(p)) != null;)
+                    r.Dirs[p] = (r.Dirs.TryGetValue(p, out var s) ? s : 0) + kv.Value;
+            return r;
+        }
+        static void Trim(DiskScan r) => r.Top = r.Top.OrderByDescending(OnDisk).Take(1000).ToList();
+
+        public static DataTable Children(DiskScan r, string dir)
+        {
+            var t = Util.Tab("เลือก:b", "ชื่อ", "ชนิด", "ขนาด (MB):n", "สัดส่วน:n", "แก้ไขล่าสุด:d", "_path");
+            double total = r.Dirs.TryGetValue(dir, out var s) && s > 0 ? s : 1;
+            foreach (var i in new DirectoryInfo(dir).GetFileSystemInfos())
+            {
+                bool isDir = i is DirectoryInfo;
+                double size = isDir ? (r.Dirs.TryGetValue(i.FullName, out var ds) ? ds : 0) : OnDisk((FileInfo)i);
+                t.Rows.Add(false, i.Name, isDir ? (IsLink(i) ? "ลิงก์" : "โฟลเดอร์") : TypeName(i.Extension), Util.Mb(size), size * 100 / total, i.LastWriteTime, i.FullName);
+            }
+            t.DefaultView.Sort = "[ขนาด (MB)] DESC";
+            return t;
+        }
+        public static DataTable TopFiles(DiskScan r)
+        {
+            var t = Util.Tab("เลือก:b", "ชื่อ", "ชนิด", "ขนาด (MB):n", "แก้ไขล่าสุด:d", "โฟลเดอร์", "_path");
+            foreach (var f in r.Top) t.Rows.Add(false, f.Name, TypeName(f.Extension), Util.Mb(OnDisk(f)), f.LastWriteTime, f.DirectoryName, f.FullName);
+            return t;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct SHFILEINFO { public IntPtr Icon; public int Index; public uint Attr; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string Type; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string p, uint attr, ref SHFILEINFO i, int size, uint flags);
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Types = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>ชื่อชนิดไฟล์ตามที่ Windows รู้จัก เช่น ".docx · Microsoft Word Document"</summary>
+        public static string TypeName(string ext) => ext == "" ? "(ไม่มีนามสกุล)" : Types.GetOrAdd(ext, e =>
+        {
+            var i = new SHFILEINFO(); SHGetFileInfo("x" + e, 0x80, ref i, Marshal.SizeOf(i), 0x410);
+            return e.ToLowerInvariant() + (string.IsNullOrEmpty(i.Type) ? "" : " · " + i.Type);
+        });
+
+        // ---------- ไฟล์ที่เปลี่ยนแปลง ----------
+        public const int MaxChanges = 50000;
+        public static (DataTable files, DataTable summary, int skipped, bool capped) Changes(string root, DateTime from, DateTime to, string exts, Ctx x)
+        {
+            var want = new HashSet<string>((exts ?? "").Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(e => "." + e.TrimStart('*', '.')), StringComparer.OrdinalIgnoreCase);
+            var t = Util.Tab("ชื่อไฟล์", "ชนิดไฟล์", "การเปลี่ยนแปลง", "ขนาด (MB):n", "แก้ไขล่าสุด:d", "สร้างเมื่อ:d", "โฟลเดอร์", "_path");
+            int skipped = 0, seen = 0; bool capped = false;
+            var sum = new Dictionary<string, (long n, long c, double size)>();
+            foreach (var f in Files(root, x, _ => skipped++))
+            {
+                if (++seen % 5000 == 0) x.Say($"ตรวจ {seen:N0} ไฟล์ · พบเปลี่ยนแปลง {t.Rows.Count:N0}");
+                if (want.Count > 0 && !want.Contains(f.Extension)) continue;
+                DateTime w = f.LastWriteTime, c = f.CreationTime;
+                bool isNew = c >= from && c <= to;
+                if (!isNew && (w < from || w > to)) continue;
+                if (t.Rows.Count >= MaxChanges) { capped = true; break; }
+                var type = TypeName(f.Extension);
+                t.Rows.Add(f.Name, type, isNew ? "สร้างใหม่" : "แก้ไข", Util.Mb(f.Length), w, c, f.DirectoryName, f.FullName);
+                sum.TryGetValue(type, out var s); sum[type] = (s.n + 1, s.c + (isNew ? 1 : 0), s.size + f.Length);
+            }
+            t.DefaultView.Sort = "[แก้ไขล่าสุด] DESC";
+            var g = Util.Tab("ชนิดไฟล์", "จำนวน:i", "สร้างใหม่:i", "แก้ไข:i", "ขนาดรวม (MB):n");
+            foreach (var kv in sum.OrderByDescending(k => k.Value.n)) g.Rows.Add(kv.Key, kv.Value.n, kv.Value.c, kv.Value.n - kv.Value.c, Util.Mb(kv.Value.size));
+            return (t, g, skipped, capped);
+        }
+
+        // ---------- ลบไฟล์ ----------
+        /// <summary>true = ห้ามลบ: โฟลเดอร์ระบบ, root ของไดรฟ์, โฟลเดอร์หลักของโปรแกรม/ผู้ใช้</summary>
+        public static bool IsProtected(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || path.IndexOfAny(new[] { '*', '?' }) >= 0) return true;
+            string p;
+            try { p = Path.GetFullPath(path).TrimEnd('\\'); } catch { return true; }
+            if (Regex.IsMatch(p, @"~\d")) return true; // ชื่อย่อ 8.3 เช่น PROGRA~1 ตรวจเทียบไม่ได้
+            p = Regex.Replace(p, @"^\\\\[^\\]+\\([A-Za-z])\$", "$1:");
+            if (!Regex.IsMatch(p, @"^[A-Za-z]:\\.")) return true;
+            var rel = p.Substring(3).ToLowerInvariant();
+            if (Regex.IsMatch(rel, @"^(windows|recovery|boot|efi|system volume information|\$[^\\]*|program files( \(x86\))?\\(windowsapps|windows defender|common files\\microsoft shared)|programdata\\microsoft)(\\|$)")) return true;
+            if (Regex.IsMatch(rel, @"^(program files( \(x86\))?(\\common files)?|programdata|users(\\[^\\]+(\\appdata(\\(local|locallow|roaming)(\\(programs|microsoft|temp|packages))?)?)?)?|pagefile\.sys|hiberfil\.sys|swapfile\.sys|bootmgr|bootnxt)$")) return true;
+            var win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            return p.Equals(win, StringComparison.OrdinalIgnoreCase) || p.StartsWith(win + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] // โปรแกรม build เป็น x64 เท่านั้น (x86 ต้องใช้ Pack=1)
+        struct SHFILEOPSTRUCT { public IntPtr Hwnd; public uint Func; public string From, To; public ushort Flags; public int Aborted; public IntPtr Map; public string Title; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref SHFILEOPSTRUCT o);
+        static void Recycle(string path)
+        {
+            var o = new SHFILEOPSTRUCT { Func = 3, From = Path.GetFullPath(path) + "\0", Flags = 0x40 | 0x10 | 0x4 | 0x400 }; // ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
+            int e = SHFileOperation(ref o);
+            if (e != 0 || o.Aborted != 0 || File.Exists(path) || Directory.Exists(path)) throw new IOException($"ลบไม่ได้ อาจถูกใช้งานอยู่หรือไม่มีสิทธิ์ (รหัส 0x{e:X})");
+        }
+
+        /// <summary>เครื่องนี้ส่งเข้าถังรีไซเคิล; เครื่องอื่นผ่าน network ลบถาวร</summary>
+        public static void Delete(string path)
+        {
+            if (IsProtected(path)) throw new UserError("ป้องกันไว้ ไม่อนุญาตให้ลบ: " + path);
+            if (Directory.Exists(path))
+            {
+                if (IsLink(new DirectoryInfo(path))) Directory.Delete(path, false); // ลบเฉพาะตัวลิงก์ ไม่แตะปลายทาง
+                else Recycle(path);
+            }
+            else if (File.Exists(path)) Recycle(path);
+        }
+
+        // ---------- ไฟล์ขยะ ----------
+        public static readonly CleanItem[] Junk = {
+            new CleanItem("Temp ของ Windows", true, @"C:\Windows\Temp", @"Windows\Temp"),
+            new CleanItem("Temp ของผู้ใช้ทุกคน", true, @"AppData\Local\Temp", @"Users\*\AppData\Local\Temp"),
+            new CleanItem("รายงานข้อผิดพลาด (WER)", true, "ไฟล์รายงานโปรแกรมล่มที่ส่งแล้ว/รอส่ง", @"ProgramData\Microsoft\Windows\WER\ReportArchive", @"ProgramData\Microsoft\Windows\WER\ReportQueue", @"Users\*\AppData\Local\Microsoft\Windows\WER"),
+            new CleanItem("แคชเบราว์เซอร์ Edge / Chrome / Firefox", true, "ไม่ลบรหัสผ่าน ประวัติ หรือ cookie", @"Users\*\AppData\Local\Microsoft\Edge\User Data\*\Cache\Cache_Data", @"Users\*\AppData\Local\Google\Chrome\User Data\*\Cache\Cache_Data", @"Users\*\AppData\Local\Mozilla\Firefox\Profiles\*\cache2\entries"),
+            new CleanItem("Crash dump", false, "อย่าลบถ้ากำลังวิเคราะห์จอฟ้า/โปรแกรมล่ม", @"Users\*\AppData\Local\CrashDumps", @"Windows\Minidump"),
+            new CleanItem("แคชดาวน์โหลด Windows Update", false, "Windows จะดาวน์โหลดใหม่ถ้ายังติดตั้งไม่เสร็จ", @"Windows\SoftwareDistribution\Download"),
+            new CleanItem("ถังรีไซเคิล (ทุกผู้ใช้)", false, "กู้คืนไม่ได้หลังลบ · อายุไฟล์นับจากวันที่แก้ไขเดิม", @"$Recycle.Bin\*"),
+        };
+
+        public static IEnumerable<string> Expand(string root, string pattern)
+        {
+            IEnumerable<string> cur = new[] { root + "\\" };
+            foreach (var seg in pattern.Split('\\'))
+                cur = cur.SelectMany(d =>
+                {
+                    if (seg != "*") return new[] { Path.Combine(d, seg) };
+                    try { return new DirectoryInfo(d).GetDirectories().Where(i => !IsLink(i)).Select(i => i.FullName).ToArray(); } catch { return new string[0]; }
+                }).ToList();
+            return cur.Where(p => Directory.Exists(p) && !IsLink(new DirectoryInfo(p)));
+        }
+
+        /// <summary>วัดหรือลบไฟล์ขยะที่เก่ากว่า days วัน; ไฟล์ที่ถูกใช้งานอยู่จะข้ามและนับไว้</summary>
+        public static (long bytes, int files, int locked) Clean(string root, CleanItem item, int days, bool delete, Ctx x)
+        {
+            long bytes = 0; int files = 0, locked = 0;
+            var limit = DateTime.Now.AddDays(-days);
+            foreach (var dir in item.Paths.SelectMany(p => Expand(root, p)))
+            {
+                foreach (var f in Files(dir, x, _ => locked++))
+                {
+                    try
+                    {
+                        if (f.LastWriteTime > limit || (f.CreationTime > limit && days > 0) || f.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                        long len = f.Length;
+                        if (delete) { if (f.IsReadOnly) f.IsReadOnly = false; f.Delete(); }
+                        bytes += len; files++;
+                        if (files % 500 == 0) x.Say($"{(delete ? "ลบแล้ว" : "ตรวจพบ")} {files:N0} ไฟล์ · {Util.Size(bytes)}");
+                    }
+                    catch (Exception e) when (e is UnauthorizedAccessException || e is IOException) { locked++; }
+                }
+                if (delete) RemoveEmpty(new DirectoryInfo(dir), limit, true);
+            }
+            return (bytes, files, locked);
+        }
+        static void RemoveEmpty(DirectoryInfo d, DateTime limit, bool top)
+        {
+            try
+            {
+                var created = d.CreationTime;
+                foreach (var s in d.GetDirectories()) if (!IsLink(s)) RemoveEmpty(s, limit, false);
+                if (!top && created < limit && d.GetFileSystemInfos().Length == 0) d.Delete();
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException || e is IOException) { }
+        }
+    }
+}

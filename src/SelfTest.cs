@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32;
+
+namespace ITToolbox
+{
+    /// <summary>ทดสอบทุกฟังก์ชันบนเครื่องจริง: สร้าง/ลบเฉพาะข้อมูลทดสอบของตัวเอง ไม่แตะข้อมูลผู้ใช้</summary>
+    public static class SelfTest
+    {
+        static void Is(bool ok, string what) { if (!ok) throw new Exception("ผลไม่ตรง: " + what); }
+        static void Eq<T>(T a, T b, string what) { if (!Equals(a, b)) throw new Exception($"{what}: ได้ {a} ควรเป็น {b}"); }
+        static void Bad(Action a, string what) { try { a(); } catch (UserError) { return; } throw new Exception("ควรปฏิเสธ " + what); }
+
+        public static DataTable Run(Ctx x)
+        {
+            var t = Util.Tab("หมวด", "รายการทดสอบ", "ผล", "รายละเอียด"); var me = new Target();
+            void T(string g, string n, Func<string> f) { x.Check(); x.Say("ทดสอบ " + n); try { t.Rows.Add(g, n, "สำเร็จ", f()); } catch (OperationCanceledException) { throw; } catch (Exception e) { t.Rows.Add(g, n, "ไม่สำเร็จ", e.Message); } }
+
+            T("สแกนเครือข่าย", "แปลงช่วง IP", () => { Eq(Net.ParseRange("192.168.1.0/24").Count, 254, "/24"); Eq(Net.ParseRange("10.0.0.5-7, 10.0.0.7").Count, 3, "ช่วง+ซ้ำ"); Eq(Net.ParseRange("255.255.255.255").Count, 1, "IP สุดท้าย"); foreach (var b in new[] { "", "1.2.3", "10.0.0.9-2", "10.0.0.0/8", "1.2.3.4-x" }) Bad(() => Net.ParseRange(b), b); return "ถูกต้อง 3 แบบ ปฏิเสธค่าผิด 5 แบบ"; });
+            T("สแกนเครือข่าย", "อ่านรุ่น Windows จาก NTLM", () => { var n = Ntlm.Parse(FakeChallenge("PC01", 20348)); Eq(n.Name, "PC01", "ชื่อ"); Is(Ntlm.OsName(n).Contains("Server 2022"), Ntlm.OsName(n)); Is(Ntlm.Parse(new byte[80]) == null, "ข้อมูลเสีย"); return Ntlm.OsName(n); });
+            T("สแกนเครือข่าย", "สแกนเครื่องนี้", () => { var r = Net.Scan(new List<IPAddress> { IPAddress.Parse(Net.PrimaryIP()) }, false, me, x); Eq(r.Rows.Count, 1, "จำนวนเครื่อง"); return $"{r.Rows[0]["IP"]} · {r.Rows[0]["ชื่อเครื่อง"]} · {r.Rows[0]["ระบบปฏิบัติการ"]}"; });
+            T("แผนภาพเชื่อมต่อ", "รวมเส้นที่เห็นจากสองฝั่ง", () => { var m = Net.BuildMap(SampleHosts(), false, true); Eq(m.Count, 3, "จำนวนเส้น"); var sql = m.Single(c => c.Port == 1433); Eq(sql.Src + ">" + sql.Dst, "10.0.0.10>10.0.0.20", "ทิศทาง"); Eq(sql.Count, 2, "จำนวน"); Eq(sql.SrcProc + ">" + sql.DstProc, "app.exe>sqlservr.exe", "โปรแกรม"); Is(m.Any(c => c.Dst == "Internet"), "รวม Internet"); Eq(Net.BuildMap(SampleHosts(), true, false).Count, 1, "เฉพาะที่เลือก"); return "ทิศทาง จำนวน และโปรแกรมถูกต้อง"; });
+            T("แผนภาพเชื่อมต่อ", "อ่านการเชื่อมต่อจริง", () => $"{Net.TcpRows(me).Count} แถว");
+            T("ทดสอบเครือข่าย", "Ping", () => { var l = new List<string>(); int c = Net.Command("ping.exe", "-n 1 127.0.0.1", s => { lock (l) l.Add(s); }, CancellationToken.None); Eq(c, 0, "exit code"); return l.FirstOrDefault(s => s.Contains("127.0.0.1")) ?? ""; });
+            T("ทดสอบเครือข่าย", "Telnet / พอร์ตเปิด-ปิด", () => { var s = new TcpListener(IPAddress.Loopback, 0); s.Start(); int p = ((IPEndPoint)s.LocalEndpoint).Port; Eq(Net.TcpTest("127.0.0.1", p, 2000).state, "Open", "พอร์ตเปิด"); s.Stop(); var c = Net.TcpTest("127.0.0.1", p, 4000).state; Eq(c, "Closed", "พอร์ตปิด"); return "Open และ Closed ถูกต้อง"; });
+            T("ทดสอบเครือข่าย", "กันคำสั่งแฝงในช่อง IP", () => { foreach (var b in new[] { "8.8.8.8 & del x", "-t", "/all", "a|b", "a\"b" }) Bad(() => Target.CleanHost(b), b); return Target.CleanHost(" srv-01.corp.local "); });
+            T("พอร์ต", "แปลงรายการพอร์ต", () => { Eq(string.Join(",", Net.ParsePorts("443, 80,20-22")), "20,21,22,80,443", "พอร์ต"); foreach (var b in new[] { "0", "70000", "5-1", "x", "" }) Bad(() => Net.ParsePorts(b), b); return "ถูกต้อง"; });
+            T("พอร์ต", "พอร์ตที่ใช้งานในเครื่อง", () => { var r = Net.UsedPorts(me, x); Is(r.Rows.Count > 0, "ต้องมีอย่างน้อย 1 พอร์ต"); return $"{r.Rows.Count} พอร์ต"; });
+            foreach (var i in Sys.Inventory) T("Inventory", i.name, () => $"{i.get(me).Rows.Count} รายการ");
+            T("Firewall", "สถานะ 3 โปรไฟล์", () => { var (p, s) = Sys.Firewall(me); Eq(p.Count, 3, "โปรไฟล์"); return string.Join(" · ", p.Select(i => $"{i.Name}={i.State}")) + $" · บริการ {s}"; });
+            T("Log", "ฐานความรู้และการจัดกลุ่ม", () => { var a = Logs.Analyze(SampleEvents()); Eq(a.DefaultView.Count, 3, "กลุ่ม"); Eq((string)a.DefaultView[0]["ระดับ"], "วิกฤต", "เรียงตามความรุนแรง"); Is(!Logs.Lookup("OtherSource", 41).Known, "ID ตรงแต่คนละ Source ต้องไม่จับคู่"); return $"{Logs.KbCount} กฎ"; });
+            T("Log", "อ่าน System log จริง", () => { var e = EventReader.Read(me, "System", null, 720, true, x, out _); var a = Logs.Analyze(e); return $"{e.Count} เหตุการณ์ {a.Rows.Count} กลุ่ม"; });
+            T("Log", "อ่าน Security log จริง", () => $"{EventReader.Read(me, "Security", null, 24, true, x, out _).Count} เหตุการณ์");
+            T("ความปลอดภัย", "ห้ามลบโฟลเดอร์ระบบ", () =>
+            {
+                foreach (var p in new[] { @"C:\", @"C:\Windows", @"C:\Windows\System32\x.dll", @"\\srv\C$\Windows\System32", @"C:\Program Files", @"C:\PROGRA~1", @"C:\Users", @"C:\Users\bob", @"C:\Users\bob\AppData", @"C:\Users\bob\AppData\Local\Temp", @"C:\ProgramData\Microsoft\x", @"C:\x\..\Windows", @"D:\", "", @"C:\pagefile.sys", @"\\srv\C$", @"c:\windows ", @"C:/Windows" }) Is(Disk.IsProtected(p), "ต้องป้องกัน " + p);
+                foreach (var p in new[] { @"C:\Program Files\Foo", @"C:\Users\bob\Downloads\a.iso", @"D:\Backup\old", @"\\srv\C$\Temp\a", @"C:\WindowsOld2", @"C:\Users\bob\AppData\Local\Foo" }) Is(!Disk.IsProtected(p), "ต้องลบได้ " + p); return "24 กรณี";
+            });
+            var dir = Path.Combine(Path.GetTempPath(), "ITTB_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(dir, "root", "a", "b")); string R(string s) => Path.Combine(dir, "root", s); var old = DateTime.Now.AddDays(-10);
+                File.WriteAllBytes(R("big.bin"), new byte[3 << 20]); File.WriteAllBytes(R(@"a\mid.log"), new byte[1 << 20]); File.WriteAllBytes(R(@"a\b\old.tmp"), new byte[1000]); File.SetCreationTime(R(@"a\b\old.tmp"), old); File.SetLastWriteTime(R(@"a\b\old.tmp"), old);
+                T("พื้นที่ดิสก์", "รวมขนาดและเรียงใหญ่ไปเล็ก", () => { var d = Disk.Scan(R(""), x); Eq(d.Dirs[d.Root], (4L << 20) + 1000, "ขนาดรวม"); var c = Disk.Children(d, d.Root); Eq((string)c.DefaultView[0]["ชื่อ"], "big.bin", "อันดับ 1"); Eq(d.Top[0].Name, "big.bin", "ไฟล์ใหญ่สุด"); return "4 MB 3 ไฟล์ ถูกต้อง"; });
+                T("ไฟล์ที่เปลี่ยน", "กรองช่วงเวลาและนามสกุล", () => { var c = Disk.Changes(R(""), DateTime.Now.AddHours(-1), DateTime.Now.AddMinutes(1), "", x); Eq(c.files.Rows.Count, 2, "ไฟล์ใหม่"); Eq(Disk.Changes(R(""), DateTime.Now.AddHours(-1), DateTime.Now.AddMinutes(1), "log", x).files.Rows.Count, 1, "เฉพาะ .log"); Eq(Disk.Changes(R(""), old.AddDays(-1), old.AddDays(1), "", x).files.Rows.Count, 1, "ช่วงย้อนหลัง"); return "ถูกต้อง 3 ช่วง"; });
+                T("ล้างไฟล์ขยะ", "ลบเฉพาะไฟล์เก่า", () => { var item = new CleanItem("t", true, "", "root"); var m = Disk.Clean(dir, item, 1, false, x); Eq(m.files, 1, "ตรวจพบ"); Is(File.Exists(R(@"a\b\old.tmp")), "ตรวจอย่างเดียวต้องไม่ลบ"); Disk.Clean(dir, item, 1, true, x); Is(!File.Exists(R(@"a\b\old.tmp")), "ลบไฟล์เก่า"); Is(File.Exists(R("big.bin")), "เก็บไฟล์ใหม่"); return "ลบ 1 เก็บ 2"; });
+                T("ล้างไฟล์ขยะ", "ไม่เดินตาม junction", () => { var keep = Path.Combine(dir, "keep"); Directory.CreateDirectory(keep); File.WriteAllText(Path.Combine(keep, "important.txt"), "x"); int e; using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{R("link")}\" \"{keep}\"") { UseShellExecute = false, CreateNoWindow = true })) { p.WaitForExit(); e = p.ExitCode; } if (e != 0 || !Directory.Exists(R("link"))) throw new Exception("สร้าง junction ทดสอบไม่ได้"); Disk.Clean(dir, new CleanItem("t", true, "", "root"), 0, true, x); Is(File.Exists(Path.Combine(keep, "important.txt")), "ไฟล์หลัง junction ต้องอยู่"); Directory.Delete(R("link")); return "ไฟล์ปลายทางปลอดภัย"; });
+                T("ล้างไฟล์ขยะ", "วัดขนาดของเครื่องนี้ (ไม่ลบ)", () => Util.Size(Disk.Junk.Where(j => j.Default).Sum(j => Disk.Clean(me.Root, j, 1, false, x).bytes)));
+                T("รายงาน", "ส่งออก CSV และ HTML", () => { var r = Util.Tab("ชื่อ", "ค่า:n"); r.Rows.Add("=cmd|'x'", 1.5); r.Rows.Add("ภาษาไทย <b>\"q\"", 2); var c = Path.Combine(dir, "a.csv"); Util.SaveCsv(c, r); var s = File.ReadAllText(c); Is(s.Contains("\"'=cmd"), "กันสูตร Excel"); Is(s.Contains("ภาษาไทย"), "ภาษาไทย"); var h = Path.Combine(dir, "a.html"); Util.SaveHtml(h, "t", ("t", r)); Is(File.ReadAllText(h).Contains("&lt;b&gt;"), "escape HTML"); return "ถูกต้อง"; });
+            }
+            finally { try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } }
+            T("ถอนโปรแกรม", "แยกคำสั่งถอนการติดตั้ง", () => { Eq(Apps.Split("\"C:\\A B\\u.exe\" /S", _ => false).ToString(), @"(C:\A B\u.exe, /S)", "มี quote"); Eq(Apps.Split(@"C:\A B\u.exe /x", p => p == @"C:\A B\u.exe").ToString(), @"(C:\A B\u.exe, /x)", "ไม่มี quote"); Eq(Apps.Split("msiexec.exe /X{1}", _ => false).ToString(), "(msiexec.exe, /X{1})", "msi"); return "3 รูปแบบ"; });
+            T("ถอนโปรแกรม", "ค้นหาและลบสิ่งตกค้าง (โปรแกรมจำลอง)", FakeUninstall(x));
+            T("ตั้งเวลา", "สร้าง อ่าน และลบงาน", () => { const string n = "ITToolbox-selftest"; Sched.Create(new Plan { Name = n, Exe = "cmd.exe", Args = "/c exit", Kind = 1, Start = DateTime.Now.AddDays(1) }); try { Is(Sched.List().Rows.Cast<DataRow>().Any(r => (string)r["ชื่องาน"] == n), "ต้องพบงาน"); } finally { Sched.Delete(n); } Is(!Sched.List().Rows.Cast<DataRow>().Any(r => (string)r["ชื่องาน"] == n), "ต้องลบแล้ว"); return "ครบทุกขั้นตอน"; });
+            T("ตั้งเวลา", "โฟลเดอร์รายงาน", () => Jobs.ReportDir);
+            return t;
+        }
+
+        static Func<string> FakeUninstall(Ctx x) => () =>
+        {
+            var name = "ITTB Demo " + Guid.NewGuid().ToString("N").Substring(0, 8); var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); var inst = Path.Combine(local, "Programs", name); var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), name); var key = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + name; var run = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; var bak = Path.Combine(Path.GetTempPath(), "ITTB_bak_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(inst); Directory.CreateDirectory(data); Directory.CreateDirectory(bak); File.WriteAllText(Path.Combine(inst, "app.exe"), "x"); Registry.CurrentUser.CreateSubKey(@"SOFTWARE\" + name).Dispose();
+            using (var k = Registry.CurrentUser.CreateSubKey(key)) { k.SetValue("DisplayName", name + " 1.2.3"); k.SetValue("InstallLocation", inst); k.SetValue("UninstallString", "cmd /c exit"); }
+            using (var k = Registry.CurrentUser.CreateSubKey(run)) k.SetValue(name, $"\"{inst}\\app.exe\"");
+            try
+            {
+                var all = Apps.List(new Target()); var a = all.Single(i => i.Name.StartsWith(name)); var left = Apps.Leftovers(a, all.Where(i => i != a).ToList(), x);
+                Is(left.Any(l => l.Path == inst && l.Sure), "โฟลเดอร์ติดตั้ง"); Is(left.Any(l => l.Path == data && !l.Sure), "โฟลเดอร์ข้อมูล"); Is(left.Any(l => l.Path == @"HKCU\SOFTWARE\" + name), "registry"); Is(left.Any(l => l.Kind == "เริ่มอัตโนมัติ"), "เริ่มอัตโนมัติ"); Is(left.All(l => l.Path.Contains(name)), "ต้องไม่จับของโปรแกรมอื่น");
+                foreach (var l in left) Apps.Remove(l, bak);
+                Is(!Directory.Exists(inst) && !Directory.Exists(data) && !Apps.StillInstalled(a), "ต้องลบครบ"); using (var k = Registry.CurrentUser.OpenSubKey(run)) Is(k.GetValue(name) == null, "ลบค่า Run"); Is(Directory.GetFiles(bak, "*.reg").Length >= 3, "สำรอง registry"); return $"พบและลบ {left.Count} รายการ พร้อมสำรอง";
+            }
+            finally
+            {
+                foreach (var d in new[] { inst, data, bak }) if (Directory.Exists(d)) Directory.Delete(d, true); Registry.CurrentUser.DeleteSubKeyTree(key, false); Registry.CurrentUser.DeleteSubKeyTree(@"SOFTWARE\" + name, false); using (var k = Registry.CurrentUser.OpenSubKey(run, true)) k?.DeleteValue(name, false);
+            }
+        };
+
+        static byte[] FakeChallenge(string name, ushort build)
+        {
+            var n = Encoding.Unicode.GetBytes(name); var m = new MemoryStream(); var w = new BinaryWriter(m); w.Write(Encoding.ASCII.GetBytes("junkNTLMSSP\0")); w.Write(2); w.Write(0ul); w.Write(0x02800205u); w.Write(0ul); w.Write(0ul); w.Write((ushort)(n.Length + 8)); w.Write((ushort)(n.Length + 8)); w.Write(56); w.Write((byte)10); w.Write((byte)0); w.Write(build); w.Write(0x0F000000); w.Write((ushort)1); w.Write((ushort)n.Length); w.Write(n); w.Write(0); return m.ToArray();
+        }
+        public static Dictionary<string, List<TcpRow>> SampleHosts() => new Dictionary<string, List<TcpRow>> {
+            ["10.0.0.10"] = new List<TcpRow> { new TcpRow { LocalIP = "0.0.0.0", LocalPort = 443, State = 2, RemoteIP = "0.0.0.0" }, new TcpRow { LocalIP = "10.0.0.10", LocalPort = 50001, RemoteIP = "10.0.0.20", RemotePort = 1433, State = 5, Proc = "app.exe" }, new TcpRow { LocalIP = "10.0.0.10", LocalPort = 50002, RemoteIP = "10.0.0.20", RemotePort = 1433, State = 5, Proc = "app.exe" }, new TcpRow { LocalIP = "10.0.0.10", LocalPort = 443, RemoteIP = "10.0.0.99", RemotePort = 60000, State = 5, Proc = "w3wp.exe" }, new TcpRow { LocalIP = "10.0.0.10", LocalPort = 50003, RemoteIP = "52.1.1.1", RemotePort = 443, State = 5, Proc = "app.exe" }, new TcpRow { LocalIP = "127.0.0.1", LocalPort = 1, RemoteIP = "127.0.0.1", RemotePort = 2, State = 5 } },
+            ["10.0.0.20"] = new List<TcpRow> { new TcpRow { LocalIP = "0.0.0.0", LocalPort = 1433, State = 2, RemoteIP = "0.0.0.0" }, new TcpRow { LocalIP = "10.0.0.20", LocalPort = 1433, RemoteIP = "10.0.0.10", RemotePort = 50001, State = 5, Proc = "sqlservr.exe" }, new TcpRow { LocalIP = "10.0.0.20", LocalPort = 1433, RemoteIP = "10.0.0.10", RemotePort = 50002, State = 5, Proc = "sqlservr.exe" } } };
+        public static List<Ev> SampleEvents()
+        {
+            Ev E(string s, int id, string lv, int h) => new Ev { Log = "System", Source = s, Id = id, Level = lv, Time = DateTime.Now.AddHours(-h), Message = () => "ตัวอย่างข้อความ" };
+            return new List<Ev> { E("Service Control Manager", 7034, "ข้อผิดพลาด", 1), E("Service Control Manager", 7034, "ข้อผิดพลาด", 5), E("Microsoft-Windows-Kernel-Power", 41, "วิกฤต", 9), E("Microsoft-Windows-DistributedCOM", 10016, "คำเตือน", 2) };
+        }
+    }
+}

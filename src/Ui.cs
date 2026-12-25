@@ -1,0 +1,209 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+
+namespace ITToolbox
+{
+    public class PillInfo { public string Text { get; set; } public Brush Dot { get; set; } public Brush Fill { get; set; } }
+    public class PillConverter : IValueConverter
+    {
+        static readonly Dictionary<string, Color> Map = new Dictionary<string, Color>();
+        static PillConverter()
+        {
+            void A(Color c, string s) { foreach (var k in s.Split('|')) Map[k] = c; }
+            A(Iso.Red, "วิกฤต|ข้อผิดพลาด|Closed|ปิด|ปิดใช้งาน|ไม่สำเร็จ"); A(Iso.Amber, "คำเตือน|ตรวจสอบ|Filtered|TimeWait|CloseWait|ข้าม|แก้ไข"); A(Iso.Green, "Open|เปิด|Listen|พร้อม|Running|OK|ใช้งาน|สำเร็จ|ลบแล้ว|สร้างใหม่"); A(Iso.Cyan, "Established|กำลังทำงาน");
+        }
+        public object Convert(object v, Type t, object p, CultureInfo c)
+        {
+            var s = v as string ?? ""; if (s == "") return null;
+            var col = Map.TryGetValue(s, out var k) ? k : Iso.C("#A9B9D8");
+            return new PillInfo { Text = s, Dot = new SolidColorBrush(col), Fill = new SolidColorBrush(Color.FromArgb(38, col.R, col.G, col.B)) };
+        }
+        public object ConvertBack(object v, Type t, object p, CultureInfo c) => null;
+    }
+
+    public static class UI
+    {
+        public static readonly FontFamily Font = new FontFamily("Segoe UI, Leelawadee UI, Noto Sans Thai, Loma");
+        public static readonly ResourceDictionary Theme = (ResourceDictionary)XamlReader.Load(Assembly.GetExecutingAssembly().GetManifestResourceStream("Theme.xaml"));
+        public static Brush Br(string k) => (Brush)Theme[k];
+
+        public static TextBlock Text(string s, double size = 13.5, Brush b = null, bool bold = false) => new TextBlock { Text = s, FontSize = size, Foreground = b ?? Br("Ink"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        public static Button Btn(string s, Action click, string kind = "Accent")
+        {
+            var b = new Button { Content = s, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Bottom };
+            if (kind == "Ghost") b.Background = new SolidColorBrush(Iso.C("#2A3B60")); else b.Background = Br(kind);
+            b.Click += (o, e) => click(); return b;
+        }
+        public static TextBox Box(string text = "", double width = 200, string hint = null) => new TextBox { Text = text, Width = width, Height = 37, Tag = hint };
+        public static ComboBox Combo(double width, int sel, params string[] items) { var c = new ComboBox { Width = width, ItemsSource = items, SelectedIndex = sel }; return c; }
+        public static CheckBox Check(string s, bool on = false) => new CheckBox { Content = s, IsChecked = on, Margin = new Thickness(0, 0, 14, 8), VerticalAlignment = VerticalAlignment.Bottom };
+        public static FrameworkElement Field(string label, FrameworkElement c)
+        {
+            var s = new StackPanel { Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Bottom };
+            var t = Text(label, 12, Br("Mute")); t.Margin = new Thickness(2, 0, 0, 5); s.Children.Add(t); s.Children.Add(c);
+            System.Windows.Automation.AutomationProperties.SetName(c, label); return s;
+        }
+        public static WrapPanel Bar(params UIElement[] c) { var w = new WrapPanel(); foreach (var i in c) { if (i is FrameworkElement f) f.Margin = new Thickness(f.Margin.Left, 4, f.Margin.Right, Math.Max(4, f.Margin.Bottom)); w.Children.Add(i); } return w; }
+
+        /// <summary>การ์ดลอย: เงาอยู่คนละชั้นกับเนื้อหา ตัวอักษรจึงไม่เบลอ</summary>
+        public static Grid Card(UIElement child, double pad = 16, double radius = 14)
+        {
+            var g = new Grid();
+            g.Children.Add(new Border { CornerRadius = new CornerRadius(radius), Background = new SolidColorBrush(Iso.C("#131E35")), Effect = new DropShadowEffect { BlurRadius = 26, ShadowDepth = 7, Direction = 270, Opacity = .55, Color = Iso.C("#02050D") } });
+            g.Children.Add(new Border { CornerRadius = new CornerRadius(radius), Background = Br("CardFill"), BorderBrush = Br("CardEdge"), BorderThickness = new Thickness(1), Padding = new Thickness(pad), Child = child });
+            return g;
+        }
+        public static FrameworkElement Seg(string[] names, Action<int> pick)
+        {
+            var p = new WrapPanel(); var grp = Guid.NewGuid().ToString();
+            for (int i = 0; i < names.Length; i++) { int k = i; var r = new RadioButton { Content = names[i], Style = (Style)Theme["Seg"], GroupName = grp, IsChecked = i == 0 }; r.Checked += (o, e) => pick(k); p.Children.Add(r); }
+            return new Border { CornerRadius = new CornerRadius(10), Background = Br("Field"), BorderBrush = Br("Line"), BorderThickness = new Thickness(1), Padding = new Thickness(2), Child = p, HorizontalAlignment = HorizontalAlignment.Left };
+        }
+        public static Image Art(string name, double h) => new Image { Source = Iso.Image(name), Height = h, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+        public static Grid Rows(params (UIElement e, bool fill)[] rows)
+        {
+            var g = new Grid();
+            for (int i = 0; i < rows.Length; i++) { g.RowDefinitions.Add(new RowDefinition { Height = rows[i].fill ? new GridLength(1, GridUnitType.Star) : GridLength.Auto }); if (i > 0 && rows[i].e is FrameworkElement f) f.Margin = new Thickness(f.Margin.Left, 14, f.Margin.Right, f.Margin.Bottom); Grid.SetRow(rows[i].e, i); g.Children.Add(rows[i].e); }
+            return g;
+        }
+        public static void Open(string target) { try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch (Win32Exception e) { Dlg.Info("เปิดไม่ได้", target + "\n" + e.Message, "logs"); } }
+    }
+
+    public static class Dlg
+    {
+        static bool Show(string title, UIElement body, string art, string ok, string cancel, bool danger, double width)
+        {
+            var w = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, SizeToContent = SizeToContent.Height, Width = width, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = UI.Font, FontSize = 13.5, Resources = UI.Theme, Title = title };
+            if (Application.Current?.MainWindow is Window m && m.IsVisible && m != w) w.Owner = m; else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 2) };
+            if (cancel != null) { var c = UI.Btn(cancel, () => w.Close(), "Ghost"); c.IsCancel = true; btns.Children.Add(c); }
+            var y = UI.Btn(ok, () => w.DialogResult = true, danger ? "Danger" : "Accent"); y.Margin = new Thickness(0); y.IsDefault = !danger; y.IsCancel = cancel == null; btns.Children.Add(y);
+            var head = new DockPanel(); var img = UI.Art(art, 74); img.Margin = new Thickness(0, 0, 18, 0); head.Children.Add(img); head.Children.Add(UI.Text(title, 19, null, true)); head.MouseLeftButtonDown += (o, e) => { if (e.ButtonState == MouseButtonState.Pressed) w.DragMove(); };
+            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 460, Margin = new Thickness(0, 12, 0, 0) };
+            var s = new StackPanel(); s.Children.Add(head); s.Children.Add(sv); s.Children.Add(btns);
+            var card = UI.Card(s, 24, 18); card.Margin = new Thickness(24); w.Content = card;
+            return w.ShowDialog() == true;
+        }
+        static UIElement Body(string s) => new TextBox { Text = s, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, Padding = new Thickness(0) };
+        public static bool Ask(string title, string text, string ok, string art, bool danger = true) => Show(title, Body(text), art, ok, "ยกเลิก", danger, 580);
+        public static void Info(string title, string text, string art = "logs") => Show(title, Body(text), art, "ตกลง", null, false, 580);
+        public static bool Custom(string title, UIElement body, string ok, string art) => Show(title, body, art, ok, "ยกเลิก", false, 900);
+
+        public static void Row(DataRowView r)
+        {
+            var s = new StackPanel();
+            foreach (DataColumn c in r.Row.Table.Columns)
+            {
+                if (c.ColumnName.StartsWith("_") || c.DataType == typeof(bool)) continue;
+                var v = r[c.ColumnName]; var str = v is DateTime d ? d.ToString("yyyy-MM-dd HH:mm:ss") : v is double n ? n.ToString("N2") : v.ToString(); if (str == "") continue;
+                var t = UI.Text(c.ColumnName, 12, UI.Br("Mute")); t.Margin = new Thickness(0, 10, 0, 3); s.Children.Add(t);
+                if (str.StartsWith("https://")) { var b = UI.Btn("เปิดเอกสาร Microsoft Learn", () => UI.Open(str), "Ghost"); b.HorizontalAlignment = HorizontalAlignment.Left; s.Children.Add(b); }
+                else s.Children.Add(Body(str));
+            }
+            Show("รายละเอียด", s, "changes", "ปิด", null, false, 700);
+        }
+    }
+
+    /// <summary>ตารางมาตรฐานของทุกหน้า: ค้นหา เรียง ส่งออก และภาพประกอบเมื่อยังไม่มีข้อมูล</summary>
+    public class TableView : Grid
+    {
+        public readonly DataGrid Grid; readonly TextBlock _count; readonly TextBox _find; readonly StackPanel _empty; readonly TextBlock _emptyText;
+        readonly DockPanel _bar = new DockPanel { Margin = new Thickness(12, 10, 12, 8), LastChildFill = false };
+        public DataTable Table; public string Title = "report"; public Action<DataRowView> OnOpen = Dlg.Row;
+        static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง" }, Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข" };
+
+        public TableView(string art, string emptyText, params UIElement[] actions)
+        {
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); RowDefinitions.Add(new RowDefinition());
+            _find = UI.Box("", 210, "ค้นหาในตาราง"); _find.TextChanged += (o, e) => Filter(); System.Windows.Automation.AutomationProperties.SetName(_find, "ค้นหาในตาราง");
+            _count = UI.Text("", 12.5, UI.Br("Mute")); _count.Margin = new Thickness(12, 0, 12, 0);
+            var left = new StackPanel { Orientation = Orientation.Horizontal }; left.Children.Add(_find); left.Children.Add(_count);
+            var right = new StackPanel { Orientation = Orientation.Horizontal }; foreach (var a in actions) right.Children.Add(a);
+            var ex = UI.Btn("ส่งออก", Export, "Ghost"); ex.Margin = new Thickness(0); right.Children.Add(ex);
+            DockPanel.SetDock(right, Dock.Right); _bar.Children.Add(left); _bar.Children.Add(right); Children.Add(_bar);
+
+            Grid = new DataGrid { AutoGenerateColumns = true, EnableRowVirtualization = true, ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader };
+            VirtualizingPanel.SetScrollUnit(Grid, ScrollUnit.Pixel);
+            Grid.AutoGeneratingColumn += Column; Grid.MouseDoubleClick += (o, e) => { if (Grid.SelectedItem is DataRowView r && InRow(e.OriginalSource)) OnOpen?.Invoke(r); };
+            Grid.PreviewKeyDown += (o, e) => { if (e.Key == Key.Enter && Grid.SelectedItem is DataRowView r) { e.Handled = true; OnOpen?.Invoke(r); } };
+            SetRow(Grid, 1); Children.Add(Grid);
+
+            _emptyText = UI.Text(emptyText, 14, UI.Br("Mute")); _emptyText.HorizontalAlignment = HorizontalAlignment.Center; _emptyText.TextAlignment = TextAlignment.Center; _emptyText.Margin = new Thickness(0, 14, 0, 0);
+            _empty = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false, MaxWidth = 460 }; _empty.Children.Add(UI.Art(art, 150)); _empty.Children.Add(_emptyText);
+            SetRowSpan(_empty, 2); Children.Add(_empty); _bar.Visibility = Grid.Visibility = Visibility.Collapsed;
+        }
+        static bool InRow(object src) { for (var d = src as DependencyObject; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (d is DataGridRow) return true; else if (d is CheckBox) return false; return false; }
+
+        public void Set(DataTable t, string none = "ไม่พบข้อมูล")
+        {
+            Table = t; bool has = t.Rows.Count > 0; _find.Text = "";
+            Grid.ItemsSource = null; Grid.ItemsSource = t.DefaultView; _bar.Visibility = Grid.Visibility = has ? Visibility.Visible : Visibility.Collapsed; _empty.Visibility = has ? Visibility.Collapsed : Visibility.Visible; _emptyText.Text = none; Count();
+            if (has) Grid.ScrollIntoView(t.DefaultView[0]);
+        }
+        void Count() => _count.Text = Table == null ? "" : Table.DefaultView.Count == Table.Rows.Count ? $"{Table.Rows.Count:N0} รายการ" : $"{Table.DefaultView.Count:N0} จาก {Table.Rows.Count:N0}";
+        void Filter()
+        {
+            if (Table == null) return;
+            var q = string.Concat(_find.Text.Trim().Select(c => "[]*%".IndexOf(c) >= 0 ? "[" + c + "]" : c == '\'' ? "''" : c.ToString()));
+            Table.DefaultView.RowFilter = q == "" ? "" : string.Join(" OR ", Table.Columns.Cast<DataColumn>().Where(c => !c.ColumnName.StartsWith("_") && (c.DataType == typeof(string) || c.DataType == typeof(long))).Select(c => $"CONVERT([{c.ColumnName}], 'System.String') LIKE '%{q}%'"));
+            Count();
+        }
+        void Column(object o, DataGridAutoGeneratingColumnEventArgs e)
+        {
+            var n = e.PropertyName; if (n.StartsWith("_")) { e.Cancel = true; return; }
+            var b = new Binding("[" + n + "]"); DataGridColumn c;
+            FrameworkElementFactory f;
+            if (e.PropertyType == typeof(bool))
+            {
+                f = new FrameworkElementFactory(typeof(CheckBox)); b.Mode = BindingMode.TwoWay; b.UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged; f.SetBinding(CheckBox.IsCheckedProperty, b);
+                c = new DataGridTemplateColumn { CellTemplate = new DataTemplate { VisualTree = f }, Width = 64 };
+            }
+            else if (n == "สัดส่วน")
+            {
+                f = new FrameworkElementFactory(typeof(ProgressBar)); b.Mode = BindingMode.OneWay; f.SetBinding(ProgressBar.ValueProperty, b); f.SetValue(WidthProperty, 120.0);
+                c = new DataGridTemplateColumn { CellTemplate = new DataTemplate { VisualTree = f }, SortMemberPath = n, Width = 150 };
+            }
+            else if (Pills.Contains(n))
+            {
+                b.Converter = new PillConverter(); f = new FrameworkElementFactory(typeof(ContentPresenter)); f.SetBinding(ContentPresenter.ContentProperty, b); f.SetValue(ContentPresenter.ContentTemplateProperty, UI.Theme["Pill"]);
+                c = new DataGridTemplateColumn { CellTemplate = new DataTemplate { VisualTree = f }, SortMemberPath = n };
+            }
+            else
+            {
+                var st = new Style(typeof(TextBlock)); bool num = e.PropertyType == typeof(double) || e.PropertyType == typeof(long), wrap = Wraps.Contains(n);
+                b.Mode = BindingMode.OneWay; if (e.PropertyType == typeof(double)) b.StringFormat = "N2"; else if (e.PropertyType == typeof(DateTime)) b.StringFormat = "yyyy-MM-dd HH:mm";
+                st.Setters.Add(new Setter(TextBlock.TextWrappingProperty, wrap ? TextWrapping.Wrap : TextWrapping.NoWrap)); st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+                if (num) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right)); if (!num && !wrap && e.PropertyType == typeof(string)) st.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 20.0));
+                c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : 330; if (n == "เอกสารอ้างอิง") c.Width = 180;
+            }
+            c.Header = n; c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;
+        }
+        public List<DataRow> Checked() => Table == null || !Table.Columns.Contains("เลือก") ? new List<DataRow>() : Table.Rows.Cast<DataRow>().Where(r => r.RowState != DataRowState.Deleted && r["เลือก"] is bool b && b).ToList();
+        public DataRowView Selected => Grid.SelectedItem as DataRowView;
+
+        void Export()
+        {
+            var d = new Microsoft.Win32.SaveFileDialog { Filter = "รายงาน HTML|*.html|CSV (Excel)|*.csv", FileName = $"{Title}-{DateTime.Now:yyyyMMdd-HHmm}" };
+            if (d.ShowDialog() != true) return;
+            try { if (d.FilterIndex == 2) Util.SaveCsv(d.FileName, Table); else Util.SaveHtml(d.FileName, Title, (Title, Table)); UI.Open(d.FileName); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Dlg.Info("บันทึกไม่ได้", e.Message); }
+        }
+    }
+}
