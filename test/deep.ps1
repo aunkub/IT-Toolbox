@@ -1,5 +1,6 @@
 ﻿# ตรวจกับ Windows จริง: จำนวนกฎ Firewall ตรงกับที่ Windows รายงาน และเก็บกวาดสิ่งตกค้างได้ครบทุกชนิด (ใช้ใน CI เท่านั้น)
 $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { cmd /c start /b /wait /machine amd64 powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath; exit $LASTEXITCODE } # โปรแกรมเป็น x64
 $null = [Reflection.Assembly]::LoadFrom("$env:ProgramFiles\ITToolbox\ITToolbox.exe")
 $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $bad = 0
 function T($n, [scriptblock]$do) { try { "ok    $n  $(& $do)" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)" } }
