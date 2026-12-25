@@ -33,7 +33,7 @@ namespace ITToolbox
             {20,"FTP-Data"},{21,"FTP"},{22,"SSH"},{23,"Telnet"},{25,"SMTP"},{53,"DNS"},{80,"HTTP"},{88,"Kerberos"},{110,"POP3"},{123,"NTP"},{135,"RPC"},{139,"NetBIOS"},
             {143,"IMAP"},{161,"SNMP"},{389,"LDAP"},{443,"HTTPS"},{445,"SMB"},{465,"SMTPS"},{514,"Syslog"},{515,"LPD"},{587,"SMTP Submission"},{636,"LDAPS"},{993,"IMAPS"},{995,"POP3S"},
             {1433,"SQL Server"},{1521,"Oracle"},{2049,"NFS"},{3268,"Global Catalog"},{3306,"MySQL"},{3389,"RDP"},{5432,"PostgreSQL"},{5900,"VNC"},{5985,"WinRM"},{5986,"WinRM HTTPS"},
-            {6379,"Redis"},{8080,"HTTP Alt"},{8443,"HTTPS Alt"},{9100,"Printer"},{27017,"MongoDB"} };
+            {6379,"Redis"},{8008,"Google Cast"},{8009,"Google Cast"},{8080,"HTTP Alt"},{8443,"HTTPS Alt"},{9100,"Printer"},{27017,"MongoDB"} };
         public static string Svc(int p) => Services.TryGetValue(p, out var s) ? s : "";
 
         public static List<IPAddress> LocalIPs() => NetworkInterface.GetAllNetworkInterfaces()

@@ -71,7 +71,7 @@ namespace ITToolbox
                 var m = n.M; var s = new StackPanel { Width = W, Background = Brushes.Transparent, Cursor = Cursors.SizeAll };
                 s.Children.Add(new Image { Source = Iso.Image(m.Id == "Internet" ? "n-cloud" : m.Failed ? "n-bad" : servers.Contains(m.Id) ? "n-server" : "n-pc"), Height = 82 });
                 var t = new StackPanel(); void L(string v, double size, Brush b, bool bold) { if (v != "") t.Children.Add(new TextBlock { Text = v, FontSize = size, Foreground = b, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }); }
-                L(m.Id, 13, Brushes.White, true); L(m.Name, 11.5, UI.Br("Mute"), false);
+                L(m.Id, 13, Brushes.White, true); L(m.Name, 11.5, UI.Br("Mute"), false); if (m.Note != "" && !m.Failed) L("อ่านข้างในไม่ได้", 11.5, UI.Br("Mute"), false);
                 s.Children.Add(new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 4, 8, 5), HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = W, Background = new SolidColorBrush(Iso.C(m.Target ? "#1D4ED8" : "#1B2844")), BorderBrush = m.Failed ? new SolidColorBrush(Iso.Red) : m.Target ? new SolidColorBrush(Iso.Cyan) : UI.Br("Line"), BorderThickness = new Thickness(1), Child = t });
                 if (m.Note != "") s.ToolTip = UI.Text(m.Note);
                 n.El = s; _c.Children.Add(s); Drag(n);

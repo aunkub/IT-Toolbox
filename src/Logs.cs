@@ -43,7 +43,7 @@ namespace ITToolbox
             }
             catch (EventLogNotFoundException) { throw new UserError($"ไม่พบ log ชื่อ \"{log}\" บน {t.Label}"); }
             catch (UnauthorizedAccessException) { throw new UserError($"ไม่มีสิทธิ์อ่าน log \"{log}\" ของ {t.Label}"); }
-            catch (EventLogException e) { throw new UserError($"อ่าน log ของ {t.Label} ไม่ได้: {e.Message}" + (t.IsLocal ? "" : "\nเครื่องปลายทางต้องเปิดกลุ่ม Firewall \"Remote Event Log Management\"")); }
+            catch (EventLogException e) { throw new UserError($"อ่าน log ของ {t.Label} ไม่ได้: {e.Message}" + (e.Message == new System.ComponentModel.Win32Exception(1722).Message ? "\n" + Wmi.HowToOpen : "")); }
             return list;
         }
         static string Describe(EventRecord e)

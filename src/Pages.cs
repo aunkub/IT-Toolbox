@@ -58,9 +58,10 @@ namespace ITToolbox
             var tiles = new UniformGrid { Columns = 4, Margin = new Thickness(-7, -6, -7, 0) };
             foreach (var p in All.Skip(1))
             {
-                var g = new DockPanel(); var i = UI.Art(p.Id, 58); i.Width = 78; i.Margin = new Thickness(0, 0, 12, 0); g.Children.Add(i); var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; t.Children.Add(UI.Text(p.Name, 14.5, null, true)); g.Children.Add(t);
+                var g = new DockPanel(); var i = UI.Art(p.Id, 58); i.Width = 78; i.Margin = new Thickness(0, 0, 12, 0); g.Children.Add(i); var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var l = UI.Text(p.Name, 14.5, null, true); l.TextWrapping = TextWrapping.NoWrap; t.Children.Add(new Viewbox { Child = l, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left }); g.Children.Add(t);
                 var b = new Button { Style = (Style)UI.Theme["Tile"], Content = g, Margin = new Thickness(7, 6, 7, 6), HorizontalContentAlignment = HorizontalAlignment.Left, Height = 77 }; System.Windows.Automation.AutomationProperties.SetName(b, p.Name); b.Click += (o, e) => s.Go(p.Id); tiles.Children.Add(b);
             }
+            tiles.SizeChanged += (o, e) => tiles.Columns = tiles.ActualWidth < 1000 ? 3 : 4;
             Load();
             return UI.Rows((UI.Card(top), false), (new ScrollViewer { Content = tiles, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(8, 8, 8, 14), Margin = new Thickness(-8, 0, -8, 0), Focusable = false }, true));
         }
@@ -102,9 +103,11 @@ namespace ITToolbox
                 var cred = s.Target; int sc = scope.SelectedIndex, sec = new[] { 0, 60, 300 }[time.SelectedIndex];
                 s.Run("เก็บข้อมูลการเชื่อมต่อ", x => Collect(hosts, cred, sc == 0, sc == 2, sec, x), r =>
                 {
-                    var ids = r.conns.SelectMany(c => new[] { c.Src, c.Dst }).Concat(r.targets.Values).Distinct(); var bad = r.errors;
-                    Show(ids.Select(i => new MapNode { Id = i, Name = i == "Internet" ? "" : s.Names.TryGetValue(i, out var n) ? n : i == Net.PrimaryIP() ? Environment.MachineName : "", Target = r.targets.ContainsValue(i), Failed = bad.ContainsKey(i), Note = bad.TryGetValue(i, out var m) ? m : "" }).ToList(), r.conns);
-                    if (bad.Count > 0) Dlg.Info($"อ่านข้อมูลไม่ได้ {bad.Count} เครื่อง", string.Join("\n\n", bad.Select(b => b.Key + ": " + b.Value)), "n-bad");
+                    var ids = r.conns.SelectMany(c => new[] { c.Src, c.Dst }).Concat(r.targets.Values).Distinct(); var bad = r.errors; bool Quiet(string e) => e.Contains(Wmi.NoAnswer); // เราเตอร์ ทีวี มือถือ: ไม่ตอบ WMI เป็นเรื่องปกติ
+                    Show(ids.Select(i => new MapNode { Id = i, Name = i == "Internet" ? "" : s.Names.TryGetValue(i, out var n) ? n : i == Net.PrimaryIP() ? Environment.MachineName : "", Target = r.targets.ContainsValue(i), Failed = bad.TryGetValue(i, out var m) && !Quiet(m), Note = m ?? "" }).ToList(), r.conns);
+                    var show = bad.Count == r.targets.Values.Distinct().Count() ? bad.ToList() : bad.Where(b => !Quiet(b.Value)).ToList();
+                    if (show.Count > 0) Dlg.Info($"อ่านข้อมูลไม่ได้ {show.Count} เครื่อง", string.Join("\n\n", show.Select(b => b.Key + ": " + b.Value)), "n-bad");
+                    else if (bad.Count > 0) s.Status($"อ่านข้างในไม่ได้ {bad.Count} เครื่อง เห็นเฉพาะเส้นจากเครื่องอื่น · ชี้ที่เครื่องในแผนภาพเพื่อดูวิธีแก้");
                 });
             }));
             var view = new Grid(); view.Children.Add(map); view.Children.Add(empty); view.Children.Add(tv); view.Children.Add(tool);
@@ -352,7 +355,7 @@ namespace ITToolbox
 
         public static void SelfTest(Shell s) => s.Run("ทดสอบโปรแกรม", ITToolbox.SelfTest.Run, t =>
         {
-            var tv = new TableView("tools", "") { Title = "selftest", Height = 400 }; tv.Set(t); int bad = t.Rows.Cast<DataRow>().Count(r => (string)r["ผล"] == "ไม่สำเร็จ"); Dlg.Custom(bad == 0 ? $"ผ่านทั้ง {t.Rows.Count} รายการ" : $"ไม่ผ่าน {bad} จาก {t.Rows.Count} รายการ", tv, "ตกลง", bad == 0 ? "firewall" : "logs");
+            var tv = new TableView("tools", "") { Title = "selftest", Height = 400 }; tv.Set(t); int bad = t.Rows.Cast<DataRow>().Count(r => (string)r["ผล"] == "ไม่สำเร็จ"); Dlg.Custom(bad == 0 ? $"ผ่านทั้ง {t.Rows.Count} รายการ" : $"ไม่ผ่าน {bad} จาก {t.Rows.Count} รายการ", tv, "ตกลง", bad == 0 ? "firewall" : "logs", null);
         });
     }
 }

@@ -106,7 +106,7 @@ namespace ITToolbox
         static UIElement Body(string s) => new TextBox { Text = s, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, Padding = new Thickness(0) };
         public static bool Ask(string title, string text, string ok, string art, bool danger = true) => Show(title, Body(text), art, ok, "ยกเลิก", danger, 580);
         public static void Info(string title, string text, string art = "logs") => Show(title, Body(text), art, "ตกลง", null, false, 580);
-        public static bool Custom(string title, UIElement body, string ok, string art) => Show(title, body, art, ok, "ยกเลิก", false, 900);
+        public static bool Custom(string title, UIElement body, string ok, string art, string cancel = "ยกเลิก") => Show(title, body, art, ok, cancel, false, 900);
 
         public static void Row(DataRowView r)
         {

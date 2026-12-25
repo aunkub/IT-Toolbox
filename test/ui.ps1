@@ -37,7 +37,7 @@ New-Item -ItemType Directory -Force C:\lab | Out-Null; fsutil file createnew C:\
 
 Step '01-dashboard' { Idle }
 Step '02-scan' { Page 'สแกนเครือข่าย'; Fill 'วง IP' "$ip"; Press 'สแกน'; Idle }
-Step '03-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP ที่ต้องการ' "$ip"; Press 'สร้างแผนภาพ'; Idle }
+Step '03-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP ที่ต้องการ' "$ip, 192.0.2.1"; Press 'สร้างแผนภาพ'; Idle }
 Step '04-tracert' { Page 'ทดสอบเครือข่าย'; Fill 'ปลายทาง' '127.0.0.1'; Press 'Tracert'; Idle; Press 'IP Config'; Idle }
 Step '05-ports-used' { Page 'พอร์ต'; Press 'ดูพอร์ตที่ใช้งานในเครื่อง'; Idle }
 Step '06-inventory' { Page 'Inventory'; Press 'อ่านข้อมูล'; Idle }

@@ -95,13 +95,15 @@ namespace ITToolbox
             catch (Exception e) when (!(e is UserError)) { throw new UserError(Explain(t, e)); }
         }
 
+        public const string NoAnswer = "RPC unavailable";
+        public const string HowToOpen = "เครื่องปิดอยู่ ไม่ใช่ Windows หรือ Firewall ยังไม่เปิด\nถ้าเป็น Windows: รันตัวติดตั้ง IT Toolbox ที่เครื่องนั้น ติ๊ก \"ให้เครื่องอื่นดูข้อมูลเครื่องนี้ได้\" (Allow other PCs to inspect this PC) และตั้งเครือข่ายเป็น Private หรือ Domain";
         public static string Explain(Target t, Exception e)
         {
             if (t.IsLocal) return "อ่าน WMI ของเครื่องนี้ไม่ได้: " + e.Message;
             if (e is UnauthorizedAccessException)
                 return $"{t.Host} ปฏิเสธสิทธิ์: ใช้บัญชีที่เป็น Administrator ของเครื่องนั้น (เครื่องที่ไม่อยู่ใน Domain อาจติด UAC remote restrictions)";
             if (e is COMException c && (uint)c.ErrorCode == 0x800706BA)
-                return $"ติดต่อ WMI ของ {t.Host} ไม่ได้ (RPC unavailable): เครื่องปิดอยู่ ไม่ใช่ Windows หรือ Firewall ยังไม่เปิดกลุ่ม \"Windows Management Instrumentation (WMI)\"";
+                return $"ติดต่อ WMI ของ {t.Host} ไม่ได้ ({NoAnswer}): {HowToOpen}";
             return $"อ่าน WMI ของ {t.Host} ไม่ได้: {e.Message}";
         }
 

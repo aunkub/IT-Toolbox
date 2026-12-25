@@ -3,8 +3,8 @@
 เครื่องมือดูแลระบบสำหรับ Windows 10 / 11 / Server 2022 / Server 2025 (64-bit)
 
 ## ติดตั้ง / ถอน
-- ดาวน์โหลดเวอร์ชันล่าสุด: [ITToolbox-Setup.exe](https://github.com/aunkub/IT-Toolbox/releases/latest/download/ITToolbox-Setup.exe) หรือ [.zip](https://github.com/aunkub/IT-Toolbox/releases/latest/download/ITToolbox-Setup.zip)
-- ติดตั้ง: เปิด `ITToolbox-Setup.exe` (ติดตั้งเงียบ: `ITToolbox-Setup.exe /S`)
+- [ดาวน์โหลดเวอร์ชันล่าสุด](https://github.com/aunkub/IT-Toolbox/releases/latest) (`.exe` หรือ `.zip`) ติดตั้งทับเวอร์ชันเดิมได้
+- ติดตั้ง: เปิด `ITToolbox-Setup-v<เวอร์ชัน>.exe` (ติดตั้งเงียบ: เติม `/S`)
 - ถอน: Settings > Apps > IT Toolbox (ถอนเงียบ: `uninstall.exe /S`) งานที่ตั้งเวลาไว้จะถูกลบไปด้วย
 - ไฟล์ยังไม่ได้ลงลายเซ็นดิจิทัล SmartScreen จึงอาจเตือน
 

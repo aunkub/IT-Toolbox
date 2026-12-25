@@ -7,7 +7,7 @@ Unicode true
 !searchparse /file "..\src\ITToolbox.csproj" "<Version>" VER "</Version>"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox"
 Name "${NAME}"
-OutFile "..\dist\ITToolbox-Setup.exe"
+OutFile "..\dist\ITToolbox-Setup-v${VER}.exe"
 InstallDir "$PROGRAMFILES64\ITToolbox"
 RequestExecutionLevel admin
 ManifestDPIAware true

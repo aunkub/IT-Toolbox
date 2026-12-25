@@ -24,8 +24,20 @@ jobs:
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 installer\setup.nsi
           if ($LASTEXITCODE) { exit 1 }
       - name: install
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $p = Start-Process dist\ITToolbox-Setup.exe /S -Wait -PassThru; if ($p.ExitCode) { throw "setup exit $($p.ExitCode)" }
+          function Setup($f) { $p = Start-Process (Get-Item $f).FullName /S -Wait -PassThru; if ($p.ExitCode) { throw "setup exit $($p.ExitCode)" }; (Get-Item "$env:ProgramFiles\ITToolbox\ITToolbox.exe").VersionInfo.FileVersion }
+          # อัปเกรด: ลงเวอร์ชันล่าสุดที่ออกแล้ว ติดตั้งทับ งานตั้งเวลาและรายงานต้องอยู่ครบ
+          gh release download -R $env:GITHUB_REPOSITORY -p '*.exe' -D old; if ($LASTEXITCODE) { throw 'no published version' }
+          "from $(Setup old\*.exe)"
+          Register-ScheduledTask keepme \ITToolbox\ -Action (New-ScheduledTaskAction cmd.exe '/c exit') | Out-Null
+          New-Item -Force "$env:ProgramData\ITToolbox\Reports\keepme.txt" | Out-Null
+          $new = Setup dist\*.exe; "to $new"
+          if ($new -ne "$(([xml](Get-Content src\ITToolbox.csproj)).Project.PropertyGroup.Version)".Trim() + '.0') { throw 'old exe still there' }
+          Get-ScheduledTask keepme -TaskPath \ITToolbox\ | Out-Null; Get-Item "$env:ProgramData\ITToolbox\Reports\keepme.txt" | Out-Null
+          if (@(Get-NetFirewallRule -DisplayName 'IT Toolbox remote').Count -ne 4) { throw 'firewall rules missing or doubled' }
+          if (@(Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'IT Toolbox').Count -ne 1) { throw 'listed twice' }
           Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox | Format-List DisplayName, DisplayVersion, InstallLocation
       - name: self-test
         run: |
@@ -52,7 +64,7 @@ jobs:
           name: ${{ matrix.os }}
           path: |
             out
-            dist/ITToolbox-Setup.exe
+            dist/*.exe
 
   remote: # container = เครื่องผู้ดูแล, runner = เครื่องปลายทาง
     runs-on: windows-2022
@@ -80,7 +92,7 @@ jobs:
           $ip = (Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4).IPAddress; "host $ip"
           $probe = "foreach (`$p in 135, 445) { `$c = New-Object Net.Sockets.TcpClient; `$ok = `$c.ConnectAsync('$ip', `$p).Wait(4000); 'port ' + `$p + ' open=' + `$ok }"
           "--- before install"; docker run --rm $img powershell -Command "try { $probe } catch { `$_.Exception.Message }"
-          Start-Process dist\ITToolbox-Setup.exe /S -Wait
+          Start-Process (Get-Item dist\*.exe).FullName /S -Wait
           Get-NetFirewallRule -DisplayName 'IT Toolbox remote' | ForEach-Object { $f = $_ | Get-NetFirewallPortFilter; "$($_.Profile) $($_.Action) $($f.LocalPort) $(($_ | Get-NetFirewallServiceFilter).Service)" }
           if (@(Get-NetFirewallRule -DisplayName 'IT Toolbox remote').Count -ne 4) { throw 'rules missing' }
           Set-NetFirewallRule -DisplayName 'IT Toolbox remote' -Profile Any # เครือข่าย NAT ของ docker เป็นแบบ Public
@@ -110,6 +122,6 @@ jobs:
           v="v$(sed -n 's:.*<Version>\([0-9.]*\)</Version>.*:\1:p' src/ITToolbox.csproj)"
           [ "$v" != v ]
           if gh release view "$v" >/dev/null 2>&1; then echo "$v already released"; exit 0; fi
-          cp art/dist/ITToolbox-Setup.exe . && zip ITToolbox-Setup.zip ITToolbox-Setup.exe
-          gh release create "$v" ITToolbox-Setup.exe ITToolbox-Setup.zip --target "$GITHUB_SHA" --title "IT Toolbox ${v#v}" \
+          f="ITToolbox-Setup-$v"; cp "art/dist/$f.exe" . && zip "$f.zip" "$f.exe"
+          gh release create "$v" "$f.exe" "$f.zip" --target "$GITHUB_SHA" --title "IT Toolbox ${v#v}" \
             --notes "ทดสอบผ่านบน Windows Server 2022, Server 2025 และ Windows 11 (ARM) ติดตั้งทับเวอร์ชันเดิมได้ ถ้าโหลด .exe ไม่ได้ให้ใช้ .zip"
