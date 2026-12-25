@@ -7,7 +7,7 @@ Unicode true
 !define VER "1.0.0"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox"
 Name "${NAME}"
-OutFile "../dist/ITToolbox-Setup.exe"
+OutFile "..\dist\ITToolbox-Setup.exe"
 InstallDir "$PROGRAMFILES64\ITToolbox"
 RequestExecutionLevel admin
 ManifestDPIAware true
@@ -19,8 +19,8 @@ VIAddVersionKey FileDescription "${NAME} Setup"
 VIAddVersionKey FileVersion "${VER}"
 VIAddVersionKey LegalCopyright ""
 
-!define MUI_ICON "../src/app.ico"
-!define MUI_UNICON "../src/app.ico"
+!define MUI_ICON "..\src\app.ico"
+!define MUI_UNICON "..\src\app.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "side.bmp"
@@ -82,9 +82,9 @@ Section
   !insertmacro CheckInUse
   SetShellVarContext all
   SetOutPath $INSTDIR
-  File "../src/bin/Release/net472/ITToolbox.exe"
-  File "../src/bin/Release/net472/ITToolbox.exe.config"
-  File "../README.md"
+  File "..\src\bin\Release\net472\ITToolbox.exe"
+  File "..\src\bin\Release\net472\ITToolbox.exe.config"
+  File "..\README.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\ITToolbox.exe"
   CreateShortCut "$DESKTOP\${NAME}.lnk" "$INSTDIR\ITToolbox.exe"
