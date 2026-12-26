@@ -14,7 +14,7 @@ function Find($name, $type) {
   foreach ($w in Wins) { $e = $w.FindFirst($S::Descendants, $c); if ($e) { return $e } }
 }
 $Btn = [Windows.Automation.ControlType]::Button; $Radio = [Windows.Automation.ControlType]::RadioButton; $Edit = [Windows.Automation.ControlType]::Edit
-function Press($name) { $e = Find $name $Btn; if (!$e) { throw "no button $name" }; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Press($name) { for ($i = 0; $i -lt 10 -and !($e = Find $name $Btn); $i++) { Start-Sleep -Milliseconds 500 }; if (!$e) { throw "no button $name" }; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 function Page($name) { $e = Find $name $Radio; if (!$e) { throw "no page $name" }; $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2 }
 function Fill($name, $v) { $e = Find $name $Edit; if (!$e) { throw "no box $name" }; $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($v) }
 function Idle($max = 90) { for ($i = 0; $i -lt $max; $i++) { Start-Sleep 1; $c = Find 'ยกเลิก' $Btn; if (!$c -or $c.Current.IsOffscreen) { return } } ; throw 'still busy' }
