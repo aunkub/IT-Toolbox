@@ -31,7 +31,7 @@ Step '10-disk-rescan' { # แก้และลบไฟล์จากนอก
 }
 Step '10-disk-rescan-parent' { # ลบโฟลเดอร์ย่อยหลายตัวจากนอกโปรแกรม แล้วสแกนซ้ำที่โฟลเดอร์แม่เท่านั้น
   1..30 | ForEach-Object { New-Item -ItemType Directory -Force "C:\lab\sub\s$_\in" | Out-Null; fsutil file createnew "C:\lab\sub\s$_\in\x.bin" 10485760 | Out-Null }
-  Press 'สแกน'; Idle; Press 'กางหรือพับ sub'; Start-Sleep 1; Tick 's3'; Tick 's3' # เลือกโฟลเดอร์ย่อยค้างไว้ก่อน
+  Press 'สแกน'; Idle; Press 'กางหรือพับ sub'; Start-Sleep 1; Tick 's10'; Tick 's10' # เลือกโฟลเดอร์ย่อยค้างไว้ก่อน
   1..29 | ForEach-Object { Remove-Item "C:\lab\sub\s$_" -Recurse }; Tick 'sub'; Tick 'sub'; Press 'สแกนซ้ำ'; Idle
   $want = 'C:\lab\sub   {0:N1} MB → {1:N1} MB' -f 307, ((Get-ChildItem C:\lab\sub -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
   $got = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -like '*→*' } }
