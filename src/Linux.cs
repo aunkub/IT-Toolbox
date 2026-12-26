@@ -37,8 +37,10 @@ namespace ITToolbox
 
         // ---------- ภาพรวม ----------
         const string Basic = @"echo @@os; . /etc/os-release; echo ""$PRETTY_NAME""; echo @@name; uname -n; echo @@up; cat /proc/uptime; echo @@cores; nproc; echo @@mem; cat /proc/meminfo
-echo @@ssh; echo ""$ITTB_SSH""; echo @@df; df -PTk 2>/dev/null; echo @@cpu; head -n1 /proc/stat; sleep 1; head -n1 /proc/stat
+echo @@ssh; echo ""$ITTB_SSH""; echo @@df; " + Df + @"; echo @@cpu; head -n1 /proc/stat; sleep 1; head -n1 /proc/stat
 ";
+        // ตัดจุด mount แบบอ่านอย่างเดียวที่ไม่ได้ตั้งไว้ใน fstab: เป็นไฟล์ image ที่เต็ม 100% เสมอ เช่น ISO หรือ kernel headers ของ WSL
+        const string Df = "df -PTk 2>/dev/null | awk 'BEGIN{while((getline l<\"/proc/mounts\")>0){split(l,a,\" \");if(a[2]!=\"/\"&&a[4]~/^ro(,|$)/)ro[a[2]]=1};while((getline l<\"/etc/fstab\")>0){split(l,a,\" \");delete ro[a[2]]}}{m=$0;sub(/^.*% +/,\"\",m);if(!(m in ro))print}'";
         /// <summary>เวลา CPU ที่ใช้งาน และเวลารวม จากบรรทัด cpu ของ /proc/stat (guest นับรวมใน user แล้ว)</summary>
         static (double busy, double all) Ticks(string line) { var v = Words(line).Skip(1).Take(8).Select(N).ToArray(); return v.Length < 5 ? (0, 0) : (v.Sum() - v[3] - v[4], v.Sum()); }
         static double Cpu(Parts p) { var a = Ticks(p.One("cpu")); var b = Ticks(p.One("cpu", 1)); return b.all > a.all ? (b.busy - a.busy) * 100 / (b.all - a.all) : 0; }
@@ -94,7 +96,7 @@ echo @@boot; [ -e /run/reboot-required ] && echo yes; needs-restarting -r >/dev/
         static DataTable Drives(Target t)
         {
             var r = Util.Tab("ไดรฟ์", "ชื่อ", "ระบบไฟล์", "ทั้งหมด (GB):n", "ว่าง (GB):n", "ว่าง (%):n", "สัดส่วน:n"); double G(double b) => Math.Round(b / Util.GB, 2);
-            foreach (var d in Mounts(Read(t, "echo @@df; df -PTk 2>/dev/null; true")["df"])) r.Rows.Add(d.mount, d.dev, d.type, G(d.total), G(d.free), Math.Round(d.free * 100 / Math.Max(1, d.total), 1), (d.total - d.free) * 100 / Math.Max(1, d.total)); return r;
+            foreach (var d in Mounts(Read(t, "echo @@df; " + Df + "; true")["df"])) r.Rows.Add(d.mount, d.dev, d.type, G(d.total), G(d.free), Math.Round(d.free * 100 / Math.Max(1, d.total), 1), (d.total - d.free) * 100 / Math.Max(1, d.total)); return r;
         }
         static DataTable Disks(Target t)
         {
