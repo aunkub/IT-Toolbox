@@ -23,7 +23,7 @@ echo @@apt; echo 1; apt-get -q update >/dev/null 2>/tmp/ittb.$$; echo @@err; gre
 echo @@sec; apt list --upgradable 2>/dev/null | sed -nE 's#^([^/]+)/.*#\1#p' | sort -u | xargs -r apt-cache policy 2>/dev/null | awk '/^[^ ]/{n=$1; s=1} /^ \*\*\*/{s=0} s && /security/{sub("":$"","""",n); print n}' | sort -u
 echo @@list; apt list --upgradable 2>/dev/null | grep upgradable; echo @@show; apt list --upgradable 2>/dev/null | sed -nE 's#^([^/]+)/[^ ]+ ([^ ]+) .*#\1=\2#p' | sort -u | xargs -r apt-cache show 2>/dev/null | sed 's/^$/@/'
 elif command -v dnf >/dev/null; then
-echo @@dnf; echo 1; echo @@show; dnf -q --refresh info --upgrades 2>/tmp/ittb.$$ | sed 's/^$/@/'; echo @@err; tail -n 5 /tmp/ittb.$$; rm -f /tmp/ittb.$$; echo @@sec; { dnf -q updateinfo list --security || dnf -q advisory list --security; } 2>/dev/null; echo @@now; rpm -qa --qf '%{NAME}.%{ARCH}\t%{EVR}\n'
+echo @@dnf; echo 1; echo @@show; dnf -q --refresh info --upgrades 2>/tmp/ittb.$$ | sed 's/^$/@/'; echo @@err; tail -n 5 /tmp/ittb.$$; rm -f /tmp/ittb.$$; echo @@sec; { dnf -q updateinfo list --security || dnf -q advisory list --security; } 2>/dev/null; echo @@sec2; dnf -q repoquery --upgrades --security --qf '%{name}.%{arch}\n' 2>/dev/null; echo @@now; rpm -qa --qf '%{NAME}.%{ARCH}\t%{EVR}\n'
 fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true));
             if (p.One("apt") == "" && p.One("dnf") == "") throw new UserError("รองรับเฉพาะ Linux ที่ใช้ apt หรือ dnf"); var note = string.Join("\n", p["err"].Take(6)); if (note != "") note = "เครื่องปลายทางแจ้งระหว่างตรวจ รายการอาจไม่ครบ:\n" + note; if (p.One("reboot") != "") note = (note + "\n\nเครื่องนี้มีอัปเดตเดิมที่รอรีสตาร์ตอยู่").Trim();
             return (p.One("apt") != "" ? AptList(p) : DnfList(p), note);
@@ -63,7 +63,7 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
         }
         public static List<Upd> DnfList(Lin.Parts p)
         {
-            var now = p["now"].Select(l => l.Split('\t')).Where(f => f.Length == 2).GroupBy(f => f[0]).ToDictionary(g => g.Key, g => g.Last()[1]); var sec = new HashSet<string>(p["sec"].Select(l => Regex.Replace(l.Trim().Split(' ').Last(), @"-[^-]+-[^-]+\.([^.]+)$", ".$1")));
+            var now = p["now"].Select(l => l.Split('\t')).Where(f => f.Length == 2).GroupBy(f => f[0]).ToDictionary(g => g.Key, g => g.Last()[1]); var sec = new HashSet<string>(p["sec"].Select(l => Regex.Replace(l.Trim().Split(' ').Last(), @"-[^-]+-[^-]+\.([^.]+)$", ".$1")).Concat(p["sec2"].Select(l => l.Trim())));
             double Bytes(string s) { var m = Regex.Match(s, @"([\d.]+) ?([kKMG]?)"); return Lin.N(m.Groups[1].Value) * (m.Groups[2].Value.ToUpper() == "G" ? Util.GB : m.Groups[2].Value.ToUpper() == "M" ? Util.MB : m.Groups[2].Value == "" ? 1 : 1024); }
             return Stanzas(p["show"], @"^([A-Za-z ]*?) *: ?(.*)$").Where(d => Of(d, "Version") != "").Select(d =>
             {
@@ -94,7 +94,8 @@ else
 printf '%s\n' ""dnf -y upgrade {n}"" > $D/cmd
 dnf -y upgrade --downloadonly --setopt=destdir=$D/new {n} > $D/sim 2>&1 || {{ echo @@fail; tail -n 12 $D/sim; exit 0; }}
 rpm -qp --qf '%{{NAME}} %{{ARCH}} %{{EVR}}\n' $D/new/*.rpm 2>/dev/null | while read -r p a w; do v=$(rpm -q --qf '%{{EVR}}\n' ""$p.$a"" 2>/dev/null | tail -n 1); case ""$v$p"" in *'not installed'*|kernel*) v=;; esac; case ""$p"" in kernel*) v=;; esac; if [ -n ""$v"" ]; then echo ""$p $v $w""; else echo ""$p"" >> $D/added; fi; done | sed 's/(none)://g' > $D/info
-echo @@miss; while read -r p v w; do r=${{v#*:}}; dnf -y reinstall --downloadonly --setopt=destdir=$D/old ""$p-$v"" >/dev/null 2>&1 </dev/null; ls $D/old/$p-$r.*.rpm >/dev/null 2>&1 || echo ""$p $v""; done < $D/info
+# dnf จดไฟล์ที่ดาวน์โหลดไว้ และลบทิ้งเมื่อติดตั้งครั้งถัดไปสำเร็จ จึงต้องย้ายออกมา
+echo @@miss; while read -r p v w; do r=${{v#*:}}; dnf -y reinstall --downloadonly --setopt=destdir=$D/dl ""$p-$v"" >/dev/null 2>&1 </dev/null; mv $D/dl/*.rpm $D/old/ 2>/dev/null; ls $D/old/$p-$r.*.rpm >/dev/null 2>&1 || echo ""$p $v""; done < $D/info
 fi
 echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true", x, 1800, true));
             if (p["fail"].Count > 0) throw new UserError("เครื่องปลายทางอัปเดตชุดนี้ไม่ได้:\n" + string.Join("\n", p["fail"]));

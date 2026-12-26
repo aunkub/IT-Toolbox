@@ -25,11 +25,11 @@ Step 'linux-10-disk' { Page 'พื้นที่ดิสก์'; Fill 'โฟ
 Step 'linux-11-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' '/srv'; Press 'ค้นหา'; Idle }
 Step 'linux-12-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP ที่ต้องการ' $Ip; Press 'สร้างแผนภาพ'; Idle }
 Step 'linux-13-updates' { Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Idle 180 }
-Step 'linux-14-details' { Tick 'ittb-demo'; Press 'รายละเอียด'; Await 'ปิด' }
+Step 'linux-14-details' { Fill 'ค้นหาในตาราง' 'ittb-demo'; Start-Sleep 1; Tick 'ittb-demo'; Press 'รายละเอียด'; Await 'ปิด' }
 Step 'linux-15-confirm' { Press 'ปิด'; Start-Sleep 1; Press 'อัปเดตที่เลือก'; Await 'อัปเดต' }
 Step 'linux-16-updated' { Press 'อัปเดต'; Await 'ตกลง'; Shot 'linux-16-done'; Press 'ตกลง'; Idle 180; $v = & $Ask 'cat /usr/share/ittb-demo/version'; if ($v -notlike '2.0*') { throw "version $v" } }
 Step 'linux-17-history' { Page 'ประวัติและย้อนกลับ'; Idle }
-Step 'linux-18-rollback' { Tick 'ittb-demo'; Press 'ย้อนกลับ'; Start-Sleep 2; $b = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::NameProperty 'ย้อนกลับ')) }; Await 'ยกเลิก'; $d = Wins | Where-Object { $_.Current.Name -eq 'ย้อนกลับ?' }; if (!$d) { $d = foreach ($w in Wins) { $w.FindFirst($S::Children, (Cond $A::NameProperty 'ย้อนกลับ?')) } }
+Step 'linux-18-rollback' { Tick 'ittb-demo'; Press 'ย้อนกลับ'; Start-Sleep 2; $d = Find 'ย้อนกลับ?' ([Windows.Automation.ControlType]::Window); if (!$d) { $d = Wins | Where-Object { $_.Current.Name -eq 'ย้อนกลับ?' } }; if (!$d) { throw 'no question' }
   $d.FindFirst($S::Descendants, (New-Object Windows.Automation.AndCondition((Cond $A::NameProperty 'ย้อนกลับ'), (Cond $A::ControlTypeProperty $Btn)))).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Await 'ตกลง'; Shot 'linux-18-done'; Press 'ตกลง'; Idle 180
   $v = & $Ask 'cat /usr/share/ittb-demo/version'; if ($v -notlike '1.0*') { throw "version $v" } }
 Step 'linux-19-drivers' { Page 'ไดรเวอร์ในเครื่อง'; Idle }
