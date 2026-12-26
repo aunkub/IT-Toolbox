@@ -106,7 +106,8 @@ static class Check
         T("system folders cannot be deleted", () =>
         {
             var own = Sh("if command -v dpkg >/dev/null; then dpkg -L base-files; else rpm -ql filesystem; fi; ls -d /[a-km-z]*/ | sed 's,/$,,' | grep -v '^/mnt.'; ls -d /var/*").Split('\n').Where(p => p != "/." && p != "/setup.sh" && p != "/wslg").Distinct().ToList(); var ask = own.Where(p => !LinManage.IsProtected(p) && There(p)).ToList(); // ที่ชื่อไม่บอก เครื่องปลายทางต้องปฏิเสธเอง
-            foreach (var p in own.Except(ask).Where(LinManage.IsProtected)) No(p, "ป้องกันไว้"); foreach (var p in ask) No(p, "แพ็กเกจ"); foreach (var p in own.Take(400)) if (p != "/." && !There(p) && ask.Contains(p)) throw new Exception("gone: " + p); return $"{own.Count} paths refused, {ask.Count} by the machine: {string.Join(" ", ask.Take(5))}";
+            foreach (var p in own.Except(ask).Where(LinManage.IsProtected)) No(p, "ป้องกันไว้"); foreach (var p in ask) No(p, "เป็น"); // ของแพ็กเกจ หรือโฟลเดอร์หลักของผู้ใช้
+            foreach (var p in own.Take(400)) if (p != "/." && !There(p) && ask.Contains(p)) throw new Exception("gone: " + p); return $"{own.Count} paths refused, {ask.Count} by the machine: {string.Join(" ", ask.Take(5))}";
         });
         T("delete is refused when the name hides something", () =>
         {
