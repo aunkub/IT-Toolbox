@@ -24,9 +24,15 @@ if ($winget) {
   }
   T 'app: version that does not exist' { try { $null = [ITToolbox.Winget]::Rollback($id, '7-Zip', '23.01', '1.2.3', $x) } catch { $m = $_.Exception.InnerException.Message; if ($m -notmatch 'ไม่มี') { throw $m }; return $m }; throw 'should fail' }
 }
+function Defender { $m = Get-MpComputerStatus; "      Defender: signature $($m.AntivirusSignatureVersion) $($m.AntivirusSignatureLastUpdated), platform $($m.AMProductVersion), service $($m.AMServiceEnabled)" }
+Defender
 T 'Windows Update: install one' {
   $s = $list | Where-Object { $_.Via -eq 'wu' -and $_.SizeMb -lt 120 -and $_.Name -match 'Defender|Malicious' } | Sort-Object SizeMb | Select-Object -First 1; if (!$s) { return 'nothing small enough on this machine' }
   $r = $U::Install((Pick $s), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; $left = @($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name); if ($left) { throw 'still offered' }; "$($s.Name)  $($r['รายละเอียดผล'])"
+}
+if ($bad) { # หาว่าใครทำให้ไม่สำเร็จ: Defender อัปเดตตัวเองพร้อมกัน หรือตัวติดตั้งพัง
+  Defender; foreach ($q in @{ LogName = 'Microsoft-Windows-Windows Defender/Operational' }, @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient' }) { Get-WinEvent -FilterHashtable $q -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { "      $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $(($_.Message -replace '\s+', ' ') -replace '^(.{400}).*', '$1')" } }
+  Get-Content "$env:windir\Temp\MpSigStub.log" -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { "      stub $_" }
 }
 T 'Windows Update: new Windows version' {
   "$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion)"; $f = @($list | Where-Object Feature); if (!$f) { return 'none offered to this machine' }
