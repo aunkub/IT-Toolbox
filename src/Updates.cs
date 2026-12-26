@@ -46,7 +46,7 @@ namespace ITToolbox
         {
             var t = Util.Tab("เลือก:b", "ชนิด", "รายการ", "เวอร์ชันเดิม", "เวอร์ชันใหม่", "ความจำเป็น", "ทำหน้าที่", "ขนาด (MB):n", "_i:i");
             foreach (var u in list.OrderBy(u => Array.IndexOf(Order, u.Need)).ThenBy(u => u.Kind).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) t.Rows.Add(false, u.Kind, u.Name, u.From, u.To, u.Need, u.What, u.SizeMb > 0 ? (object)Math.Round(u.SizeMb, 4) : DBNull.Value, list.IndexOf(u));
-            return t;
+            if (!list.Any(u => u.SizeMb > 0)) t.Columns.Remove("ขนาด (MB)"); return t;
         }
         /// <summary>หน้ารายละเอียด: ช่องว่างจะไม่แสดง ลิงก์แสดงเป็นปุ่ม</summary>
         public static DataTable Detail(Target t, Upd u, Ctx x)

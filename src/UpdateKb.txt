@@ -51,7 +51,7 @@ DotNet\.SDK|\.NET SDK|a|เครื่องมือของนักพั�
 VSTOR|Tools for Office Runtime|s|ใช้รันส่วนเสริม (Add-in) ของ Office
 Microsoft\.WSL|Subsystem for Linux|s|ใช้รัน Linux บน Windows
 WindowsAppRuntime|Windows App (Runtime|SDK)|Microsoft\.UI\.Xaml|s|ไลบรารีที่แอปรุ่นใหม่ของ Windows ต้องใช้
-DotNet|\.NET|s|.NET: ส่วนประกอบที่แอปจำนวนมากใช้ทำงาน
+DotNet|\.NET\b|s|.NET: ส่วนประกอบที่แอปจำนวนมากใช้ทำงาน
 Feature update|^Windows 1\d, version|s|Windows รุ่นใหม่ทั้งชุด ใช้เวลานาน ควรสำรองข้อมูลก่อน
 Servicing Stack|s|ตัวติดตั้งอัปเดตของ Windows เอง
 Cumulative Update|Security Update|Update for (Microsoft )?(Windows|server)|s|อัปเดตรวมของ Windows: แก้ช่องโหว่และข้อผิดพลาดทั้งหมดถึงเดือนนั้น
@@ -72,7 +72,7 @@ Notepad\+\+|VisualStudioCode|Sublime|a|แก้ไขข้อความแ�
 VisualStudio|LLVM|Kitware|Git\.Git|GitHub|OpenJS|Python\.|Strawberry|Rustlang|GoLang|InnoSetup|sbt|a|เครื่องมือของนักพัฒนา
 Java|Temurin|Corretto|Oracle\.JDK|JRE|a|Java: ใช้รันแอปที่เขียนด้วย Java
 Amazon\.|^AWS |Microsoft\.Azure|Azure CLI|a|เครื่องมือจัดการ Cloud
-MongoDB|MySQL|MariaDB|PostgreSQL|Redis|a|ฐานข้อมูล
+MongoDB|MySQL|MariaDB|PostgreSQL|Redis\b|a|ฐานข้อมูล
 Docker|a|รัน Container บนเครื่องนี้
 Citrix|a|เข้าใช้แอปและเดสก์ท็อปจากระยะไกล
 WireGuard|OpenVPN|FortiClient|GlobalProtect|AnyConnect|a|เชื่อมต่อ VPN
