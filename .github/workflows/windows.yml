@@ -143,4 +143,4 @@ jobs:
           if gh release view "$v" >/dev/null 2>&1; then echo "$v already released"; exit 0; fi
           f="ITToolbox-Setup-$v"; cp "art/dist/$f.exe" . && zip "$f.zip" "$f.exe"
           gh release create "$v" "$f.exe" "$f.zip" --target "$GITHUB_SHA" --title "IT Toolbox ${v#v}" \
-            --notes "ทดสอบผ่านบน Windows Server 2022, Server 2025 และ Windows 11 (ARM) ติดตั้งทับเวอร์ชันเดิมได้ ถ้าโหลด .exe ไม่ได้ให้ใช้ .zip"
+            --notes-file NOTES.md
