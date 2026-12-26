@@ -56,7 +56,7 @@ namespace ITToolbox
                 var r = UI.Btn("รีเฟรช", Load, "Ghost"); r.HorizontalAlignment = HorizontalAlignment.Left; r.Margin = new Thickness(0, 14, 0, 0); info.Children.Add(r);
             }, true); });
             var top = new Grid(); top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) }); top.ColumnDefinitions.Add(new ColumnDefinition()); top.Children.Add(info); Grid.SetColumn(tanks, 1); top.Children.Add(tanks); top.MinHeight = 200;
-            var tiles = new UniformGrid { Columns = 4, Margin = new Thickness(-7, -6, -7, 0) };
+            var tiles = new UniformGrid { Columns = 4, Margin = new Thickness(-7, -6, -7, 0), VerticalAlignment = VerticalAlignment.Top };
             foreach (var p in All.Skip(1))
             {
                 var g = new DockPanel(); var i = UI.Art(p.Id, 58); i.Width = 78; i.Margin = new Thickness(0, 0, 12, 0); g.Children.Add(i); var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var l = UI.Text(p.Name, 14.5, null, true); l.TextWrapping = TextWrapping.NoWrap; t.Children.Add(new Viewbox { Child = l, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left }); g.Children.Add(t);
