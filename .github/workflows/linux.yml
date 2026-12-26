@@ -20,21 +20,25 @@ jobs:
           docker export "$(docker create t)" | gzip -1 > ${{ matrix.name }}.tar.gz; ls -la *.gz
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.name }}", path: "*.gz", retention-days: 1, compression-level: 0 }
-  check:
+  check: # รันโค้ดชุดเดียวกับโปรแกรมบน Windows แล้วต่อเข้าเครื่อง Linux จริงผ่าน SSH
     needs: images
     runs-on: windows-2025
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { name: [ubuntu, debian, rocky] }
     defaults:
       run:
         shell: powershell
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: img, merge-multiple: true }
+        with: { name: "${{ matrix.name }}", path: img }
+      - run: dotnet build src -c Release -v q; if ($LASTEXITCODE) { exit 1 }; dotnet build test/linux/check.csproj -c Release -v q; exit $LASTEXITCODE
       - run: |
-          $env:WSL_UTF8 = 1; New-Item -ItemType Directory -Force C:\wsl | Out-Null; Get-ChildItem img -Recurse | Select-Object FullName, Length
-          foreach ($n in 'ubuntu', 'debian', 'rocky') {
-            wsl --import $n C:\wsl\$n "$pwd\img\$n.tar.gz" --version 2; "import $n $LASTEXITCODE"
-            wsl -d $n -u root -- sh -c 'sleep 8; systemctl is-system-running; systemctl --failed --no-legend; ps -p1 -o comm=; hostname -I; ss -tlnp'; wsl --terminate $n
-          }
-          exit 0
+          $env:WSL_UTF8 = 1; $env:PW = 'Test-1234'; $n = '${{ matrix.name }}'; New-Item -ItemType Directory -Force C:\wsl | Out-Null; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          wsl --import $n C:\wsl\$n "$pwd\img\$n.tar.gz" --version 2
+          $keep = Start-Process wsl "-d $n -u root -- sleep 1500" -PassThru -WindowStyle Hidden; Start-Sleep 12
+          $ip = (wsl -d $n -u root -- hostname -I).Trim().Split(' ')[0]; "$n $ip"
+          & (Get-ChildItem test/linux/bin -Recurse -Filter check.exe | Select-Object -First 1).FullName $ip tester; $bad = $LASTEXITCODE
+          Stop-Process $keep; exit $bad

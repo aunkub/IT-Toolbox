@@ -1,0 +1,21 @@
+# ลำดับสำคัญ: บรรทัดแรกที่ตรงชนะ | regex | ความหมาย | แนวทางแก้ไข | เอกสาร
+Out of memory|oom-kill|หน่วยความจำหมด ระบบต้องปิดโปรแกรมบางตัว|ดูว่าโปรแกรมใดใช้ RAM มาก (Inventory > โปรแกรมที่ทำงาน) แล้วจำกัดการใช้ เพิ่ม RAM หรือ swap|https://docs.kernel.org/admin-guide/mm/concepts.html
+I/O error|blk_update_request|critical medium error|Unrecovered read error|อ่านหรือเขียนดิสก์ไม่สำเร็จ ดิสก์หรือสายอาจเสีย|สำรองข้อมูลทันที แล้วตรวจดิสก์ด้วย smartctl -a|https://www.smartmontools.org/
+EXT4-fs error|EXT4-fs.*(?:corrupt|warning)|ระบบไฟล์ ext4 มีข้อผิดพลาด|สำรองข้อมูล แล้วรัน e2fsck ตอนที่ไม่ได้ mount|https://man7.org/linux/man-pages/man8/e2fsck.8.html
+XFS.*(?:error|corrupt)|ระบบไฟล์ XFS มีข้อผิดพลาด|สำรองข้อมูล แล้วรัน xfs_repair ตอนที่ไม่ได้ mount|https://man7.org/linux/man-pages/man8/xfs_repair.8.html
+No space left on device|Disk quota exceeded|ดิสก์เต็ม หรือเกินโควตา|หาโฟลเดอร์ใหญ่ที่หน้า "พื้นที่ดิสก์" แล้วลบหรือขยายดิสก์|https://man7.org/linux/man-pages/man1/du.1.html
+soft lockup|hard LOCKUP|blocked for more than \d+ seconds|kernel หรือโปรแกรมค้างนาน มักเกิดจากดิสก์ช้าหรือ CPU ไม่พอ|ดู I/O และ CPU ในช่วงเวลานั้น ถ้าเป็น VM ให้ตรวจเครื่องแม่ด้วย|https://docs.kernel.org/admin-guide/lockup-watchdogs.html
+nf_conntrack: table full|ตารางการเชื่อมต่อของ Firewall เต็ม การเชื่อมต่อใหม่ถูกทิ้ง|เพิ่ม net.netfilter.nf_conntrack_max หรือหาเครื่องที่เปิดการเชื่อมต่อผิดปกติ|https://docs.kernel.org/networking/nf_conntrack-sysctl.html
+segfault at|general protection|dumped core|โปรแกรมหยุดทำงานเพราะเข้าถึงหน่วยความจำผิด|อัปเดตโปรแกรมนั้น ถ้ายังเป็นให้ดูรายละเอียดด้วย coredumpctl|https://man7.org/linux/man-pages/man1/coredumpctl.1.html
+Failed password|authentication failure|Invalid user|maximum authentication attempts|มีการเข้าระบบด้วยรหัสผ่านหรือชื่อผู้ใช้ที่ผิด|ถ้าไม่รู้จัก IP ต้นทาง ให้จำกัดพอร์ต SSH และเปลี่ยนไปใช้ SSH key|https://man7.org/linux/man-pages/man5/sshd_config.5.html
+incorrect password attempt|NOT in sudoers|มีการใช้ sudo ด้วยรหัสผิด หรือผู้ใช้ไม่มีสิทธิ์|ตรวจว่าเป็นผู้ดูแลจริง และทบทวนสิทธิ์ใน sudoers|https://man7.org/linux/man-pages/man5/sudoers.5.html
+avc: +denied|SELinux is preventing|SELinux บล็อกการทำงานของโปรแกรม|ดูว่าโปรแกรมใดถูกบล็อก แล้วแก้ context หรือ policy ไม่ควรปิด SELinux ทั้งระบบ|https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html-single/using_selinux/index
+apparmor="DENIED"|AppArmor บล็อกการทำงานของโปรแกรม|ปรับ profile ของโปรแกรมนั้นถ้าเป็นการใช้งานปกติ|https://ubuntu.com/server/docs/how-to/security/apparmor/
+Failed with result|Failed to start|Main process exited|Start request repeated too quickly|service เริ่มไม่ได้หรือหยุดเอง|ดูสาเหตุด้วย systemctl status และ journalctl -u ตามด้วยชื่อ service|https://man7.org/linux/man-pages/man1/systemctl.1.html
+Temporary failure in name resolution|DNSSEC validation failed|server misbehaving|หาชื่อใน DNS ไม่ได้|ตรวจ DNS ที่ตั้งไว้ด้วย resolvectl status|https://man7.org/linux/man-pages/man1/resolvectl.1.html
+certificate (?:has expired|verify failed)|ใบรับรองหมดอายุหรือไม่น่าเชื่อถือ|ต่ออายุใบรับรอง และตรวจเวลาของเครื่อง|https://man7.org/linux/man-pages/man1/timedatectl.1.html
+Can't synchronise|Timed out waiting for reply|no servers? (?:suitable|can be used) for synchron|เทียบเวลากับ NTP ไม่ได้|ตรวจ NTP server และพอร์ต UDP 123|https://man7.org/linux/man-pages/man1/timedatectl.1.html
+temperature above threshold|cpu clock throttled|CPU ร้อนเกินและถูกลดความเร็ว|ตรวจพัดลม ฝุ่น และการระบายอากาศ|https://docs.kernel.org/admin-guide/sysctl/kernel.html
+Link is Down|NIC Link is Down|สายหรือพอร์ตเครือข่ายหลุด|ตรวจสาย พอร์ตสวิตช์ และความเร็วที่ตั้งไว้|https://man7.org/linux/man-pages/man8/ip-link.8.html
+firmware: failed to load|Direct firmware load for|ไดรเวอร์หาไฟล์ firmware ไม่พบ|ติดตั้งแพ็กเกจ firmware ของอุปกรณ์ เช่น linux-firmware|https://docs.kernel.org/driver-api/firmware/lookup-order.html
+Permission denied|โปรแกรมไม่มีสิทธิ์เข้าถึงไฟล์หรือพอร์ต|ตรวจเจ้าของไฟล์ สิทธิ์ และผู้ใช้ที่รัน service|https://man7.org/linux/man-pages/man1/chmod.1.html

@@ -1,0 +1,39 @@
+# regex ของชื่อแพ็กเกจหรือชื่ออัปเดต | ชนิด (d=ไดรเวอร์ s=ระบบ a=แอป) | ทำหน้าที่อะไร ; บรรทัดแรกที่ตรงชนะ
+^linux-(image|generic|virtual|modules|headers|aws|azure|gcp|kvm|lowlatency|server|tools|libc-dev|virtual|cloud|amd64)|^kernel|d|Kernel: แกนของ Linux ควบคุมฮาร์ดแวร์และไดรเวอร์ทั้งหมด มีผลหลังรีสตาร์ต
+^linux-firmware|^firmware-|^linux-firmware|-firmware$|d|Firmware ที่ kernel ส่งเข้าอุปกรณ์ เช่น การ์ดแลน Wi-Fi การ์ดจอ
+microcode|d|Microcode: แก้ข้อผิดพลาดและช่องโหว่ภายใน CPU
+nvidia|d|ไดรเวอร์การ์ดจอ NVIDIA
+^(mesa|libdrm|xserver-xorg-video|libgl|xorg-x11-drv)|d|ไดรเวอร์และไลบรารีแสดงผลกราฟิก
+-dkms$|^dkms$|^kmod-|^akmod-|d|ไดรเวอร์เสริมที่สร้างให้ตรงกับ kernel
+^open-vm-tools|^qemu-guest-agent|^hyperv-daemons|^linux-cloud-tools|d|เครื่องมือของเครื่องเสมือน ให้โฮสต์สั่งปิดเครื่อง อ่าน IP และซิงก์เวลาได้
+^(openssl|libssl|gnutls|libgnutls)|s|ไลบรารีเข้ารหัส HTTPS/TLS ที่โปรแกรมส่วนใหญ่ใช้ร่วมกัน
+^openssh|s|บริการ SSH สำหรับเข้าควบคุมเครื่องจากระยะไกล
+^sudo$|s|ให้ผู้ใช้ที่ได้รับสิทธิ์รันคำสั่งแบบ root
+^(systemd|libsystemd|libudev|udev)|s|เปิดเครื่อง จัดการ service, log และอุปกรณ์
+^(glibc|libc6|libc-)|s|ไลบรารีพื้นฐานที่ทุกโปรแกรมใช้ ควรรีสตาร์ตหลังอัปเดต
+^(bash|dash|coreutils|util-linux|login|passwd|shadow-utils|procps|findutils|grep|sed|gawk|tar|gzip)|s|คำสั่งพื้นฐานของระบบ
+^(perl|python3|libpython|libperl)|s|ภาษาโปรแกรมที่เครื่องมือของระบบใช้
+^(ca-certificates|tzdata)|s|ข้อมูลใบรับรองที่เชื่อถือ และเขตเวลา
+^(apt|libapt|dpkg|dnf|yum|rpm|snapd|flatpak|unattended-upgrades)|s|ระบบติดตั้งและอัปเดตโปรแกรม
+^(curl|libcurl|wget)|s|เครื่องมือรับส่งข้อมูลผ่านเว็บ
+^(bind9|dnsmasq|unbound)|a|บริการหรือเครื่องมือ DNS
+^(nginx|apache2|httpd)|a|เว็บเซิร์ฟเวอร์
+^(mysql|mariadb|postgresql|redis|mongodb)|a|ฐานข้อมูล ควรสำรองข้อมูลก่อนอัปเดต
+^(docker|containerd|podman|runc|moby)|a|ระบบรัน container ตัว container อาจหยุดชั่วคราวขณะอัปเดต
+^(samba|libsmbclient|cifs-utils)|a|แชร์ไฟล์กับ Windows (SMB)
+^(vim|nano|less)|a|โปรแกรมดูและแก้ไขข้อความ
+Security Intelligence|Definition Update|s|ฐานข้อมูลไวรัสของ Microsoft Defender
+Defender Antivirus|s|ตัวโปรแกรม Microsoft Defender
+Malicious Software Removal|s|เครื่องมือสแกนและลบมัลแวร์ที่พบบ่อย รันเดือนละครั้ง
+\.NET|s|.NET: ส่วนประกอบที่แอปจำนวนมากใช้ทำงาน
+Servicing Stack|s|ตัวติดตั้งอัปเดตของ Windows เอง
+Cumulative Update|Security Update|Update for (Microsoft )?(Windows|server)|s|อัปเดตรวมของ Windows: แก้ช่องโหว่และข้อผิดพลาดทั้งหมดถึงเดือนนั้น
+Secure Boot|s|รายการใบรับรองที่ใช้ตรวจตอนเปิดเครื่อง
+VCRedist|Visual C\+\+|s|ไลบรารีที่โปรแกรม Windows จำนวนมากต้องใช้
+WebView2|s|ส่วนแสดงเว็บที่ฝังอยู่ในโปรแกรมอื่น
+(display|graphics|geforce|radeon)|d|ไดรเวอร์การ์ดจอ
+(ethernet|network|wireless|wi-?fi|wlan)|d|ไดรเวอร์เครือข่าย
+(bluetooth)|d|ไดรเวอร์ Bluetooth
+(audio|sound)|d|ไดรเวอร์เสียง
+(chipset|smbus|management engine)|d|ไดรเวอร์ชิปเซ็ตของเมนบอร์ด
+(bios|uefi|system firmware)|d|Firmware ของเมนบอร์ด ห้ามปิดเครื่องระหว่างอัปเดต

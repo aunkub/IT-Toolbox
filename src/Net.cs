@@ -166,6 +166,17 @@ namespace ITToolbox
             return t;
         }
 
+        static string Banner(string ip)
+        {
+            try { using (var c = Connect(ip, 22, 700, out _)) { if (c == null) return ""; c.ReceiveTimeout = 1500; var b = new byte[255]; return Encoding.ASCII.GetString(b, 0, c.Receive(b)).Trim(); } } catch (SocketException) { return ""; }
+        }
+        /// <summary>เฉพาะที่ banner ระบุชัด; OpenSSH เปล่า ๆ บอกไม่ได้ว่าเป็น Linux, macOS หรืออุปกรณ์</summary>
+        public static string SshOs(string banner)
+        {
+            foreach (var (k, v) in new[] { ("OpenSSH_for_Windows", "Windows"), ("Ubuntu", "Ubuntu Linux"), ("Raspbian", "Raspberry Pi OS (Linux)"), ("Debian", "Debian Linux"), ("FreeBSD", "FreeBSD"), ("Cisco", "Cisco"), ("dropbear", "Linux ขนาดเล็ก (dropbear)"), ("ROSSSH", "MikroTik RouterOS") }) if (banner.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0) return v;
+            return "";
+        }
+
         static object[] ScanHost(IPAddress ip, bool useWmi, Target cred)
         {
             int ttl = 0; long ms = -1;
@@ -187,6 +198,8 @@ namespace ITToolbox
                 if (name == "") name = n.Dns != "" ? n.Dns : n.Name;
                 os = Ntlm.OsName(n); how = "เครื่องแจ้งเอง (NTLM build)";
             }
+            // SSH บอกชื่อระบบในข้อความทักทาย เช่น SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13
+            if (os == "" && open.Contains(22) && Banner(ip.ToString()) is var b && b != "") { os = SshOs(b); if (os != "") how = "เครื่องแจ้งเอง (SSH)"; }
             if (useWmi && (open.Contains(135) || LocalIPs().Contains(ip)))
                 try
                 {
@@ -217,6 +230,7 @@ namespace ITToolbox
 
         public static List<TcpRow> TcpRows(Target t)
         {
+            if (t.Linux) return Lin.Sockets(t).Where(s => !s.udp).Select(s => s.row).ToList();
             var procs = Procs(t); int me = t.IsLocal ? System.Diagnostics.Process.GetCurrentProcess().Id : -1; // การเชื่อมต่อที่โปรแกรมนี้ใช้อ่านเครื่องอื่นไม่ใช่สิ่งที่ผู้ใช้อยากเห็น
             return Wmi.Q(t, "SELECT LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess FROM MSFT_NetTCPConnection", "StandardCimv2").Where(o => (int)Wmi.D(o, "OwningProcess") != me).Select(o => new TcpRow
             {
@@ -229,6 +243,11 @@ namespace ITToolbox
         {
             x.Say("อ่านพอร์ตจาก " + t.Label);
             var r = Util.Tab("โปรโตคอล", "พอร์ต:i", "บริการ", "สถานะ", "IP ฝั่งเครื่องนี้", "ปลายทาง", "โปรแกรม", "PID:i");
+            if (t.Linux)
+            {
+                foreach (var (udp, s, pid) in Lin.Sockets(t)) r.Rows.Add(udp ? "UDP" : "TCP", s.LocalPort, Svc(s.LocalPort), States[s.State], s.LocalIP, s.State == 2 ? "" : s.RemoteIP + " : " + s.RemotePort, s.Proc, pid);
+                r.DefaultView.Sort = "[พอร์ต] ASC"; return r;
+            }
             var procs = Procs(t);
             foreach (var o in Wmi.Q(t, "SELECT LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess FROM MSFT_NetTCPConnection", "StandardCimv2"))
             {

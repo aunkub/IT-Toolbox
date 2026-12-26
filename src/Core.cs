@@ -27,10 +27,14 @@ namespace ITToolbox
         public void Check() => Ct.ThrowIfCancellationRequested();
     }
 
-    /// <summary>เครื่องเป้าหมาย (เครื่องนี้ หรือเครื่องอื่นผ่าน WMI/SMB)</summary>
+    /// <summary>เครื่องเป้าหมาย: เครื่องนี้, Windows เครื่องอื่นผ่าน WMI/SMB หรือ Linux ผ่าน SSH</summary>
     public class Target
     {
-        public string Host = "", User = "", Pass = "";
+        public string Host = "", User = "", Pass = ""; public bool Linux;
+        /// <summary>ชื่อหรือ IP ที่ไม่มีเลขพอร์ต SSH ต่อท้าย</summary>
+        public string Name => Linux && Host.Split(':').Length == 2 ? Host.Split(':')[0] : Host;
+        /// <summary>งานที่ทำได้เฉพาะ Windows</summary>
+        public Target WindowsOnly() => !Linux ? this : throw new UserError("ส่วนนี้ใช้กับ Windows เท่านั้น (Linux อยู่ในแผนเวอร์ชัน 1.2)\nเปลี่ยนช่อง \"ระบบ\" ด้านบนเป็น Windows");
 
         public static string CleanHost(string h)
         {
@@ -45,6 +49,7 @@ namespace ITToolbox
         {
             get
             {
+                if (Linux) return false;
                 if (Host == "" || Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || Host == "127.0.0.1" || Host == "::1"
                     || Host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return true;
                 return IPAddress.TryParse(Host, out var ip) && Net.LocalIPs().Contains(ip);

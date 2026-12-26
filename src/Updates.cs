@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace ITToolbox
+{
+    /// <summary>อัปเดตหนึ่งรายการ: ไดรเวอร์ ระบบ หรือแอป</summary>
+    public class Upd
+    {
+        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Via; public double SizeMb; public object Tag;
+        public const string Must = "จำเป็น", Should = "แนะนำ", IfNeeded = "เมื่อมีปัญหา";
+    }
+
+    /// <summary>ตรวจ อัปเดต และย้อนกลับ ผ่านช่องทางของระบบเอง: Windows Update, winget, DISM และ apt/dnf</summary>
+    public static class Updates
+    {
+        // ---------- ใช้ร่วมกัน ----------
+        static readonly List<(Regex rx, string kind, string what)> Kb = LoadKb();
+        static List<(Regex, string, string)> LoadKb()
+        {
+            using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("UpdateKb.txt")))
+                return r.ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l != "" && l[0] != '#').Select(l => Regex.Match(l, @"^(.*)\|([dsa])\|([^|]*)$")).Select(m => (new Regex(m.Groups[1].Value, RegexOptions.IgnoreCase), m.Groups[2].Value == "d" ? "ไดรเวอร์" : m.Groups[2].Value == "s" ? "ระบบ" : "แอป", m.Groups[3].Value)).ToList();
+        }
+        public static (string kind, string what) Lookup(string name) => Kb.Where(k => k.rx.IsMatch(name)).Select(k => (k.kind, k.what)).DefaultIfEmpty(("", "")).First();
+
+        public static (List<Upd> list, string note) Find(Target t, Ctx x)
+        {
+            if (t.Linux) return LinUpdates.Find(t, x); Local(t); var list = new List<Upd>(); var notes = new List<string>();
+            try { list.AddRange(WindowsUpdate(x)); } catch (UserError e) { notes.Add(e.Message); }
+            try { list.AddRange(Winget.Upgrades(x)); } catch (UserError e) { notes.Add(e.Message); }
+            return (list, string.Join("\n\n", notes));
+        }
+        static void Local(Target t) { if (!t.IsLocal) throw new UserError("Windows ไม่ให้สั่งติดตั้งอัปเดตข้ามเครื่อง\nเปิด IT Toolbox ที่เครื่องนั้นแล้วใช้หน้านี้ได้เลย (หัวข้อ \"ไดรเวอร์ในเครื่อง\" ดูข้ามเครื่องได้)"); }
+        static readonly string[] Order = { Upd.Must, Upd.Should, Upd.IfNeeded };
+        public static DataTable Table(List<Upd> list)
+        {
+            var t = Util.Tab("เลือก:b", "ชนิด", "รายการ", "เวอร์ชันเดิม", "เวอร์ชันใหม่", "ความจำเป็น", "ทำหน้าที่", "ขนาด (MB):n", "_i:i");
+            foreach (var u in list.OrderBy(u => Array.IndexOf(Order, u.Need)).ThenBy(u => u.Kind).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) t.Rows.Add(false, u.Kind, u.Name, u.From, u.To, u.Need, u.What, Math.Round(u.SizeMb, 1), list.IndexOf(u));
+            return t;
+        }
+        /// <summary>หน้ารายละเอียด: ช่องว่างจะไม่แสดง ลิงก์แสดงเป็นปุ่ม</summary>
+        public static DataTable Detail(Target t, Upd u, Ctx x)
+        {
+            string log = ""; try { log = t.Linux ? LinUpdates.Changelog(t, u, x) : u.Via == "winget" ? Winget.Show(u, x) : ""; } catch (UserError e) { log = "อ่านรายการแก้ไขไม่ได้: " + e.Message; }
+            var r = Util.Tab("รายการ", "ทำหน้าที่", "คำอธิบายจากผู้พัฒนา", "เวอร์ชัน", "ความจำเป็น", "รีสตาร์ต", "ย้อนกลับ", "มีอะไรเปลี่ยน", "หน้าดาวน์โหลด");
+            r.Rows.Add(u.Name, u.What, u.About, u.From == "" ? u.To : $"{u.From}  →  {u.To}", $"{u.Need}: {u.Why}", u.Reboot, u.Undo, log, u.Url); return r;
+        }
+        /// <summary>อัปเดตหลายรายการของ Windows คืนผลรายตัว; ส่วน Linux ใช้ LinUpdates.Prepare/Apply เพราะต้องคำนวณแพ็กเกจที่พ่วงมาด้วย</summary>
+        public static DataTable Install(List<Upd> pick, Ctx x)
+        {
+            var r = Util.Tab("ผล", "รายการ", "รายละเอียด");
+            foreach (var u in pick.OrderBy(u => u.Via == "winget" ? 0 : 1))
+            {
+                x.Check(); x.Say("อัปเดต " + u.Name);
+                try { r.Rows.Add("สำเร็จ", u.Name, u.Via == "winget" ? Winget.Upgrade(u, x) : InstallWu(u, x)); } catch (Exception e) when (e is UserError || e is COMException) { r.Rows.Add("ไม่สำเร็จ", u.Name, e is COMException c ? WuError(c) : e.Message); }
+            }
+            return r;
+        }
+
+        // ---------- Windows Update ----------
+        static dynamic Com(string id) => Activator.CreateInstance(Type.GetTypeFromProgID(id) ?? throw new UserError("Windows เครื่องนี้ไม่มี " + id));
+        static string WuError(COMException e) => ((uint)e.ErrorCode == 0x80070422 ? "บริการ Windows Update ถูกปิดไว้ (เปิดที่ services.msc > Windows Update)" : (uint)e.ErrorCode == 0x80240016 ? "Windows กำลังติดตั้งอัปเดตอื่นหรือรอรีสตาร์ต ลองใหม่หลังรีสตาร์ต" : e.Message.Trim()) + $" (0x{e.ErrorCode:X8})";
+        static List<Upd> WindowsUpdate(Ctx x)
+        {
+            var list = new List<Upd>(); x.Say("ถาม Windows Update (อาจใช้เวลา 1 ถึง 3 นาที)");
+            try
+            {
+                dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; const string all = "IsInstalled=0 and IsHidden=0 and DeploymentAction="; // ไดรเวอร์และอัปเดตเสริมเป็น OptionalInstallation ซึ่งปกติไม่ถูกค้น
+                dynamic found = s.CreateUpdateSearcher().Search($"{all}'Installation' or {all}'OptionalInstallation'").Updates; var mine = (int)found.Count > 0 ? Drivers(new Target()) : null;
+                for (int i = 0; i < (int)found.Count; i++)
+                {
+                    dynamic u = found.Item(i); string title = u.Title, sev = u.MsrcSeverity ?? ""; bool drv = (int)u.Type == 2; var cats = new List<string>(); foreach (dynamic c in u.Categories) cats.Add((string)c.Name); var urls = new List<string>(); foreach (var m in u.MoreInfoUrls) urls.Add((string)m); var kbs = new List<string>(); foreach (var k in u.KBArticleIDs) kbs.Add((string)k);
+                    bool sec = sev != "" || cats.Any(c => c.StartsWith("Security") || c.StartsWith("Critical")), def = cats.Contains("Definition Updates"); var (kind, what) = Lookup(title); int boot = (int)u.InstallationBehavior.RebootBehavior;
+                    var o = new Upd
+                    {
+                        Kind = drv ? "ไดรเวอร์" : kind == "แอป" ? "แอป" : "ระบบ", Name = title, Via = "wu", Tag = u, SizeMb = (double)(decimal)u.MaxDownloadSize / Util.MB, About = u.Description ?? "", What = what, Need = drv ? Upd.IfNeeded : sec || def ? Upd.Must : Upd.Should, Id = kbs.Count > 0 ? "KB" + kbs[0] : "",
+                        To = kbs.Count > 0 ? "KB" + kbs[0] : Regex.Match(title, @"\d+(\.\d+)+").Value, Why = drv ? "ถ้าอุปกรณ์ทำงานปกติ ไม่ต้องรีบอัปเดต" : sec ? "แก้ช่องโหว่ความปลอดภัย" + (sev != "" ? $" ระดับ {sev}" : "") : def ? "ใช้ตรวจจับภัยคุกคามใหม่" : "แก้ข้อผิดพลาดหรือเพิ่มความสามารถ",
+                        Reboot = boot == 0 ? "ไม่ต้อง" : boot == 1 ? "ต้องรีสตาร์ต" : "อาจต้องรีสตาร์ต", Undo = drv ? "ได้ ที่หัวข้อ \"ไดรเวอร์ในเครื่อง\"" : def ? "ไม่ได้" : "ถอนออกได้ที่หัวข้อ \"ประวัติและย้อนกลับ\" ถ้า Windows อนุญาต",
+                        Url = urls.Concat(new[] { (string)(u.SupportUrl ?? "") }).FirstOrDefault(l => l.StartsWith("http")) ?? ""
+                    };
+                    if (kbs.Count > 0 && !def && !drv) o.Url = "https://support.microsoft.com/help/" + kbs[0];
+                    if (drv)
+                    {
+                        string hw = u.DriverHardwareID ?? ""; var cur = mine.FirstOrDefault(d => d.HardwareId.Equals(hw, StringComparison.OrdinalIgnoreCase)); o.From = cur?.Version ?? ""; o.About = $"{u.DriverManufacturer} · {u.DriverModel} · ลงวันที่ {(DateTime)u.DriverVerDate:yyyy-MM-dd}" + (cur != null ? $"\nใช้กับอุปกรณ์: {cur.Device}" : ""); o.Url = Catalog(hw); if (what == "") o.What = ClassName((string)u.DriverClass);
+                    }
+                    list.Add(o);
+                }
+            }
+            catch (COMException e) { throw new UserError("ถาม Windows Update ไม่ได้: " + WuError(e)); }
+            return list;
+        }
+        static string InstallWu(Upd u, Ctx x)
+        {
+            dynamic up = u.Tag; dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; dynamic c = Com("Microsoft.Update.UpdateColl"); if (!(bool)up.EulaAccepted) up.AcceptEula(); c.Add(up);
+            if (!(bool)up.IsDownloaded) { x.Say("ดาวน์โหลด " + u.Name); dynamic d = s.CreateUpdateDownloader(); d.Updates = c; int dr = (int)d.Download().ResultCode; if (dr != 2 && dr != 3) throw new UserError("ดาวน์โหลดไม่สำเร็จ"); }
+            x.Check(); x.Say("ติดตั้ง " + u.Name); dynamic n = s.CreateUpdateInstaller(); n.Updates = c; dynamic r = n.Install(); int code = (int)r.ResultCode; if (code != 2 && code != 3) throw new UserError($"ติดตั้งไม่สำเร็จ (0x{(int)r.GetUpdateResult(0).HResult:X8})");
+            return (bool)r.RebootRequired ? "ติดตั้งแล้ว ต้องรีสตาร์ตเครื่องจึงจะมีผล" : "ติดตั้งแล้ว";
+        }
+
+        // ---------- ประวัติและย้อนกลับ ----------
+        /// <summary>_undo ว่าง = ย้อนไม่ได้; ค่าอื่นคือข้อมูลที่ Undo ต้องใช้</summary>
+        public static DataTable HistoryTable() => Util.Tab("เมื่อ:d", "ช่องทาง", "รายการ", "เปลี่ยนแปลง", "ผล", "ย้อนกลับได้", "หมายเหตุ", "_undo");
+        public static DataTable History(Target t, Ctx x)
+        {
+            if (t.Linux) return LinUpdates.History(t, x); Local(t); var r = HistoryTable(); x.Say("อ่านประวัติอัปเดต");
+            foreach (var h in Winget.Records()) r.Rows.Add(h.time, "แอป (winget)", h.name, $"{h.from} → {h.to}", "สำเร็จ", h.last ? "ใช่" : "ไม่", h.last ? $"ติดตั้งเวอร์ชัน {h.from} ทับ" : "มีการเปลี่ยนเวอร์ชันหลังจากนี้แล้ว", h.last ? "app\t" + h.id + "\t" + h.name + "\t" + h.to + "\t" + h.from : "");
+            foreach (var p in Dism(x)) r.Rows.Add(Util.Db(p.time), "Windows (DISM)", p.name, p.kb, p.state == "Installed" ? "สำเร็จ" : "รอรีสตาร์ต", p.state == "Installed" ? "ใช่" : "ไม่", p.state == "Installed" ? "ถอนอัปเดตออก ต้องรีสตาร์ต; Windows อาจปฏิเสธถ้าเป็นส่วนถาวร" : "รีสตาร์ตเครื่องก่อน", p.state == "Installed" ? "kb\t" + p.id : "");
+            try
+            {
+                dynamic q = ((dynamic)Com("Microsoft.Update.Session")).CreateUpdateSearcher(); int n = Math.Min((int)q.GetTotalHistoryCount(), 300);
+                if (n > 0) foreach (dynamic h in q.QueryHistory(0, n)) { int res = (int)h.ResultCode; r.Rows.Add(DateTime.SpecifyKind((DateTime)h.Date, DateTimeKind.Utc).ToLocalTime(), "Windows Update", (string)h.Title, (int)h.Operation == 2 ? "ถอนออก" : "ติดตั้ง", res == 2 || res == 3 ? "สำเร็จ" : "ไม่สำเร็จ", "ไม่", Regex.IsMatch((string)h.Title, @"KB\d+") ? "ถ้าถอนได้ จะมีรายการ Windows (DISM) ของ KB เดียวกัน" : "", ""); }
+            }
+            catch (COMException) { } // ปิดบริการ Windows Update ไว้: ยังมีประวัติจาก DISM และ winget
+            r.DefaultView.Sort = "[เมื่อ] DESC"; return r;
+        }
+        public static string Undo(Target t, string undo, Ctx x)
+        {
+            if (t.Linux) return LinUpdates.Rollback(t, undo, x); var p = undo.Split('\t');
+            if (p[0] == "app") return Winget.Rollback(p[1], p[2], p[3], p[4], x);
+            var (code, o) = Tool("dism.exe", "/online /english /remove-package /norestart /quiet /packagename:" + p[1], x); if (code == 0 || code == 3010) return "ถอนอัปเดตแล้ว" + (code == 3010 ? " ต้องรีสตาร์ตเครื่องจึงจะเสร็จ" : "");
+            throw new UserError((uint)code == 0x800F0825 ? "Windows กำหนดให้อัปเดตนี้เป็นส่วนถาวร ถอนไม่ได้" : $"DISM ถอนไม่สำเร็จ (0x{code:X8})\n" + string.Join("\n", o.Skip(Math.Max(0, o.Count - 5))));
+        }
+        static List<(string id, string name, string kb, string state, DateTime? time)> Dism(Ctx x)
+        {
+            var r = new List<(string, string, string, string, DateTime?)>(); var (code, o) = Tool("dism.exe", "/online /english /get-packages /format:list", x); if (code != 0) return r;
+            foreach (var p in DismList(o))
+            {
+                var kb = Regex.Match(p.id, @"KB\d+").Value; if (kb == "") kb = Regex.Match(string.Join("\n", Tool("dism.exe", "/online /english /get-packageinfo /packagename:" + p.id, x).lines), @"KB\d+").Value; // RollupFix เก็บเลข KB ไว้ในรายละเอียด
+                r.Add((p.id, (p.id.Contains("DotNet") ? "อัปเดตรวม .NET Framework" : p.id.Contains("RollupFix") ? "อัปเดตรวมของ Windows" : p.type.Contains("Security") ? "อัปเดตความปลอดภัย" : "อัปเดต Windows") + " " + p.id.Split('~').Last(), kb, p.state, p.time));
+            }
+            return r;
+        }
+        /// <summary>เฉพาะแพ็กเกจอัปเดต ไม่รวมส่วนประกอบหรือภาษาของ Windows</summary>
+        public static List<(string id, string state, string type, DateTime? time)> DismList(IEnumerable<string> lines)
+        {
+            var r = new List<(string, string, string, DateTime?)>(); string id = "", st = "", ty = "";
+            foreach (var l in lines)
+            {
+                var m = Regex.Match(l, @"^(Package Identity|State|Release Type|Install Time) : ?(.*)$"); if (!m.Success) continue; var v = m.Groups[2].Value.Trim();
+                switch (m.Groups[1].Value) { case "Package Identity": id = v; break; case "State": st = v; break; case "Release Type": ty = v; break; default: if (Regex.IsMatch(id, @"^Package_for_(?!ServicingStack)") && (st == "Installed" || st == "Install Pending")) r.Add((id, st, ty, DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null)); break; }
+            }
+            return r;
+        }
+        /// <summary>รันโปรแกรมของระบบแบบไม่มีหน้าต่าง คืนรหัสผลและข้อความ (UTF-8)</summary>
+        internal static (int code, List<string> lines) Tool(string exe, string args, Ctx x)
+        {
+            var lines = new List<string>(); using (var p = new Process { StartInfo = new ProcessStartInfo(exe.Contains("\\") ? exe : Path.Combine(Environment.SystemDirectory, exe), args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 } })
+            {
+                DataReceivedEventHandler add = (o, e) => { if (e.Data != null) lock (lines) lines.Add(e.Data); }; p.OutputDataReceived += add; p.ErrorDataReceived += add;
+                try { p.Start(); } catch (System.ComponentModel.Win32Exception e) { throw new UserError($"เปิด {Path.GetFileName(exe)} ไม่ได้: {e.Message}"); }
+                p.BeginOutputReadLine(); p.BeginErrorReadLine(); while (!p.WaitForExit(200)) if (x.Ct.IsCancellationRequested) { try { p.Kill(); } catch (InvalidOperationException) { } x.Check(); }
+                p.WaitForExit(); return (p.ExitCode, lines);
+            }
+        }
+
+        // ---------- ไดรเวอร์ ----------
+        public class Drv { public string Device, Maker, Version = "", Class, HardwareId = "", InstanceId = "", Inf = "", Problem = ""; public DateTime? Date; }
+        static string ClassName(string c) { switch ((c ?? "").ToUpperInvariant()) { case "DISPLAY": return "การ์ดจอ"; case "NET": return "เครือข่าย"; case "MEDIA": case "AUDIOENDPOINT": return "เสียง"; case "BLUETOOTH": return "Bluetooth"; case "HDC": case "SCSIADAPTER": return "ตัวควบคุมดิสก์"; case "DISKDRIVE": return "ดิสก์"; case "USB": case "USBDEVICE": return "USB"; case "PRINTER": return "เครื่องพิมพ์"; case "FIRMWARE": return "Firmware"; case "PROCESSOR": return "CPU"; case "MONITOR": return "จอภาพ"; case "HIDCLASS": case "KEYBOARD": case "MOUSE": return "คีย์บอร์ด/เมาส์"; case "CAMERA": case "IMAGE": return "กล้อง/สแกนเนอร์"; case "SYSTEM": return "เมนบอร์ด/ระบบ"; default: return c ?? ""; } }
+        public static List<Drv> Drivers(Target t)
+        {
+            var bad = Wmi.Q(t, "SELECT DeviceID,Name,PNPClass,ConfigManagerErrorCode,HardwareID FROM Win32_PnPEntity WHERE ConfigManagerErrorCode<>0").ToDictionary(o => Wmi.S(o, "DeviceID"), o => o, StringComparer.OrdinalIgnoreCase);
+            string Problem(string id) => !bad.TryGetValue(id, out var o) ? "" : (int)Wmi.D(o, "ConfigManagerErrorCode") is var c && c == 28 ? "ไม่มีไดรเวอร์" : c == 22 ? "ปิดใช้งาน" : c == 45 ? "ไม่ได้เชื่อมต่อ" : $"มีปัญหา (รหัส {c})";
+            var list = Wmi.Q(t, "SELECT DeviceName,Manufacturer,DriverProviderName,DriverVersion,DriverDate,DeviceClass,HardWareID,DeviceID,InfName FROM Win32_PnPSignedDriver").Where(o => Wmi.S(o, "DeviceName") != "" && Wmi.S(o, "DriverVersion") != "")
+                .Select(o => new Drv { Device = Wmi.S(o, "DeviceName"), Maker = Wmi.S(o, "DriverProviderName"), Version = Wmi.S(o, "DriverVersion"), Date = Wmi.T(o, "DriverDate"), Class = ClassName(Wmi.S(o, "DeviceClass")), HardwareId = Wmi.S(o, "HardWareID"), InstanceId = Wmi.S(o, "DeviceID"), Inf = Wmi.S(o, "InfName"), Problem = Problem(Wmi.S(o, "DeviceID")) }).ToList();
+            var have = new HashSet<string>(list.Select(d => d.InstanceId), StringComparer.OrdinalIgnoreCase); list.AddRange(bad.Where(b => !have.Contains(b.Key)).Select(b => new Drv { Device = Wmi.S(b.Value, "Name") is var n && n != "" ? n : b.Key, Maker = "", Class = ClassName(Wmi.S(b.Value, "PNPClass")), InstanceId = b.Key, HardwareId = Wmi.S(b.Value, "HardwareID").Split(',')[0], Problem = Problem(b.Key) })); return list;
+        }
+        /// <summary>มีปัญหาอยู่บนสุด ตามด้วยไดรเวอร์จากผู้ผลิต ส่วนของ Microsoft มากับ Windows จึงอยู่ท้าย</summary>
+        public static DataTable DriverTable(Target t)
+        {
+            if (t.Linux) return LinUpdates.Drivers(t); var r = Util.Tab("ชนิด", "อุปกรณ์", "สถานะ", "ผู้ผลิต", "เวอร์ชัน", "วันที่", "Hardware ID", "_id", "_url", "_from");
+            foreach (var d in Drivers(t).OrderBy(d => d.Problem == "" ? d.Maker == "Microsoft" ? 2 : 1 : 0).ThenBy(d => d.Class).ThenBy(d => d.Device)) r.Rows.Add(d.Class, d.Device, d.Problem == "" ? "OK" : d.Problem, d.Maker, d.Version, d.Date?.ToString("yyyy-MM-dd") ?? "", d.HardwareId, d.InstanceId, Page(d.Maker + " " + d.Device, Catalog(d.HardwareId)), d.Maker == "Microsoft" ? "ms" : ""); return r;
+        }
+        static string Catalog(string hw) => hw == "" ? "" : "https://www.catalog.update.microsoft.com/Search.aspx?q=" + Uri.EscapeDataString(Regex.Match(hw, @"^[^\\]+\\VEN_\w+&DEV_\w+|^USB\\VID_\w+&PID_\w+").Value is var s && s != "" ? s : hw);
+        /// <summary>ผู้ผลิตที่มีหน้าดาวน์โหลดไดรเวอร์รวม; รายอื่นใช้หน้าที่ให้มา</summary>
+        public static string Page(string maker, string other) => Regex.IsMatch(maker, "nvidia", RegexOptions.IgnoreCase) ? "https://www.nvidia.com/en-us/drivers/" : Regex.IsMatch(maker, @"\bintel\b", RegexOptions.IgnoreCase) ? "https://www.intel.com/content/www/us/en/download-center/home.html" : Regex.IsMatch(maker, @"advanced micro devices|\bAMD\b|\bATI\b", RegexOptions.IgnoreCase) ? "https://www.amd.com/en/support" : other;
+
+        [StructLayout(LayoutKind.Sequential)] struct DevInfo { public int Size; public Guid Class; public int Inst; public IntPtr Reserved; }
+        [DllImport("setupapi.dll", SetLastError = true)] static extern IntPtr SetupDiCreateDeviceInfoList(IntPtr cls, IntPtr hwnd);
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiOpenDeviceInfo(IntPtr set, string id, IntPtr hwnd, int flags, ref DevInfo d);
+        [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+        [DllImport("newdev.dll", SetLastError = true)] static extern bool DiRollbackDriver(IntPtr set, ref DevInfo d, IntPtr hwnd, int flags, out bool reboot);
+        /// <summary>กลับไปใช้ไดรเวอร์ก่อนหน้าที่ Windows สำรองไว้ (ปุ่ม Roll Back Driver ใน Device Manager)</summary>
+        public static string RollbackDriver(string instanceId)
+        {
+            var set = SetupDiCreateDeviceInfoList(IntPtr.Zero, IntPtr.Zero); if (set == new IntPtr(-1)) throw new UserError(new System.ComponentModel.Win32Exception().Message);
+            try
+            {
+                var d = new DevInfo { Size = Marshal.SizeOf(typeof(DevInfo)) }; if (!SetupDiOpenDeviceInfo(set, instanceId, IntPtr.Zero, 0, ref d)) throw new UserError("ไม่พบอุปกรณ์นี้แล้ว: " + new System.ComponentModel.Win32Exception().Message);
+                if (DiRollbackDriver(set, ref d, IntPtr.Zero, 1, out var boot)) return "ย้อนไดรเวอร์แล้ว" + (boot ? " ต้องรีสตาร์ตเครื่องจึงจะมีผล" : ""); int e = Marshal.GetLastWin32Error();
+                throw new UserError(e == 259 ? "Windows ไม่มีไดรเวอร์ก่อนหน้าของอุปกรณ์นี้เก็บไว้\nย้อนได้เฉพาะอุปกรณ์ที่เคยอัปเดตไดรเวอร์มาแล้วอย่างน้อย 1 ครั้ง" : $"ย้อนไดรเวอร์ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})"); // 259 = ERROR_NO_MORE_ITEMS
+            }
+            finally { SetupDiDestroyDeviceInfoList(set); }
+        }
+    }
+
+    /// <summary>แอปบน Windows ผ่าน winget ของ Microsoft; จำเวอร์ชันเดิมไว้เพื่อย้อนกลับ</summary>
+    public static class Winget
+    {
+        const string Quiet = " --accept-source-agreements --disable-interactivity", Silent = " --silent --accept-package-agreements" + Quiet;
+        static string Exe => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe");
+        static string RecordFile => Path.Combine(Util.DataDir("Updates"), "apps.tsv");
+        static (int code, List<string> lines) Run(string args, Ctx x) { if (!File.Exists(Exe)) throw new UserError("ไม่พบ winget ในบัญชีผู้ใช้นี้ จึงตรวจแอปไม่ได้ (Windows Server 2022 ไม่มีมาให้ ส่วน Windows 10/11 ติดตั้ง App Installer จาก Microsoft Store)"); var r = Updates.Tool(Exe, args, x); return (r.code, r.lines.Select(l => l.Substring(l.LastIndexOf('\r') + 1)).ToList()); }
+        static string Id(string id) => Regex.IsMatch(id, @"^[\w.+\-…]+$") ? id : throw new UserError("รหัสแอปไม่ถูกต้อง: " + id);
+
+        /// <summary>อ่านตารางของ winget จากขวามาซ้าย: รหัสและเวอร์ชันไม่มีช่องว่าง จึงไม่ขึ้นกับภาษาและความกว้างของชื่อ</summary>
+        public static List<(string name, string id, string from, string to)> Parse(IEnumerable<string> lines) => lines.Select(l => Regex.Match(l.TrimEnd(), @"^(.+?)\s+(\S+\.\S+|[0-9A-Z]{12})\s+((?:[<>] )?\S+)\s+(\S+)\s+(winget|msstore)$")).Where(m => m.Success).Select(m => (m.Groups[1].Value.Trim(), m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value)).ToList();
+        public static List<Upd> Upgrades(Ctx x)
+        {
+            x.Say("ถาม winget ว่ามีแอปใดมีเวอร์ชันใหม่"); var (_, lines) = Run("upgrade --include-unknown" + Quiet, x);
+            return Parse(lines).Select(a =>
+            {
+                var id = a.id.EndsWith("…") ? Regex.Match(string.Join("\n", Run($"show --id {Id(a.id).TrimEnd('…')}" + Quiet, x).lines), @"\[([^\]\s]+)\]").Groups[1].Value : a.id; if (id == "") return null; bool known = Regex.IsMatch(a.from, @"^\d"); var (_, what) = Updates.Lookup(id);
+                return new Upd { Kind = "แอป", Via = "winget", Name = a.name, Id = id, From = known ? a.from : "ไม่ทราบ", To = a.to, Need = Upd.Should, What = what, Why = "มีเวอร์ชันใหม่จากผู้พัฒนา มักมีการแก้ข้อผิดพลาดและช่องโหว่", Reboot = "ปกติไม่ต้อง ปิดแอปนี้ก่อนอัปเดต", Undo = known ? "" : "ไม่ได้ เพราะไม่ทราบเวอร์ชันเดิม" };
+            }).Where(u => u != null).ToList();
+        }
+        /// <summary>เวอร์ชันเดิมยังมีให้ติดตั้งหรือไม่ ตรวจก่อนอัปเดตเพื่อไม่ให้ผู้ใช้มารู้ทีหลัง</summary>
+        public static bool CanUndo(Upd u, Ctx x) { if (u.Undo == "") u.Undo = Run($"show --id {Id(u.Id)} -e -v {Version(u.From)}" + Quiet, x).code == 0 ? $"ได้ โดยติดตั้งเวอร์ชัน {u.From} ทับ" : $"ไม่ได้ เพราะ winget ไม่มีเวอร์ชัน {u.From} ให้ติดตั้งแล้ว"; return u.Undo.StartsWith("ได้"); }
+        static string Version(string v) => Regex.IsMatch(v, @"^[\w.+\-]+$") ? v : throw new UserError("เวอร์ชันไม่ถูกต้อง: " + v);
+        public static string Show(Upd u, Ctx x)
+        {
+            CanUndo(u, x);
+            var l = Run($"show --id {Id(u.Id)} -e" + Quiet, x).lines; string G(string k) => l.Where(s => s.StartsWith(k + ":")).Select(s => s.Substring(k.Length + 1).Trim()).FirstOrDefault() ?? "";
+            string Block(string k) { int i = l.FindIndex(s => s.StartsWith(k + ":")); return i < 0 ? "" : (G(k) + "\n" + string.Join("\n", l.Skip(i + 1).TakeWhile(s => s.StartsWith("  ")).Select(s => s.Trim()))).Trim(); }
+            u.About = Block("Description"); var pages = new[] { "Homepage", "Release Notes Url", "Publisher Url" }.Select(G).Where(s => s.StartsWith("http")).ToList(); if (pages.Count > 0) u.Url = pages[0]; var n = Block("Release Notes"); return n.Length > 4000 ? n.Substring(0, 4000) + "…" : n;
+        }
+        /// <summary>เวอร์ชันที่ติดตั้งอยู่จริงตาม winget</summary>
+        public static string Installed(string id, Ctx x) => Run($"list --id {Id(id)} -e" + Quiet, x).lines.Select(l => Regex.Match(l, @"\s" + Regex.Escape(id) + @"\s+((?:[<>] )?\S+)")).Where(m => m.Success).Select(m => m.Groups[1].Value).FirstOrDefault() ?? "";
+        static void Fail(int code, List<string> l) { if (code != 0 && (uint)code != 0x8A150109 && code != 3010) throw new UserError($"{l.LastOrDefault(s => s.Trim() != "")?.Trim()} (0x{code:X8})"); } // 0x8A150109 = สำเร็จแต่ต้องรีสตาร์ต
+        public static string Upgrade(Upd u, Ctx x)
+        {
+            var (code, l) = Run($"upgrade --id {Id(u.Id)} -e --include-unknown" + Silent, x); Fail(code, l); var now = Installed(u.Id, x); if (u.From != "ไม่ทราบ" && now == u.From) throw new UserError("ตัวติดตั้งทำงานจบ แต่เวอร์ชันยังเป็น " + now);
+            if (u.From != "ไม่ทราบ") File.AppendAllText(RecordFile, string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), u.Id, u.Name.Replace('\t', ' '), u.From, now) + "\r\n"); return $"{u.From} → {now}" + (code != 0 ? " ต้องรีสตาร์ตเครื่อง" : "");
+        }
+        public static string Rollback(string id, string name, string now, string to, Ctx x)
+        {
+            x.Say($"ติดตั้ง {name} {to}"); var (code, l) = Run($"install --id {Id(id)} -e -v {Version(to)} --force" + Silent, x);
+            if ((uint)code == 0x8A150017) throw new UserError($"winget ไม่มี {name} {to} ให้ติดตั้ง จึงย้อนกลับไม่ได้"); Fail(code, l); var v = Installed(id, x); if (v == now) throw new UserError($"ตัวติดตั้งของ {name} ไม่ยอมลดเวอร์ชัน ยังเป็น {v}\nวิธีที่เหลือ: ถอนโปรแกรม แล้วติดตั้งเวอร์ชัน {to} ใหม่");
+            File.AppendAllText(RecordFile, string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), id, name, now, v) + "\r\n"); return $"{name}: {now} → {v}";
+        }
+        /// <summary>last = รายการล่าสุดของแอปนั้น จึงย้อนได้</summary>
+        public static List<(DateTime time, string id, string name, string from, string to, bool last)> Records()
+        {
+            var f = RecordFile; if (!File.Exists(f)) return new List<(DateTime, string, string, string, string, bool)>();
+            var all = File.ReadAllLines(f).Select(l => l.Split('\t')).Where(p => p.Length == 5).ToList(); return all.Select((p, i) => (DateTime.Parse(p[0], CultureInfo.InvariantCulture), p[1], p[2], p[3], p[4], !all.Skip(i + 1).Any(o => o[1] == p[1]))).ToList();
+        }
+    }
+}

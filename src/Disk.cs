@@ -19,6 +19,7 @@ namespace ITToolbox
         public string Root; public int Skipped; public long Files;
         public Dictionary<string, long> Dirs = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         public List<FileInfo> Top = new List<FileInfo>();
+        public Target Linux; public List<(string path, long size, DateTime? time)> LinuxTop;
     }
 
     public static class Disk
@@ -94,6 +95,7 @@ namespace ITToolbox
         /// <summary>รายการในโฟลเดอร์หนึ่งชั้น ใหญ่ไปเล็ก; สัดส่วนเทียบกับพื้นที่ที่สแกนทั้งหมด</summary>
         public static DataTable Children(DiskScan r, string dir, int depth = 0, int max = int.MaxValue)
         {
+            if (r.Linux != null) return Lin.Children(r, dir, depth, max);
             var t = Util.Tab("เลือก:b", "ชื่อ", "ชนิด", "ขนาด (MB):n", "สัดส่วน:n", "แก้ไขล่าสุด:d", "ตำแหน่ง", "_path", "_depth:i", "_arrow");
             double total = r.Dirs.TryGetValue(r.Root, out var s) && s > 0 ? s : 1;
             var all = new DirectoryInfo(dir).GetFileSystemInfos().Select(i => (i, size: i is FileInfo f ? OnDisk(f) : r.Dirs.TryGetValue(i.FullName, out var ds) ? ds : 0)).OrderByDescending(i => i.size).ToList();
@@ -130,6 +132,7 @@ namespace ITToolbox
         }
         public static DataTable TopFiles(DiskScan r)
         {
+            if (r.Linux != null) return Lin.TopFiles(r);
             var t = Util.Tab("เลือก:b", "ชื่อ", "ชนิด", "ขนาด (MB):n", "แก้ไขล่าสุด:d", "โฟลเดอร์", "_path");
             foreach (var f in r.Top) t.Rows.Add(false, f.Name, TypeName(f.Extension), Util.Mb(OnDisk(f)), f.LastWriteTime, f.DirectoryName, f.FullName);
             return t;
@@ -167,9 +170,13 @@ namespace ITToolbox
                 sum.TryGetValue(type, out var s); sum[type] = (s.n + 1, s.c + (isNew ? 1 : 0), s.size + f.Length);
             }
             t.DefaultView.Sort = "[แก้ไขล่าสุด] DESC";
+            return (t, Summary(sum), skipped, capped);
+        }
+        public static DataTable Summary(Dictionary<string, (long n, long c, double size)> sum)
+        {
             var g = Util.Tab("ชนิดไฟล์", "จำนวน:i", "สร้างใหม่:i", "แก้ไข:i", "ขนาดรวม (MB):n");
             foreach (var kv in sum.OrderByDescending(k => k.Value.n)) g.Rows.Add(kv.Key, kv.Value.n, kv.Value.c, kv.Value.n - kv.Value.c, Util.Mb(kv.Value.size));
-            return (t, g, skipped, capped);
+            return g;
         }
 
         // ---------- ย้อนไฟล์จาก Volume Shadow Copy ----------

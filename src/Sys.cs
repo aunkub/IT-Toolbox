@@ -10,19 +10,21 @@ using System.Threading;
 
 namespace ITToolbox
 {
-    public class Health { public double Cpu, MemUsed, MemTotal; public string Os, Name; public TimeSpan Up; public List<(string drive, double used, double total)> Disks = new List<(string, double, double)>(); }
+    public class Health { public double Cpu, MemUsed, MemTotal; public int Threads; public string Os, Name, Ip; public TimeSpan Up; public List<(string drive, double used, double total)> Disks = new List<(string, double, double)>(); }
 
     public static class Sys
     {
         public static Health GetHealth(Target t)
         {
+            if (t.Linux) return Lin.GetHealth(t);
+            var cpu = Wmi.Q(t, "SELECT LoadPercentage,NumberOfLogicalProcessors FROM Win32_Processor");
             var o = Wmi.Q(t, "SELECT Caption,CSName,LastBootUpTime,TotalVisibleMemorySize,FreePhysicalMemory FROM Win32_OperatingSystem")[0];
             double total = Wmi.D(o, "TotalVisibleMemorySize") * 1024;
             return new Health
             {
                 Os = Wmi.S(o, "Caption"), Name = Wmi.S(o, "CSName"), MemTotal = total, MemUsed = total - Wmi.D(o, "FreePhysicalMemory") * 1024,
                 Up = Wmi.T(o, "LastBootUpTime") is DateTime b ? DateTime.Now - b : TimeSpan.Zero,
-                Cpu = Wmi.Q(t, "SELECT LoadPercentage FROM Win32_Processor").Select(p => Wmi.D(p, "LoadPercentage")).DefaultIfEmpty(0).Average(),
+                Cpu = cpu.Select(p => Wmi.D(p, "LoadPercentage")).DefaultIfEmpty(0).Average(), Threads = (int)cpu.Sum(p => Wmi.D(p, "NumberOfLogicalProcessors")), Ip = t.IsLocal ? Net.PrimaryIP() : t.Host,
                 Disks = Wmi.Q(t, "SELECT DeviceID,Size,FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3").Where(d => Wmi.D(d, "Size") > 0).Select(d => (Wmi.S(d, "DeviceID"), Wmi.D(d, "Size") - Wmi.D(d, "FreeSpace"), Wmi.D(d, "Size"))).ToList()
             };
         }
@@ -41,7 +43,8 @@ namespace ITToolbox
             x.Check(); x.Say("อ่าน" + i.name);
             try { return (i.name, i.get(t)); } catch (UserError e) when (n > 0) { var r = Util.Tab("อ่านไม่ได้"); r.Rows.Add(e.Message); return (i.name, r); }
         }).ToArray();
-        public static readonly (string name, Func<Target, DataTable> get)[] Inventory = {
+        /// <summary>หมวดเดียวกันทั้ง Windows และ Linux</summary>
+        public static readonly (string name, Func<Target, DataTable> get)[] Inventory = new (string name, Func<Target, DataTable> get)[] {
             ("ภาพรวม", Overview),
             ("หน่วยความจำ", t => Map(t, "SELECT * FROM Win32_PhysicalMemory", "ช่อง|ความจุ (GB):n|ความเร็ว (MHz):i|ผู้ผลิต|Part number|Serial", o => new object[] { Wmi.S(o, "DeviceLocator"), Gb(Wmi.D(o, "Capacity")), (long)Wmi.D(o, "Speed"), Wmi.S(o, "Manufacturer"), Wmi.S(o, "PartNumber"), Wmi.S(o, "SerialNumber") })),
             ("ไดรฟ์", t => Map(t, "SELECT * FROM Win32_LogicalDisk WHERE DriveType=3", "ไดรฟ์|ชื่อ|ระบบไฟล์|ทั้งหมด (GB):n|ว่าง (GB):n|ว่าง (%):n|สัดส่วน:n", o => { double s = Wmi.D(o, "Size"), f = Wmi.D(o, "FreeSpace"); return new object[] { Wmi.S(o, "DeviceID"), Wmi.S(o, "VolumeName"), Wmi.S(o, "FileSystem"), Gb(s), Gb(f), s > 0 ? Math.Round(f * 100 / s, 1) : 0, s > 0 ? (s - f) * 100 / s : 0 }; })),
@@ -53,7 +56,7 @@ namespace ITToolbox
             ("Hotfix", t => Map(t, "SELECT * FROM Win32_QuickFixEngineering", "KB|ชนิด|ติดตั้งเมื่อ|ติดตั้งโดย", o => new object[] { Wmi.S(o, "HotFixID"), Wmi.S(o, "Description"), Wmi.S(o, "InstalledOn"), Wmi.S(o, "InstalledBy") })),
             ("ผู้ใช้ในเครื่อง", t => Map(t, "SELECT * FROM Win32_UserAccount WHERE LocalAccount=TRUE", "ชื่อ|ชื่อเต็ม|สถานะ|ล็อก|รหัสผ่านหมดอายุ", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "FullName"), Wmi.S(o, "Disabled") == "True" ? "ปิดใช้งาน" : "ใช้งาน", Wmi.S(o, "Lockout") == "True" ? "ล็อก" : "", Wmi.S(o, "PasswordExpires") == "True" ? "ใช่" : "ไม่" })),
             ("แชร์", t => Map(t, "SELECT * FROM Win32_Share", "ชื่อ|Path|คำอธิบาย", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "Path"), Wmi.S(o, "Description") })),
-        };
+        }.Select(i => (i.name, (Func<Target, DataTable>)(t => t.Linux ? Lin.Inventory[i.name](t) : i.get(t)))).ToArray();
 
         static DataTable Overview(Target t)
         {
@@ -116,6 +119,7 @@ namespace ITToolbox
         /// <summary>เครื่องนี้ใช้ ActiveStore (ผลจริงหลังรวม GPO/MDM); เครื่องอื่นอ่านจาก registry (Policy ชนะค่าในเครื่อง)</summary>
         public static (List<Profile> profiles, string service) Firewall(Target t)
         {
+            if (t.Linux) { var l = Lin.Firewall(t); return (l.profiles, l.service); }
             var svc = Wmi.Q(t, "SELECT State FROM Win32_Service WHERE Name='MpsSvc'").Select(o => Wmi.S(o, "State")).FirstOrDefault() ?? "ไม่พบ";
             var list = t.IsLocal ? ActiveStore() : null;
             list = list ?? FromRegistry(new Reg(t));
@@ -144,6 +148,7 @@ namespace ITToolbox
         /// <summary>กฎที่เปิดใช้อยู่ทั้งหมด ทั้งที่ตั้งในเครื่องและมาจาก Group Policy/MDM</summary>
         public static DataTable FirewallRules(Target t, List<Profile> profiles, Ctx x)
         {
+            if (t.Linux) return Lin.Firewall(t).rules;
             var r = Util.Tab("ชื่อกฎ", "ทิศทาง", "การทำงาน", "มีผลตอนนี้", "โปรโตคอล", "พอร์ต", "IP อีกฝั่ง", "โปรไฟล์", "โปรแกรม / Service", "ที่มา"); var reg = new Reg(t);
             var live = new HashSet<string>(profiles.Where(p => p.Active && p.State == "เปิด").Select(p => p.Name));
             foreach (var (key, from) in new[] { (FwLocal, "ในเครื่อง"), (@"SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules", "Group Policy"), (FwRoot + @"Mdm\FirewallRules", "MDM") })
