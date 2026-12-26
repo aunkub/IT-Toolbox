@@ -42,11 +42,15 @@ T 'driver: roll back' {
     "[Version]`r`nSignature=`"`$WINDOWS NT`$`"`r`nClass=System`r`nClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}`r`nProvider=%P%`r`nCatalogFile=ittb.cat`r`nDriverVer=0$v/01/2024,$v.0.0.0`r`nPnpLockdown=1`r`n[Manufacturer]`r`n%P%=M,NTamd64`r`n[M.NTamd64]`r`n%D%=Inst,Root\ITTBDemo`r`n[Inst.NT]`r`n[Inst.NT.Services]`r`nAddService=,2`r`n[Strings]`r`nP=`"ITTB`"`r`nD=`"ITTB Demo Device`"`r`n" | Set-Content "$dir\ittb.inf" -Encoding ASCII
     $o = & $cat.FullName "/driver:$dir" /os:10_X64; if ($LASTEXITCODE) { throw "inf2cat $o" }; $g = Set-AuthenticodeSignature "$dir\ittb.cat" $c; if ($g.Status -ne 'Valid') { throw "sign $($g.StatusMessage)" }
   }
-  function Ver { ($U::Drivers($me) | Where-Object Device -eq 'ITTB Demo Device').Version }
+  # Windows เองบอกเวอร์ชันทันที ส่วน WMI ที่โปรแกรมอ่านอาจตามมาช้า: รอจนตรงกัน
+  function Ver { $real = (Get-PnpDevice | Where-Object HardwareID -contains 'Root\ITTBDemo' | Get-PnpDeviceProperty DEVPKEY_Device_DriverVersion).Data; for ($k = 0; $k -lt 20; $k++) { $a = ($U::Drivers($me) | Where-Object HardwareId -eq 'Root\ITTBDemo').Version; if ($a -eq $real) { if ($k) { Write-Host "      WMI caught up after $k s" }; return $real }; Start-Sleep 1 }; throw "app '$a' windows '$real' $(Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceID -like 'ROOT\*' | ForEach-Object { "$($_.DeviceName)=$($_.HardwareID)=$($_.DriverVersion);" })" }
   $o = & $dev.FullName install "$env:TEMP\ittbdrv1\ittb.inf" 'Root\ITTBDemo'; if ((Ver) -ne '1.0.0.0') { throw "v1: $(Ver) $o" }; $o = & $dev.FullName update "$env:TEMP\ittbdrv2\ittb.inf" 'Root\ITTBDemo'; if ((Ver) -ne '2.0.0.0') { throw "v2: $(Ver) $o" }
-  $i = ($U::Drivers($me) | Where-Object Device -eq 'ITTB Demo Device').InstanceId; $m = $U::RollbackDriver($i); $now = Ver; $null = & $dev.FullName remove 'Root\ITTBDemo'; if ($now -ne '1.0.0.0') { throw "after rollback $now" }; "1.0 -> 2.0 -> $now  $m"
+  $i = ($U::Drivers($me) | Where-Object HardwareId -eq 'Root\ITTBDemo').InstanceId; $m = $U::RollbackDriver($i); $now = Ver; $null = & $dev.FullName remove 'Root\ITTBDemo'; if ($now -ne '1.0.0.0') { throw "after rollback $now" }; "1.0 -> 2.0 -> $now  $m"
 }
 if ($env:UNDO_KB) { T 'Windows Update: remove one' { # ช้าและต้องรีสตาร์ต จึงทำเป็นอย่างสุดท้าย
-  $h = $U::History($me, $x).Select("[_undo] LIKE 'kb%'", '[เมื่อ] DESC'); if (!$h) { return 'Windows lists nothing removable' }; $k = $h[0]; $p = "$($k['_undo'])".Split("`t")[1]
-  try { $m = $U::Undo($me, $k['_undo'], $x) } catch { $m = 'refused: ' + $_.Exception.InnerException.Message }; "$($k['รายการ']) $($k['เปลี่ยนแปลง'])  $m  state=$((dism /online /english /get-packageinfo "/packagename:$p" | Select-String '^State').Line)" } }
+  $h = $U::History($me, $x).Select("[_undo] LIKE 'kb%'", '[เมื่อ] DESC'); if (!$h) { return 'Windows lists nothing removable' }; 
+  foreach ($k in $h) {
+    $p = "$($k['_undo'])".Split("`t")[1]; $ok = $true; try { $m = $U::Undo($me, $k['_undo'], $x) } catch { $ok = $false; $m = 'refused: ' + $_.Exception.InnerException.Message }
+    $st = (dism /online /english /get-packageinfo "/packagename:$p" | Select-String '^State').Line; "`n      $($k['รายการ']) $($k['เปลี่ยนแปลง'])  $m  $st"; if ($ok) { if ($st -match 'Installed') { throw 'still installed' }; return }
+  } } }
 exit $bad

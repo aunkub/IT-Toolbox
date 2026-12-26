@@ -134,7 +134,7 @@ namespace ITToolbox
             foreach (var p in DismList(o))
             {
                 var kb = Regex.Match(p.id, @"KB\d+").Value; if (kb == "") kb = Regex.Match(string.Join("\n", Tool("dism.exe", "/online /english /get-packageinfo /packagename:" + p.id, x).lines), @"KB\d+").Value; // RollupFix เก็บเลข KB ไว้ในรายละเอียด
-                r.Add((p.id, (p.id.Contains("DotNet") ? "อัปเดตรวม .NET Framework" : p.id.Contains("RollupFix") ? "อัปเดตรวมของ Windows" : p.type.Contains("Security") ? "อัปเดตความปลอดภัย" : "อัปเดต Windows") + " " + p.id.Split('~').Last(), kb, p.state, p.time));
+                r.Add((p.id, (p.id.Contains("DotNet") ? "อัปเดตรวม .NET Framework" : p.id.Contains("RollupFix") ? "อัปเดตรวมของ Windows" : p.type.Contains("Security") ? "อัปเดตความปลอดภัย" : "อัปเดต Windows") + $" ({p.id.Split('~').Last()})", kb, p.state, p.time));
             }
             return r;
         }
