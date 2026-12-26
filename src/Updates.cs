@@ -237,7 +237,7 @@ namespace ITToolbox
         }
         /// <summary>เวอร์ชันที่ติดตั้งอยู่จริงตาม winget</summary>
         public static string Installed(string id, Ctx x) => Run($"list --id {Id(id)} -e" + Quiet, x).lines.Select(l => Regex.Match(l, @"\s" + Regex.Escape(id) + @"\s+((?:[<>] )?\S+)")).Where(m => m.Success).Select(m => m.Groups[1].Value).FirstOrDefault() ?? "";
-        static void Fail(int code, List<string> l) { if (code != 0 && (uint)code != 0x8A150109 && code != 3010) throw new UserError($"{l.LastOrDefault(s => s.Trim() != "")?.Trim()} (0x{code:X8})"); } // 0x8A150109 = สำเร็จแต่ต้องรีสตาร์ต
+        internal static void Fail(int code, List<string> l) { if ((uint)code == 0x80190194) throw new UserError("ผู้พัฒนาย้ายหรือลบไฟล์ที่ winget ชี้ไปแล้ว โปรแกรมเดิมไม่เปลี่ยนแปลง ใช้ปุ่ม \"หน้าดาวน์โหลด\" แทน หรือลองใหม่ภายหลัง (404)"); if (code != 0 && (uint)code != 0x8A150109 && code != 3010) throw new UserError($"{l.LastOrDefault(s => s.Trim() != "")?.Trim()} (0x{code:X8})"); } // 0x8A150109 = สำเร็จแต่ต้องรีสตาร์ต
         public static string Upgrade(Upd u, Ctx x)
         {
             var (code, l) = Run($"upgrade --id {Id(u.Id)} -e --include-unknown" + Silent, x); Fail(code, l); var now = Installed(u.Id, x); if (u.From != "ไม่ทราบ" && now == u.From) throw new UserError("ตัวติดตั้งทำงานจบ แต่เวอร์ชันยังเป็น " + now);

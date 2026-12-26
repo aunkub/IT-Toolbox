@@ -85,6 +85,7 @@ namespace ITToolbox
             {
                 var w = Winget.Parse(new[] { "   - ", "Name                       Id                      Version     Available   Source", "-----", "7-Zip 23.01 (x64)          7zip.7zip               23.01       26.06       winget", "Microsoft Visual C++ 2015… Microsoft.VCRedist.2015… < 14.0.1    14.50.3     winget", "2 upgrades available." });
                 Eq(string.Join(";", w.Select(i => $"{i.name}|{i.id}|{i.from}|{i.to}")), "7-Zip 23.01 (x64)|7zip.7zip|23.01|26.06;Microsoft Visual C++ 2015…|Microsoft.VCRedist.2015…|< 14.0.1|14.50.3", "winget");
+                string f = ""; try { Winget.Fail(unchecked((int)0x80190194), new List<string> { "0x80190194 : Not found (404)." }); } catch (UserError e) { f = e.Message; } Is(f.Contains("หน้าดาวน์โหลด"), "ลิงก์ของ winget เสีย"); Winget.Fail(3010, new List<string>());
                 string[] P(string id, string st) => new[] { "Package Identity : " + id, "State : " + st, "Release Type : Security Update", "Install Time : 12/9/2025 1:02 PM", "" }; var d = Updates.DismList(P("Package_for_RollupFix~31bf3856ad364e35~amd64~~20348.4529.1.9", "Installed").Concat(P("Package_for_ServicingStack_4520~31bf~amd64~~20348.4520.1.1", "Installed")).Concat(P("OpenSSH-Client-Package~31bf~amd64~~10.0.1", "Installed")).Concat(P("Package_for_KB5012170~31bf~amd64~~1.0", "Superseded")));
                 Eq(d.Count, 1, "ถอนได้เฉพาะอัปเดตที่ใช้อยู่"); Eq(d[0].time, new DateTime(2025, 12, 9, 13, 2, 0), "วันที่"); return "";
             });
