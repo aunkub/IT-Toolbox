@@ -117,7 +117,7 @@ echo @@boot; [ -e /run/reboot-required ] && echo yes; needs-restarting -r >/dev/
             }
             return r;
         }
-        /// <summary>อ่าน /proc สองครั้งห่างกัน 1 วินาที: % CPU เทียบกับทั้งเครื่อง เหมือน Task Manager</summary>
+        /// <summary>อ่าน /proc สองครั้งห่างกัน 1 วินาที: % CPU เทียบกับทั้งเครื่อง เหมือน Task Manager; โปรแกรมที่เพิ่งเปิดระหว่างวัดเริ่มนับจาก 0</summary>
         static DataTable Processes(Target t)
         {
             const string stat = "cat /proc/[0-9]*/stat 2>/dev/null"; var p = Read(t, $"echo @@n; nproc; getconf PAGESIZE; getconf CLK_TCK; echo @@a; {stat}; cut -d' ' -f1 /proc/uptime | sed 's/^/up /'; sleep 1; echo @@b; {stat}; cut -d' ' -f1 /proc/uptime | sed 's/^/up /'; echo @@args; ps -eo pid=,user:32=,args= -ww");
@@ -125,7 +125,7 @@ echo @@boot; [ -e /run/reboot-required ] && echo yes; needs-restarting -r >/dev/
             double Up(string k) => N(p[k].Where(l => l.StartsWith("up ")).Select(l => l.Substring(3)).LastOrDefault()); var a = Get("a"); var b = Get("b"); double span = Math.Max(.2, Up("b") - Up("a")) * Math.Max(1, N(p.One("n", 2))) * Math.Max(1, N(p.One("n"))), page = Math.Max(1, N(p.One("n", 1)));
             var args = p["args"].Select(l => Regex.Match(l, @"^\s*(\d+)\s+(\S+)\s+(.*)$")).Where(m => m.Success).GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => (user: g.First().Groups[2].Value, cmd: g.First().Groups[3].Value));
             var r = Util.Tab("โปรแกรม", "PID:i", "CPU (%):n", "หน่วยความจำ (MB):n", "Threads:i", "ผู้ใช้", "ไฟล์");
-            foreach (var i in b) if (args.TryGetValue(i.Key, out var c) && !c.cmd.Contains("ITTB_SSH=") && !c.cmd.Contains("@@args")) r.Rows.Add(i.Value.name, (long)N(i.Key), a.TryGetValue(i.Key, out var o) ? Math.Round(Math.Max(0, i.Value.cpu - o.cpu) * 100 / span, 1) : 0, Util.Mb(i.Value.rss * page), i.Value.threads, c.user, c.cmd.Length > 500 ? c.cmd.Substring(0, 500) : c.cmd);
+            foreach (var i in b) if (args.TryGetValue(i.Key, out var c) && !c.cmd.Contains("ITTB_SSH=") && !c.cmd.Contains("@@args")) r.Rows.Add(i.Value.name, (long)N(i.Key), Math.Round(Math.Max(0, i.Value.cpu - (a.TryGetValue(i.Key, out var o) ? o.cpu : 0)) * 100 / span, 1), Util.Mb(i.Value.rss * page), i.Value.threads, c.user, c.cmd.Length > 500 ? c.cmd.Substring(0, 500) : c.cmd);
             r.DefaultView.Sort = "[หน่วยความจำ (MB)] DESC"; return r;
         }
         public static List<App> Packages(Target t) => Ssh.Run(t, @"if command -v dpkg-query >/dev/null; then dpkg-query -W -f '${db:Status-Abbrev}\t${binary:Package}\t${Version}\t${Installed-Size}\t${Maintainer}\t${binary:Summary}\n' | grep '^.i' | while IFS='	' read -r s p v z m d; do f=/var/lib/dpkg/info/$p.list; [ -e ""$f"" ] || f=/var/lib/dpkg/info/${p%%:*}.list; printf '%s\t%s\t%s\t%s\t%s\n' ""$p"" ""$v"" ""$z"" ""$m"" ""$d""; done; echo @@when; cd /var/lib/dpkg/info && stat -c '%Y %n' *.list
