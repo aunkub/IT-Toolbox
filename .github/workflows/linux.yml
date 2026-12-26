@@ -35,14 +35,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: "${{ matrix.name }}", path: img }
       - run: dotnet build src -c Release -v q; if ($LASTEXITCODE) { exit 1 }; dotnet build test/linux/check.csproj -c Release -v q; exit $LASTEXITCODE
-      - run: |
-          $env:WSL_UTF8 = 1; $env:PW = 'Test-1234'; $n = '${{ matrix.name }}'; New-Item -ItemType Directory -Force C:\wsl | Out-Null; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+      - name: start
+        timeout-minutes: 3
+        run: |
+          $env:WSL_UTF8 = 1; $n = '${{ matrix.name }}'; New-Item -ItemType Directory -Force C:\wsl | Out-Null; [Console]::OutputEncoding = [Text.Encoding]::UTF8
           wsl --import $n C:\wsl\$n "$pwd\img\$n.tar.gz" --version 2
-          $keep = Start-Process wsl "-d $n -u root -- sleep 1500" -PassThru -WindowStyle Hidden; Start-Sleep 12
-          $ip = (wsl -d $n -u root -- hostname -I).Trim().Split(' ')[0]; "$n $ip"
-          & (Get-ChildItem test/linux/bin -Recurse -Filter check.exe | Select-Object -First 1).FullName $ip tester; $bad = $LASTEXITCODE
-          try { .\test\linux\ui.ps1 "$pwd\src\bin\Release\net472\ITToolbox.exe" $ip tester { wsl -d ${{ matrix.name }} -u root -- sh -c $args[0] } } catch { "FAIL  $_"; $bad++ }
-          Stop-Process $keep; exit $bad
+          Start-Process wsl "-d $n -u root -- sleep 1500" -WindowStyle Hidden; Start-Sleep 12
+          $ip = (wsl -d $n -u root -- hostname -I).Trim().Split(' ')[0]; "$n $ip"; "IP=$ip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8; "PW=Test-1234" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: functions
+        timeout-minutes: 6
+        run: '[Console]::OutputEncoding = [Text.Encoding]::UTF8; & (Get-ChildItem test/linux/bin -Recurse -Filter check.exe | Select-Object -First 1).FullName $env:IP tester; exit $LASTEXITCODE'
+      - name: ui
+        if: always() && env.IP != ''
+        timeout-minutes: 8
+        run: $env:WSL_UTF8 = 1; [Console]::OutputEncoding = [Text.Encoding]::UTF8; .\test\linux\ui.ps1 "$pwd\src\bin\Release\net472\ITToolbox.exe" $env:IP tester { wsl -d ${{ matrix.name }} -u root -- sh -c $args[0] }
       - if: always() && matrix.name == 'ubuntu' # ภาพย่อใน log: ดูได้โดยไม่ต้องดาวน์โหลด artifact
         run: |
           Add-Type -AssemblyName System.Drawing
