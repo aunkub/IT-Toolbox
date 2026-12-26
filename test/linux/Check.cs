@@ -57,6 +57,7 @@ static class Check
                 Sh("firewall-cmd --add-port=8443/tcp; firewall-cmd --add-rich-rule='rule family=ipv4 source address=10.9.8.0/24 port port=3306 protocol=tcp accept'"); var (p, s, r) = Lin.Firewall(t); Eq(s, "firewalld", "service"); Eq(r.Select("[พอร์ต]='8443' AND [โปรโตคอล]='TCP'").Length, 1, "8443"); Eq(r.Select("[พอร์ต]='3306' AND [IP อีกฝั่ง]='10.9.8.0/24'").Length, 1, "rich rule"); if (r.Select("[ชื่อกฎ]='ssh' AND [พอร์ต]='22'").Length != 1) throw new Exception("ssh service"); return Show(r, 9);
             }
         });
+        T("firewall after ufw is disabled", () => { if (Sh("command -v ufw; true") == "") return "no ufw here"; var s = Sys.Firewall(t).Item2; Eq(s, "ไม่มี", "service"); return s; });
         T("logs", () =>
         {
             Sh("for i in 1 2 3; do logger -p daemon.err -t ittb-test \"disk /dev/sd$i: No space left on device\"; done; logger -p kern.crit -t ittb-crit 'Out of memory: Killed process 1234 (java)'; logger -p daemon.warning -t ittb-odd 'something odd 77'; sleep 1"); var (r, _) = Lin.Logs(t, 24, true, x);

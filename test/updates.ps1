@@ -43,7 +43,10 @@ T 'driver: roll back' {
     $o = & $cat.FullName "/driver:$dir" /os:10_X64; if ($LASTEXITCODE) { throw "inf2cat $o" }; $g = Set-AuthenticodeSignature "$dir\ittb.cat" $c; if ($g.Status -ne 'Valid') { throw "sign $($g.StatusMessage)" }
   }
   # Windows เองบอกเวอร์ชันทันที ส่วน WMI ที่โปรแกรมอ่านอาจตามมาช้า: รอจนตรงกัน
-  function Ver { $real = (Get-PnpDevice | Where-Object HardwareID -contains 'Root\ITTBDemo' | Get-PnpDeviceProperty DEVPKEY_Device_DriverVersion).Data; for ($k = 0; $k -lt 20; $k++) { $a = ($U::Drivers($me) | Where-Object HardwareId -eq 'Root\ITTBDemo').Version; if ($a -eq $real) { if ($k) { Write-Host "      WMI caught up after $k s" }; return $real }; Start-Sleep 1 }; throw "app '$a' windows '$real' $(Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceID -like 'ROOT\*' | ForEach-Object { "$($_.DeviceName)=$($_.HardwareID)=$($_.DriverVersion);" })" }
+  function Ver { $real = (Get-PnpDevice | Where-Object HardwareID -contains 'Root\ITTBDemo' | Get-PnpDeviceProperty DEVPKEY_Device_DriverVersion).Data; for ($k = 0; $k -lt 20; $k++) { $a = ($U::Drivers($me) | Where-Object HardwareId -eq 'Root\ITTBDemo').Version; if ($a -eq $real) { if ($k) { Write-Host "      WMI caught up after $k s" }; return $real }; Start-Sleep 1 }
+    $q = { "$((Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceID -like 'ROOT\SYSTEM\*' | ForEach-Object { "$($_.DeviceID)=$($_.DeviceName)=$($_.HardwareID)=$($_.DriverVersion)" }) -join '; ')" }
+    $e = "$((Get-CimInstance Win32_PnPEntity | Where-Object DeviceID -like 'ROOT\SYSTEM\*' | ForEach-Object { "$($_.DeviceID)=$($_.Name)=$($_.HardwareID)=$($_.ConfigManagerErrorCode)" }) -join '; ')"; $q1 = & $q; Get-Process WmiPrvSE | Stop-Process -Force; Start-Sleep 2; $q2 = & $q
+    throw "app '$a' windows '$real' entity[$e] signed[$q1] signed after WMI restart[$q2]" }
   $o = & $dev.FullName install "$env:TEMP\ittbdrv1\ittb.inf" 'Root\ITTBDemo'; if ((Ver) -ne '1.0.0.0') { throw "v1: $(Ver) $o" }; $o = & $dev.FullName update "$env:TEMP\ittbdrv2\ittb.inf" 'Root\ITTBDemo'; if ((Ver) -ne '2.0.0.0') { throw "v2: $(Ver) $o" }
   $i = ($U::Drivers($me) | Where-Object HardwareId -eq 'Root\ITTBDemo').InstanceId; $m = $U::RollbackDriver($i); $now = Ver; $null = & $dev.FullName remove 'Root\ITTBDemo'; if ($now -ne '1.0.0.0') { throw "after rollback $now" }; "1.0 -> 2.0 -> $now  $m"
 }

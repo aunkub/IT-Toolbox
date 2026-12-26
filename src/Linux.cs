@@ -229,18 +229,21 @@ echo @@ufw; ufw status verbose 2>/dev/null; echo @@ipt; iptables-save 2>/dev/nul
             }
             foreach (var (part, v) in new[] { ("ipt", "IPv4"), ("ip6", "IPv6") })
             {
-                var table = ""; foreach (var l in p[part])
+                var table = ""; var live = new HashSet<string> { "INPUT" }; var jumps = p[part].SkipWhile(l => l != "*filter").TakeWhile(l => l != "COMMIT").Select(l => Regex.Match(l, @"^-A (\S+).*? -[jg] (\S+)")).Where(m => m.Success).Select(m => (chain: m.Groups[1].Value, to: m.Groups[2].Value)).ToList();
+                while (jumps.Count(j => live.Contains(j.chain) && live.Add(j.to)) > 0) { } // chain ที่ INPUT ไปถึง: ufw ที่ปิดแล้วทิ้ง chain ว่างไว้ ไม่นับว่ามี Firewall
+                foreach (var l in p[part])
                 {
-                    if (l.StartsWith("*")) { table = l.Substring(1); continue; } if (table != "filter") continue; var w = Words(l); if (l.StartsWith(":INPUT")) { if (p[part].Any(i => i.StartsWith("-A INPUT")) || At(w, 1) != "ACCEPT") Prof("iptables " + v, At(w, 1) == "DROP", "ค่าเริ่มต้นของ INPUT"); continue; }
+                    if (l.StartsWith("*")) { table = l.Substring(1); continue; } if (table != "filter") continue; var w = Words(l); if (l.StartsWith(":INPUT")) { if (live.Overlaps(new[] { "ACCEPT", "DROP", "REJECT" }) || At(w, 1) != "ACCEPT") Prof("iptables " + v, At(w, 1) == "DROP" || p[part].Any(i => Regex.IsMatch(i, "^-A INPUT -j (DROP|REJECT)")), "ค่าเริ่มต้นของ INPUT"); continue; }
                     if (!l.StartsWith("-A ")) continue; string G(string rx) => Regex.Match(l, rx).Groups[1].Value; var chain = At(w, 1); var ip = G(chain == "OUTPUT" ? @"-d (\S+)" : @"-s (\S+)");
-                    Add(G("--comment \"([^\"]*)\"") is var c && c != "" ? c : l.Substring(3), chain == "INPUT" ? "ขาเข้า" : chain == "OUTPUT" ? "ขาออก" : "chain " + chain, Act(G(@"-j (\S+)")), G(@"-p (\S+)").ToUpper(), G(@"--dports? (\S+)"), ip, "iptables", G(@"-j (\S+)"), "iptables " + v);
+                    Add(G("--comment \"([^\"]*)\"") is var c && c != "" ? c : l.Substring(3), chain == "INPUT" ? "ขาเข้า" : chain == "OUTPUT" ? "ขาออก" : "chain " + chain, Act(G(@"-j (ACCEPT|DROP|REJECT)(?:\s|$)")), G(@"-p (\S+)").ToUpper(), G(@"--dports? (\S+)"), ip, "iptables", G(@"-j (\S+)"), "iptables " + v);
                 }
             }
             if (list.Count == 0)
             {
-                string chain = "", dir = ""; foreach (var l in p["nft"].Select(l => l.Trim()))
+                string chain = "", dir = ""; bool ipt = false; foreach (var l in p["nft"].Select(l => l.Trim()))
                 {
-                    if (l.StartsWith("table ")) { chain = ""; continue; } if (l.StartsWith("chain ")) { chain = l.Substring(6).TrimEnd(' ', '{'); dir = "chain " + chain; continue; } if (l == "}" || chain == "") continue; var h = Regex.Match(l, @"type (\S+) hook (\w+).*?(?:policy (\w+))?;?$");
+                    if (l.StartsWith("table ")) { chain = ""; ipt = Regex.IsMatch(l, "^table ip6? filter ") && p["ipt"].Contains("*filter"); continue; } if (ipt) continue; // ตารางเดียวกับที่ iptables แสดงแล้ว
+                    if (l.StartsWith("chain ")) { chain = l.Substring(6).TrimEnd(' ', '{'); dir = "chain " + chain; continue; } if (l == "}" || chain == "") continue; var h = Regex.Match(l, @"type (\S+) hook (\w+).*?(?:policy (\w+))?;?$");
                     if (h.Success) { dir = h.Groups[1].Value != "filter" ? "" : h.Groups[2].Value == "input" ? "ขาเข้า" : h.Groups[2].Value == "output" ? "ขาออก" : "ส่งต่อ"; if (dir == "ขาเข้า") Prof("nftables: " + chain, Regex.IsMatch(l, "policy drop"), "ค่าเริ่มต้นของ chain"); continue; }
                     if (dir != "") Add(Regex.Replace(l, @"counter packets \d+ bytes \d+ ?", ""), dir, Act(l), Regex.Match(l, @"\b(tcp|udp|icmp|icmpv6)\b").Value.ToUpper(), Regex.Match(l, @"dport (\{[^}]*\}|\S+)").Groups[1].Value, Regex.Match(l, @"saddr (\{[^}]*\}|\S+)").Groups[1].Value, "nftables", "", "nftables");
                 }
