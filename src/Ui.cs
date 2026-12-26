@@ -27,7 +27,7 @@ namespace ITToolbox
         static PillConverter()
         {
             void A(Color c, string s) { foreach (var k in s.Split('|')) Map[k] = c; }
-            A(Iso.Red, "วิกฤต|ข้อผิดพลาด|Closed|ปิด|ปิดใช้งาน|ไม่สำเร็จ|สถานะต่างกัน|บล็อก"); A(Iso.Amber, "คำเตือน|ตรวจสอบ|Filtered|TimeWait|CloseWait|ข้าม|แก้ไข|เริ่มแบบต่างกัน"); A(Iso.Green, "Open|เปิด|Listen|พร้อม|Running|OK|ใช้งาน|สำเร็จ|ลบแล้ว|สร้างใหม่|เหมือนกัน|อนุญาต"); A(Iso.Cyan, "Established|กำลังทำงาน");
+            A(Iso.Red, "วิกฤต|ข้อผิดพลาด|Closed|ปิด|ปิดใช้งาน|ไม่สำเร็จ|สถานะต่างกัน|บล็อก|จำเป็น|Failed|ไม่มีไดรเวอร์"); A(Iso.Amber, "เมื่อมีปัญหา|ย้อนกลับแล้ว|รอรีสตาร์ต|คำเตือน|ตรวจสอบ|Filtered|TimeWait|CloseWait|ข้าม|แก้ไข|เริ่มแบบต่างกัน"); A(Iso.Green, "Open|เปิด|Listen|พร้อม|Running|OK|ใช้งาน|สำเร็จ|ลบแล้ว|สร้างใหม่|เหมือนกัน|อนุญาต|แนะนำ|ใช่"); A(Iso.Cyan, "Established|กำลังทำงาน");
         }
         public object Convert(object v, Type t, object p, CultureInfo c)
         {
@@ -125,6 +125,8 @@ namespace ITToolbox
         public static void Info(string title, string text, string art = "logs") => Show(title, Body(text), art, "ตกลง", null, false, 580);
         public static bool Custom(string title, UIElement body, string ok, string art, string cancel = "ยกเลิก") => Show(title, body, art, ok, cancel, false, 900);
 
+        /// <summary>เปิดได้เฉพาะลิงก์เว็บ เพราะข้อความอาจมาจากเครื่องอื่นหรือผู้พัฒนาแอป</summary>
+        public static bool Link(string s) => System.Text.RegularExpressions.Regex.IsMatch(s, @"^https?://\S+$");
         public static void Row(DataRowView r)
         {
             var s = new StackPanel();
@@ -133,7 +135,7 @@ namespace ITToolbox
                 if (c.ColumnName.StartsWith("_") || c.DataType == typeof(bool)) continue;
                 var v = r[c.ColumnName]; var str = v is DateTime d ? d.ToString("yyyy-MM-dd HH:mm:ss") : v is double n ? n.ToString("N2") : v.ToString(); if (str == "") continue;
                 var t = UI.Text(c.ColumnName, 12, UI.Br("Mute")); t.Margin = new Thickness(0, 10, 0, 3); s.Children.Add(t);
-                if (str.StartsWith("https://")) { var b = UI.Btn("เปิดเอกสาร Microsoft Learn", () => UI.Open(str), "Ghost"); b.HorizontalAlignment = HorizontalAlignment.Left; s.Children.Add(b); }
+                if (Link(str)) { var b = UI.Btn(c.ColumnName == "หน้าดาวน์โหลด" ? "เปิดหน้าดาวน์โหลด" : "เปิดเอกสารอ้างอิง", () => UI.Open(str), "Ghost"); b.HorizontalAlignment = HorizontalAlignment.Left; s.Children.Add(b); }
                 else s.Children.Add(Body(str));
             }
             Show("รายละเอียด", s, "changes", "ปิด", null, false, 700);
@@ -146,8 +148,8 @@ namespace ITToolbox
         public readonly DataGrid Grid; readonly TextBlock _count, _note = UI.Text("", 13.5, new SolidColorBrush(Iso.Cyan), true); readonly WrapPanel _filters = new WrapPanel(); readonly TextBox _find; readonly StackPanel _empty; readonly TextBlock _emptyText;
         readonly DockPanel _bar = new DockPanel { Margin = new Thickness(12, 10, 12, 8) };
         public DataTable Table; public string Title = "report"; public Action<DataRowView> OnOpen = Dlg.Row, OnToggle;
-        static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง", "ผลเทียบ", "การทำงาน" }
-            , Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข" }, Picks = new HashSet<string>(Pills) { "เริ่มแบบ", "ทิศทาง", "มีผลตอนนี้" }; // คอลัมน์ที่มีช่องเลือกกรอง
+        static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง", "ผลเทียบ", "การทำงาน", "ความจำเป็น" }
+            , Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข" }, Picks = new HashSet<string>(Pills) { "เริ่มแบบ", "ทิศทาง", "มีผลตอนนี้", "ชนิด", "ช่องทาง", "ย้อนกลับได้" }; // คอลัมน์ที่มีช่องเลือกกรอง
         /// <summary>สรุปหนึ่งบรรทัดเหนือตาราง ติดไปกับรายงาน HTML ด้วย (Set ล้างค่าเดิม)</summary>
         public string Note { get => _note.Text; set { _note.Text = value; _note.Visibility = value == "" ? Visibility.Collapsed : Visibility.Visible; } }
 

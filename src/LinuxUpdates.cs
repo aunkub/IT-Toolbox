@@ -20,6 +20,7 @@ namespace ITToolbox
         {
             x.Say($"ให้ {t.Host} ตรวจหาอัปเดต"); var p = new Lin.Parts(Ssh.Run(t, @"if command -v apt-get >/dev/null; then
 echo @@apt; echo 1; apt-get -q update >/dev/null 2>/tmp/ittb.$$; echo @@err; grep -E '^[EW]:' /tmp/ittb.$$; rm -f /tmp/ittb.$$; echo @@hold; apt-mark showhold
+echo @@sec; apt list --upgradable 2>/dev/null | sed -nE 's#^([^/]+)/.*#\1#p' | sort -u | xargs -r apt-cache policy 2>/dev/null | awk '/^[^ ]/{n=$1; s=1} /^ \*\*\*/{s=0} s && /security/{sub("":$"","""",n); print n}' | sort -u
 echo @@list; apt list --upgradable 2>/dev/null | grep upgradable; echo @@show; apt list --upgradable 2>/dev/null | sed -nE 's#^([^/]+)/[^ ]+ ([^ ]+) .*#\1=\2#p' | sort -u | xargs -r apt-cache show 2>/dev/null | sed 's/^$/@/'
 elif command -v dnf >/dev/null; then
 echo @@dnf; echo 1; echo @@show; dnf -q --refresh info --upgrades 2>/tmp/ittb.$$ | sed 's/^$/@/'; echo @@err; tail -n 5 /tmp/ittb.$$; rm -f /tmp/ittb.$$; echo @@sec; { dnf -q updateinfo list --security || dnf -q advisory list --security; } 2>/dev/null; echo @@now; rpm -qa --qf '%{NAME}.%{ARCH}\t%{EVR}\n'
@@ -52,22 +53,22 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
         /// <summary>บรรทัดของ apt list: ชื่อ/ที่มา เวอร์ชันใหม่ arch [upgradable from: เวอร์ชันเดิม]</summary>
         public static List<Upd> AptList(Lin.Parts p)
         {
-            var show = Stanzas(p["show"], @"^([A-Za-z][\w-]*): ?(.*)$").GroupBy(d => Of(d, "Package") + "=" + Of(d, "Version")).ToDictionary(g => g.Key, g => g.First()); var hold = new HashSet<string>(p["hold"]);
+            var show = Stanzas(p["show"], @"^([A-Za-z][\w-]*): ?(.*)$").GroupBy(d => Of(d, "Package") + "=" + Of(d, "Version")).ToDictionary(g => g.Key, g => g.First()); HashSet<string> hold = new HashSet<string>(p["hold"]), sec = new HashSet<string>(p["sec"]); // รวมเวอร์ชันคั่นกลางที่แก้ช่องโหว่ แม้เวอร์ชันล่าสุดจะไม่ใช่
             return p["list"].Select(l => Regex.Match(l, @"^([^/]+)/(\S+) (\S+) (\S+) \[upgradable from: ([^\]]+)\]")).Where(m => m.Success).Select(m =>
             {
                 string n = m.Groups[1].Value; var d = show.TryGetValue(n + "=" + m.Groups[3].Value, out var v) ? v : new Dictionary<string, string>(); var text = Of(d, "Description").Split(new[] { '\n' }, 2); var sect = Of(d, "Section").Split('/').Last();
-                var u = Make(n, m.Groups[5].Value, m.Groups[3].Value, Regex.IsMatch(m.Groups[2].Value, "security", RegexOptions.IgnoreCase), text[0], text.Length > 1 ? text[1] : "", Of(d, "Homepage"), Lin.N(Of(d, "Size")), Regex.IsMatch(Of(d, "Priority"), "required|important|standard") || Regex.IsMatch(sect, "^(libs|oldlibs|kernel|admin|base|shells|perl|python|devel|libdevel)$"));
+                var u = Make(n, m.Groups[5].Value, m.Groups[3].Value, sec.Contains(n), text[0], text.Length > 1 ? text[1] : "", Of(d, "Homepage"), Lin.N(Of(d, "Size")), Regex.IsMatch(Of(d, "Priority"), "required|important|standard") || Regex.IsMatch(sect, "^(libs|oldlibs|kernel|admin|base|shells|perl|python|devel|libdevel)$"));
                 if (hold.Contains(n)) u.Why += " (ผู้ดูแลล็อกเวอร์ชันนี้ไว้ด้วย apt-mark hold)"; return u;
             }).ToList();
         }
         public static List<Upd> DnfList(Lin.Parts p)
         {
-            var now = p["now"].Select(l => l.Split('\t')).Where(f => f.Length == 2).GroupBy(f => f[0]).ToDictionary(g => g.Key, g => g.Last()[1]); var sec = new HashSet<string>(p["sec"].Select(l => Regex.Replace(l.Trim().Split(' ').Last(), @"-\d+:", "-")));
+            var now = p["now"].Select(l => l.Split('\t')).Where(f => f.Length == 2).GroupBy(f => f[0]).ToDictionary(g => g.Key, g => g.Last()[1]); var sec = new HashSet<string>(p["sec"].Select(l => Regex.Replace(l.Trim().Split(' ').Last(), @"-[^-]+-[^-]+\.([^.]+)$", ".$1")));
             double Bytes(string s) { var m = Regex.Match(s, @"([\d.]+) ?([kKMG]?)"); return Lin.N(m.Groups[1].Value) * (m.Groups[2].Value.ToUpper() == "G" ? Util.GB : m.Groups[2].Value.ToUpper() == "M" ? Util.MB : m.Groups[2].Value == "" ? 1 : 1024); }
             return Stanzas(p["show"], @"^([A-Za-z ]*?) *: ?(.*)$").Where(d => Of(d, "Version") != "").Select(d =>
             {
                 string n = Of(d, "Name"), a = Of(d, "Architecture"), vr = Of(d, "Version") + "-" + Of(d, "Release"), key = n + "." + a, e = Of(d, "Epoch"); if (!now.TryGetValue(key, out var old)) old = "";
-                return Make(n, Regex.Replace(old, @"^(\(none\)|0):", ""), (e == "" || e == "0" ? "" : e + ":") + vr, sec.Contains($"{n}-{vr}.{a}"), Of(d, "Summary"), Of(d, "Description"), Of(d, "URL"), Bytes(Of(d, "Download size") is var s && s != "" ? s : Of(d, "Size")), n.StartsWith("lib") || n.EndsWith("-libs"));
+                return Make(n, Regex.Replace(old, @"^(\(none\)|0):", ""), (e == "" || e == "0" ? "" : e + ":") + vr, sec.Contains(key), Of(d, "Summary"), Of(d, "Description"), Of(d, "URL"), Bytes(Of(d, "Download size") is var s && s != "" ? s : Of(d, "Size")), n.StartsWith("lib") || n.EndsWith("-libs"));
             }).GroupBy(u => u.Name).Select(g => g.Last()).ToList();
         }
         /// <summary>เฉพาะรายการแก้ไขที่ใหม่กว่าเวอร์ชันในเครื่อง</summary>
@@ -79,25 +80,25 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
         }
 
         // ---------- อัปเดต ----------
-        public class Plan { public string Stamp; public List<(string name, string from, string to)> Changes = new List<(string, string, string)>(); public List<string> Missing = new List<string>(), Removed = new List<string>(); }
+        public class Plan { public string Stamp; public List<(string name, string from, string to)> Changes = new List<(string, string, string)>(); public List<string> Missing = new List<string>(), Added = new List<string>(), Removed = new List<string>(); }
         /// <summary>คำนวณสิ่งที่จะเปลี่ยนจริง (รวมแพ็กเกจที่พ่วงมา) และเก็บแพ็กเกจเวอร์ชันเดิมไว้ ยังไม่อัปเดตอะไร</summary>
         public static Plan Prepare(Target t, IEnumerable<string> packages, Ctx x)
         {
             var plan = new Plan { Stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss") }; var n = Names(packages); x.Say("คำนวณและเก็บแพ็กเกจเวอร์ชันเดิม");
             var p = new Lin.Parts(Ssh.Run(t, $"D={Root}/{plan.Stamp}; umask 077; mkdir -p $D/old $D/new; ls -1d {Root}/2*/ | sort -r | tail -n +{int.Parse(Keep) + 1} | xargs -r rm -rf; cd $D/old\nif command -v apt-get >/dev/null; then\n" + Apt + $"echo \"$G --only-upgrade install {n}\" > $D/cmd\n$G -s --only-upgrade install {n} > $D/sim 2>&1 || {{ echo @@fail; tail -n 12 $D/sim; exit 0; }}\n" + SaveDeb + $@"
 echo @@remove; sed -nE 's/^Remv ([^ ]+).*/\1/p' $D/sim
-sed -nE 's/^Inst ([^ ]+) \[([^]]+)\] \(([^ ]+) .*/\1 \2 \3/p' $D/sim > $D/info
+sed -nE 's/^Inst ([^ ]+) \[([^]]+)\] \(([^ ]+) .*/\1 \2 \3/p' $D/sim > $D/info; sed -nE 's/^Inst ([^ ]+) \(.*/\1/p' $D/sim > $D/added
 need=$(cut -d' ' -f1 $D/info | xargs -r dpkg-query -W -f '${{Installed-Size}}\n' | awk '{{s+=$1}} END {{print s*2+51200}}'); have=$(df -Pk $D | awk 'NR==2{{print $4}}'); [ ""$have"" -gt ""$need"" ] || {{ echo @@fail; echo ""พื้นที่ว่างใน /var ไม่พอสำหรับเก็บแพ็กเกจเดิม (ต้องการ $((need/1024)) MB)""; exit 0; }}
-echo @@miss; while read -r p v w; do save ""$p"" ""$v"" >/dev/null 2>&1 || echo ""$p $v""; done < $D/info
+echo @@miss; while read -r p v w; do save ""$p"" ""$v"" >/dev/null 2>&1 </dev/null || echo ""$p $v""; done < $D/info
 else
 printf '%s\n' ""dnf -y upgrade {n}"" > $D/cmd
 dnf -y upgrade --downloadonly --setopt=destdir=$D/new {n} > $D/sim 2>&1 || {{ echo @@fail; tail -n 12 $D/sim; exit 0; }}
-rpm -qp --qf '%{{NAME}} %{{ARCH}} %{{EVR}}\n' $D/new/*.rpm 2>/dev/null | while read -r p a w; do v=$(rpm -q --qf '%{{EVR}}\n' ""$p.$a"" 2>/dev/null | tail -n 1); case ""$v$p"" in *'not installed'*|kernel*) v=;; esac; case ""$p"" in kernel*) v=;; esac; [ -n ""$v"" ] && echo ""$p $v $w""; done | sed 's/(none)://g' > $D/info
-echo @@miss; while read -r p v w; do r=${{v#*:}}; dnf -y reinstall --downloadonly --setopt=destdir=$D/old ""$p-$v"" >/dev/null 2>&1; ls $D/old/$p-$r.*.rpm >/dev/null 2>&1 || echo ""$p $v""; done < $D/info
+rpm -qp --qf '%{{NAME}} %{{ARCH}} %{{EVR}}\n' $D/new/*.rpm 2>/dev/null | while read -r p a w; do v=$(rpm -q --qf '%{{EVR}}\n' ""$p.$a"" 2>/dev/null | tail -n 1); case ""$v$p"" in *'not installed'*|kernel*) v=;; esac; case ""$p"" in kernel*) v=;; esac; if [ -n ""$v"" ]; then echo ""$p $v $w""; else echo ""$p"" >> $D/added; fi; done | sed 's/(none)://g' > $D/info
+echo @@miss; while read -r p v w; do r=${{v#*:}}; dnf -y reinstall --downloadonly --setopt=destdir=$D/old ""$p-$v"" >/dev/null 2>&1 </dev/null; ls $D/old/$p-$r.*.rpm >/dev/null 2>&1 || echo ""$p $v""; done < $D/info
 fi
-[ -s $D/info ] && : > $D/ready; echo @@info; cat $D/info; true", x, 1800, true));
+echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true", x, 1800, true));
             if (p["fail"].Count > 0) throw new UserError("เครื่องปลายทางอัปเดตชุดนี้ไม่ได้:\n" + string.Join("\n", p["fail"]));
-            plan.Changes = p["info"].Select(l => l.Split(' ')).Where(f => f.Length == 3).Select(f => (f[0], f[1], f[2])).ToList(); plan.Missing = p["miss"]; plan.Removed = p["remove"]; return plan;
+            plan.Changes = p["info"].Select(l => l.Split(' ')).Where(f => f.Length == 3).Select(f => (f[0], f[1], f[2])).ToList(); plan.Missing = p["miss"]; plan.Removed = p["remove"]; plan.Added = p["add"]; return plan;
         }
         /// <summary>หา .deb เดิมจาก cache, จาก repository, หรือสร้างใหม่จากไฟล์ที่ติดตั้งอยู่ (วิธีเดียวกับ dpkg-repack)</summary>
         const string SaveDeb = @"save() {
@@ -135,18 +136,18 @@ fi
         /// <summary>อัปเดตตามแผน แล้วตรวจเวอร์ชันจริงหลังติดตั้ง</summary>
         public static string Apply(Target t, Plan plan, Ctx x)
         {
-            RunJob(t, plan.Stamp, "up", $"eval \"$(cat {Root}/{Stamp(plan.Stamp)}/cmd)\"", x); var now = Versions(t, plan.Changes.Select(c => c.name), x); var bad = plan.Changes.Where(c => !now.TryGetValue(c.name, out var v) || V(v) != V(c.to)).Select(c => c.name).ToList();
-            if (bad.Count > 0) throw new UserError("ติดตั้งจบแล้ว แต่เวอร์ชันไม่เปลี่ยนตามแผน: " + string.Join(", ", bad)); return $"อัปเดตแล้ว {plan.Changes.Count} แพ็กเกจ" + (NeedReboot(t) ? "\nต้องรีสตาร์ตเครื่องปลายทางจึงจะมีผลครบ" : "");
+            RunJob(t, plan.Stamp, "up", $"eval \"$(cat {Root}/{Stamp(plan.Stamp)}/cmd)\"", x); var now = plan.Changes.Count == 0 ? new Dictionary<string, string>() : Versions(t, plan.Changes.Select(c => c.name), x); var bad = plan.Changes.Where(c => !now.TryGetValue(c.name, out var v) || V(v) != V(c.to)).Select(c => c.name).ToList();
+            if (bad.Count > 0) throw new UserError("ติดตั้งจบแล้ว แต่เวอร์ชันไม่เปลี่ยนตามแผน: " + string.Join(", ", bad)); return $"อัปเดตแล้ว {plan.Changes.Count + plan.Added.Count} แพ็กเกจ" + (NeedReboot(t) ? "\nต้องรีสตาร์ตเครื่องปลายทางจึงจะมีผลครบ" : "");
         }
         static bool NeedReboot(Target t) => Ssh.Run(t, "[ -e /run/reboot-required ] && echo yes || { command -v needs-restarting >/dev/null && ! needs-restarting -r >/dev/null 2>&1 && echo yes || echo no; }").Trim() == "yes";
 
         // ---------- ประวัติและย้อนกลับ ----------
         public static DataTable History(Target t, Ctx x)
         {
-            var r = Updates.HistoryTable(); foreach (var b in Regex.Split(Ssh.Run(t, $"for d in $(ls -1d {Root}/2*/ 2>/dev/null); do [ -e $d/up.code ] || continue; echo \"## $(basename $d) $(cat $d/up.code) $(cat $d/back.code 2>/dev/null || echo -) $(ls $d/old/*.deb $d/old/*.rpm 2>/dev/null | wc -l)\"; cat $d/info; done; true", x, 60, true), "^## ", RegexOptions.Multiline).Where(b => b.Trim() != ""))
+            var r = Updates.HistoryTable(); foreach (var b in Regex.Split(Ssh.Run(t, $"for d in $(ls -1d {Root}/2*/ 2>/dev/null); do [ -e $d/up.code ] || continue; echo \"## $(basename $d) $(cat $d/up.code) $(cat $d/back.code 2>/dev/null || echo -) $(ls $d/old/*.deb $d/old/*.rpm 2>/dev/null | wc -l)\"; cat $d/info; sed 's/$/ - ติดตั้งเพิ่ม/' $d/added 2>/dev/null; done; true", x, 60, true), "^## ", RegexOptions.Multiline).Where(b => b.Trim() != ""))
             {
-                var l = b.Split('\n'); var h = l[0].Split(' '); var c = l.Skip(1).Select(i => i.Split(' ')).Where(f => f.Length == 3).ToList(); bool up = h[1] == "0", back = h[2] == "0", all = Lin.N(h[3]) >= c.Count && c.Count > 0;
-                r.Rows.Add(DateTime.ParseExact(h[0], "yyyyMMdd-HHmmss", null), "IT Toolbox", string.Join(", ", c.Select(f => f[0])), string.Join("\n", c.Select(f => $"{f[0]}  {f[1]} → {f[2]}")), back ? "ย้อนกลับแล้ว" : up ? "สำเร็จ" : "ไม่สำเร็จ", !back && all ? "ใช่" : "ไม่", back ? "" : all ? "ใช้แพ็กเกจเดิมที่เก็บไว้ในเครื่องปลายทาง" : "เก็บแพ็กเกจเดิมได้ไม่ครบ", !back && all ? h[0] : "");
+                var l = b.Split('\n'); var h = l[0].Split(' '); var c = l.Skip(1).Select(i => i.Split(' ')).Where(f => f.Length == 3).ToList(); bool up = h[1] == "0", back = h[2] == "0", fresh = c.Any(f => f[1] == "-"), all = Lin.N(h[3]) >= c.Count(f => f[1] != "-") && c.Any(f => f[1] != "-");
+                r.Rows.Add(DateTime.ParseExact(h[0], "yyyyMMdd-HHmmss", null), "IT Toolbox", string.Join(", ", c.Select(f => f[0])), string.Join("\n", c.Select(f => f[1] == "-" ? $"{f[0]}  {f[2]}" : $"{f[0]}  {f[1]} → {f[2]}")), back ? "ย้อนกลับแล้ว" : up ? "สำเร็จ" : "ไม่สำเร็จ", !back && all ? "ใช่" : "ไม่", back ? "" : all ? "ใช้แพ็กเกจเดิมที่เก็บไว้ในเครื่องปลายทาง" + (fresh ? " (แพ็กเกจที่ติดตั้งเพิ่มจะยังอยู่)" : "") : "เก็บแพ็กเกจเดิมได้ไม่ครบ ถ้าเป็น kernel ให้เลือกตัวเดิมที่เมนูตอนเปิดเครื่อง", !back && all ? h[0] : "");
             }
             r.DefaultView.Sort = "[เมื่อ] DESC"; return r;
         }

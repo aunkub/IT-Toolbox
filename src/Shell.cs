@@ -24,7 +24,7 @@ namespace ITToolbox
         readonly TextBlock _title = UI.Text("", 25, Brushes.White, true), _sub = UI.Text("", 13.5, new SolidColorBrush(Iso.C("#D4E3FF"))), _status = UI.Text("พร้อมใช้งาน", 12.5, UI.Br("Mute"));
         readonly Image _art = new Image { Height = 156, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         readonly StackPanel _targetBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0) };
-        public readonly TextBox Host = UI.Box("", 190, "เครื่องนี้"), User = UI.Box("", 170, @"DOMAIN\admin"); public readonly PasswordBox Pass = new PasswordBox { Width = 150, Height = 37 };
+        public readonly TextBox Host = UI.Box("", 175, "เครื่องนี้"), User = UI.Box("", 160, @"DOMAIN\admin"); public readonly PasswordBox Pass = new PasswordBox { Width = 135, Height = 37 }; public readonly ComboBox Os = UI.Combo(130, 0, "Windows", "Linux (SSH)"); static readonly object Asking = new object();
         readonly Border _run = new Border { Width = 170, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Field"), Visibility = Visibility.Hidden, ClipToBounds = true, Margin = new Thickness(14, 0, 14, 0) };
         readonly Button _cancel; CancellationTokenSource _cts;
         public readonly Dictionary<string, string> Names = new Dictionary<string, string>(); // IP → ชื่อเครื่อง จากการสแกนล่าสุด
@@ -40,12 +40,15 @@ namespace ITToolbox
             _cancel = UI.Btn("ยกเลิก", () => _cts?.Cancel(), "Ghost"); _cancel.Padding = new Thickness(12, 3, 12, 3); _cancel.Visibility = Visibility.Hidden;
 
             var root = new Grid(); root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) }); root.ColumnDefinitions.Add(new ColumnDefinition()); root.Children.Add(Side());
+            Os.SelectionChanged += (o, e) => { bool l = Linux; Host.Tag = l ? "IP หรือชื่อเครื่อง" : "เครื่องนี้"; User.Tag = l ? "root หรือผู้ใช้ sudo" : @"DOMAIN\admin"; };
+            // ถามทีละเครื่อง: แผนภาพต่อหลายเครื่องพร้อมกัน
+            Ssh.Confirm = (h, key) => { lock (Asking) return Dispatcher.Invoke(() => Dlg.Ask($"เชื่อมต่อ {h} ครั้งแรก", $"ลายนิ้วมือ (host key) ของเครื่องนี้คือ\n{key}\n\nเทียบให้ตรงได้โดยรันที่เครื่องนั้น\nssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\nโปรแกรมจะจำไว้ และหยุดทันทีถ้าครั้งหน้าไม่ตรง", "เชื่อถือและเชื่อมต่อ", "firewall", false)); };
             // ชั้น hero
             _art.Margin = new Thickness(0, 0, 26, 0);
-            _targetBar.Children.Add(UI.Field("เครื่องเป้าหมาย", Host)); _targetBar.Children.Add(UI.Field("บัญชีผู้ดูแล (ถ้าต่างเครื่อง)", User)); _targetBar.Children.Add(UI.Field("รหัสผ่าน", Pass));
+            _targetBar.Children.Add(UI.Field("ระบบ", Os)); _targetBar.Children.Add(UI.Field("เครื่องเป้าหมาย", Host)); _targetBar.Children.Add(UI.Field("บัญชีผู้ดูแล (ถ้าต่างเครื่อง)", User)); _targetBar.Children.Add(UI.Field("รหัสผ่าน", Pass));
             foreach (StackPanel f in _targetBar.Children) ((TextBlock)f.Children[0]).Foreground = _sub.Foreground; // บนพื้นสี สีเทาอ่านไม่ออก
-            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 260, 4) }; _sub.Margin = new Thickness(0, 4, 0, 0); txt.Children.Add(_title); txt.Children.Add(_sub); txt.Children.Add(_targetBar);
-            var hg = new Grid(); hg.Children.Add(txt); hg.Children.Add(_art); _hero.Child = hg; _hero.BorderBrush = UI.Br("CardEdge");
+            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 20, 4) }; _sub.Margin = new Thickness(0, 4, 0, 0); txt.Children.Add(_title); txt.Children.Add(_sub); txt.Children.Add(_targetBar);
+            var hg = new Grid(); hg.Children.Add(_art); hg.Children.Add(txt); _hero.Child = hg; _hero.BorderBrush = UI.Br("CardEdge");
             var heroBox = new Grid { Height = 174 }; heroBox.Children.Add(new Border { CornerRadius = new CornerRadius(18), Background = Brushes.Black, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 8, Direction = 270, Opacity = .6, Color = Iso.C("#02050D") } }); heroBox.Children.Add(_hero);
 
             var foot = new DockPanel { LastChildFill = true, Margin = new Thickness(6, 0, 6, 0), Height = 28 }; DockPanel.SetDock(_cancel, Dock.Right); DockPanel.SetDock(_run, Dock.Right); foot.Children.Add(_cancel); foot.Children.Add(_run); _status.TextTrimming = TextTrimming.CharacterEllipsis; _status.TextWrapping = TextWrapping.NoWrap; foot.Children.Add(_status);
@@ -70,7 +73,8 @@ namespace ITToolbox
             return new Border { Background = new LinearGradientBrush(Iso.C("#16233F"), Iso.C("#0B1326"), 90), BorderBrush = UI.Br("Line"), BorderThickness = new Thickness(0, 0, 1, 0), Child = d, Effect = null };
         }
 
-        public Target Target => new Target { Host = Target.CleanHost(Host.Text), User = User.Text.Trim(), Pass = Pass.Password };
+        public bool Linux => Os.SelectedIndex == 1;
+        public Target Target => new Target { Linux = Linux, Host = Target.CleanHost(Host.Text), User = User.Text.Trim(), Pass = Pass.Password };
 
         public void Go(string id)
         {
