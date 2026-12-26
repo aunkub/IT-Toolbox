@@ -26,9 +26,27 @@ Security Intelligence|Definition Update|s|ฐานข้อมูลไวร�
 Defender Antivirus|s|ตัวโปรแกรม Microsoft Defender
 Malicious Software Removal|s|เครื่องมือสแกนและลบมัลแวร์ที่พบบ่อย รันเดือนละครั้ง
 \.NET|s|.NET: ส่วนประกอบที่แอปจำนวนมากใช้ทำงาน
+Feature update|^Windows 1\d, version|s|Windows รุ่นใหม่ทั้งชุด ใช้เวลานาน ควรสำรองข้อมูลก่อน
 Servicing Stack|s|ตัวติดตั้งอัปเดตของ Windows เอง
 Cumulative Update|Security Update|Update for (Microsoft )?(Windows|server)|s|อัปเดตรวมของ Windows: แก้ช่องโหว่และข้อผิดพลาดทั้งหมดถึงเดือนนั้น
 Secure Boot|s|รายการใบรับรองที่ใช้ตรวจตอนเปิดเครื่อง
+Google\.Chrome|Microsoft\.Edge$|Mozilla\.Firefox|Brave\.|Opera\.|a|เว็บเบราว์เซอร์ ควรอัปเดตเร็ว เพราะเจอเว็บอันตรายโดยตรง
+7zip|RARLab|Bandisoft\.Bandizip|a|บีบอัดและแตกไฟล์
+Microsoft\.PowerShell|Microsoft\.WindowsTerminal|a|เครื่องมือสั่งงานด้วยคำสั่ง
+Microsoft\.AppInstaller|a|ตัว winget เอง
+ODBC|OLEDB|SQLServer\.\w*Client|a|ไดรเวอร์ให้แอปเชื่อมต่อ SQL Server
+SQLServerManagementStudio|a|เครื่องมือจัดการ SQL Server
+Microsoft\.(Office|Teams|OneDrive)|TheDocumentFoundation|a|งานเอกสารและการทำงานร่วมกัน
+Zoom\.|Webex|Slack|LINE\.LINE|a|ประชุมและส่งข้อความ
+Adobe\.Acrobat|Foxit|SumatraPDF|a|เปิดและแก้ไข PDF ควรอัปเดตเร็ว เพราะไฟล์อันตรายมักมาทาง PDF
+TeamViewer|AnyDesk|RustDesk|RealVNC|TightVNC|a|ควบคุมเครื่องจากระยะไกล ควรอัปเดตเร็ว
+PuTTY|WinSCP|FileZilla|MobaXterm|a|เชื่อมต่อเซิร์ฟเวอร์และรับส่งไฟล์
+Notepad\+\+|VisualStudioCode|Sublime|a|แก้ไขข้อความและโค้ด
+VisualStudio|LLVM|Kitware|Git\.Git|GitHub|OpenJS|Python\.|Strawberry|Rustlang|GoLang|InnoSetup|sbt|a|เครื่องมือของนักพัฒนา
+Java|Temurin|Corretto|Oracle\.JDK|JRE|a|Java: ใช้รันแอปที่เขียนด้วย Java
+OpenSSL|a|เครื่องมือเข้ารหัสและจัดการใบรับรอง
+VideoLAN|a|เล่นวิดีโอและเสียง
+VMware\.|Oracle\.VirtualBox|a|เครื่องเสมือนหรือเครื่องมือของเครื่องเสมือน
 VCRedist|Visual C\+\+|s|ไลบรารีที่โปรแกรม Windows จำนวนมากต้องใช้
 WebView2|s|ส่วนแสดงเว็บที่ฝังอยู่ในโปรแกรมอื่น
 (display|graphics|geforce|radeon)|d|ไดรเวอร์การ์ดจอ

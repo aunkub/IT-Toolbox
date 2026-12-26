@@ -27,7 +27,7 @@ namespace ITToolbox
         static PillConverter()
         {
             void A(Color c, string s) { foreach (var k in s.Split('|')) Map[k] = c; }
-            A(Iso.Red, "วิกฤต|ข้อผิดพลาด|Closed|ปิด|ปิดใช้งาน|ไม่สำเร็จ|สถานะต่างกัน|บล็อก|จำเป็น|Failed|ไม่มีไดรเวอร์"); A(Iso.Amber, "เมื่อมีปัญหา|ย้อนกลับแล้ว|รอรีสตาร์ต|คำเตือน|ตรวจสอบ|Filtered|TimeWait|CloseWait|ข้าม|แก้ไข|เริ่มแบบต่างกัน"); A(Iso.Green, "Open|เปิด|Listen|พร้อม|Running|OK|ใช้งาน|สำเร็จ|ลบแล้ว|สร้างใหม่|เหมือนกัน|อนุญาต|แนะนำ|ใช่"); A(Iso.Cyan, "Established|กำลังทำงาน");
+            A(Iso.Red, "วิกฤต|ข้อผิดพลาด|Closed|ปิด|ปิดใช้งาน|ไม่สำเร็จ|สถานะต่างกัน|บล็อก|จำเป็น|Failed|ไม่มีไดรเวอร์"); A(Iso.Amber, "เลือกได้|อาจได้|ย้อนกลับแล้ว|รอรีสตาร์ต|คำเตือน|ตรวจสอบ|Filtered|TimeWait|CloseWait|ข้าม|แก้ไข|เริ่มแบบต่างกัน"); A(Iso.Green, "Open|เปิด|Listen|พร้อม|Running|OK|ใช้งาน|สำเร็จ|ลบแล้ว|สร้างใหม่|เหมือนกัน|อนุญาต|แนะนำ|ใช่"); A(Iso.Cyan, "Established|กำลังทำงาน");
         }
         public object Convert(object v, Type t, object p, CultureInfo c)
         {

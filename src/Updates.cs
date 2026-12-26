@@ -16,7 +16,7 @@ namespace ITToolbox
     public class Upd
     {
         public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Via; public double SizeMb; public object Tag;
-        public const string Must = "จำเป็น", Should = "แนะนำ", IfNeeded = "เมื่อมีปัญหา";
+        public const string Must = "จำเป็น", Should = "แนะนำ", IfNeeded = "เลือกได้";
     }
 
     /// <summary>ตรวจ อัปเดต และย้อนกลับ ผ่านช่องทางของระบบเอง: Windows Update, winget, DISM และ apt/dnf</summary>
@@ -43,7 +43,7 @@ namespace ITToolbox
         public static DataTable Table(List<Upd> list)
         {
             var t = Util.Tab("เลือก:b", "ชนิด", "รายการ", "เวอร์ชันเดิม", "เวอร์ชันใหม่", "ความจำเป็น", "ทำหน้าที่", "ขนาด (MB):n", "_i:i");
-            foreach (var u in list.OrderBy(u => Array.IndexOf(Order, u.Need)).ThenBy(u => u.Kind).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) t.Rows.Add(false, u.Kind, u.Name, u.From, u.To, u.Need, u.What, Math.Round(u.SizeMb, 1), list.IndexOf(u));
+            foreach (var u in list.OrderBy(u => Array.IndexOf(Order, u.Need)).ThenBy(u => u.Kind).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) t.Rows.Add(false, u.Kind, u.Name, u.From, u.To, u.Need, u.What, u.SizeMb > 0 ? (object)Math.Round(u.SizeMb, 1) : DBNull.Value, list.IndexOf(u));
             return t;
         }
         /// <summary>หน้ารายละเอียด: ช่องว่างจะไม่แสดง ลิงก์แสดงเป็นปุ่ม</summary>
@@ -78,11 +78,11 @@ namespace ITToolbox
                 for (int i = 0; i < (int)found.Count; i++)
                 {
                     dynamic u = found.Item(i); string title = u.Title, sev = u.MsrcSeverity ?? ""; bool drv = (int)u.Type == 2; var cats = new List<string>(); foreach (dynamic c in u.Categories) cats.Add((string)c.Name); var urls = new List<string>(); foreach (var m in u.MoreInfoUrls) urls.Add((string)m); var kbs = new List<string>(); foreach (var k in u.KBArticleIDs) kbs.Add((string)k);
-                    bool sec = sev != "" || cats.Any(c => c.StartsWith("Security") || c.StartsWith("Critical")), def = cats.Contains("Definition Updates"); var (kind, what) = Lookup(title); int boot = (int)u.InstallationBehavior.RebootBehavior;
+                    bool sec = sev != "" || cats.Any(c => c.StartsWith("Security") || c.StartsWith("Critical")), def = cats.Contains("Definition Updates"); var (kind, what) = Lookup(title); bool early = title.Contains("Preview"); int boot = (int)u.InstallationBehavior.RebootBehavior;
                     var o = new Upd
                     {
-                        Kind = drv ? "ไดรเวอร์" : kind == "แอป" ? "แอป" : "ระบบ", Name = title, Via = "wu", Tag = u, SizeMb = (double)(decimal)u.MaxDownloadSize / Util.MB, About = u.Description ?? "", What = what, Need = drv ? Upd.IfNeeded : sec || def ? Upd.Must : Upd.Should, Id = kbs.Count > 0 ? "KB" + kbs[0] : "",
-                        To = kbs.Count > 0 ? "KB" + kbs[0] : Regex.Match(title, @"\d+(\.\d+)+").Value, Why = drv ? "ถ้าอุปกรณ์ทำงานปกติ ไม่ต้องรีบอัปเดต" : sec ? "แก้ช่องโหว่ความปลอดภัย" + (sev != "" ? $" ระดับ {sev}" : "") : def ? "ใช้ตรวจจับภัยคุกคามใหม่" : "แก้ข้อผิดพลาดหรือเพิ่มความสามารถ",
+                        Kind = drv ? "ไดรเวอร์" : kind == "แอป" ? "แอป" : "ระบบ", Name = title, Via = "wu", Tag = u, SizeMb = (double)(decimal)u.MaxDownloadSize / Util.MB, About = u.Description ?? "", What = what, Need = drv || early ? Upd.IfNeeded : sec || def ? Upd.Must : Upd.Should, Id = kbs.Count > 0 ? "KB" + kbs[0] : "",
+                        To = kbs.Count > 0 ? "KB" + kbs[0] : Regex.Match(title, @"\d+(\.\d+)+").Value, Why = drv ? "ถ้าอุปกรณ์ทำงานปกติ ไม่ต้องรีบอัปเดต" : early ? "รุ่นทดลองของอัปเดตเดือนถัดไป รอรุ่นจริงได้" : sec ? "แก้ช่องโหว่ความปลอดภัย" + (sev != "" ? $" ระดับ {sev}" : "") : def ? "ใช้ตรวจจับภัยคุกคามใหม่" : "แก้ข้อผิดพลาดหรือเพิ่มความสามารถ",
                         Reboot = boot == 0 ? "ไม่ต้อง" : boot == 1 ? "ต้องรีสตาร์ต" : "อาจต้องรีสตาร์ต", Undo = drv ? "ได้ ที่หัวข้อ \"ไดรเวอร์ในเครื่อง\"" : def ? "ไม่ได้" : "ถอนออกได้ที่หัวข้อ \"ประวัติและย้อนกลับ\" ถ้า Windows อนุญาต",
                         Url = urls.Concat(new[] { (string)(u.SupportUrl ?? "") }).FirstOrDefault(l => l.StartsWith("http")) ?? ""
                     };
@@ -112,7 +112,7 @@ namespace ITToolbox
         {
             if (t.Linux) return LinUpdates.History(t, x); Local(t); var r = HistoryTable(); x.Say("อ่านประวัติอัปเดต");
             foreach (var h in Winget.Records()) r.Rows.Add(h.time, "แอป (winget)", h.name, $"{h.from} → {h.to}", "สำเร็จ", h.last ? "ใช่" : "ไม่", h.last ? $"ติดตั้งเวอร์ชัน {h.from} ทับ" : "มีการเปลี่ยนเวอร์ชันหลังจากนี้แล้ว", h.last ? "app\t" + h.id + "\t" + h.name + "\t" + h.to + "\t" + h.from : "");
-            foreach (var p in Dism(x)) r.Rows.Add(Util.Db(p.time), "Windows (DISM)", p.name, p.kb, p.state == "Installed" ? "สำเร็จ" : "รอรีสตาร์ต", p.state == "Installed" ? "ใช่" : "ไม่", p.state == "Installed" ? "ถอนอัปเดตออก ต้องรีสตาร์ต; Windows อาจปฏิเสธถ้าเป็นส่วนถาวร" : "รีสตาร์ตเครื่องก่อน", p.state == "Installed" ? "kb\t" + p.id : "");
+            foreach (var p in Dism(x)) r.Rows.Add(Util.Db(p.time), "Windows (DISM)", p.name, p.kb, p.state == "Installed" ? "สำเร็จ" : "รอรีสตาร์ต", p.state == "Installed" ? "อาจได้" : "ไม่", p.state == "Installed" ? "ถอนอัปเดตออก ต้องรีสตาร์ต; Windows อาจปฏิเสธถ้าเป็นส่วนถาวร" : "รีสตาร์ตเครื่องก่อน", p.state == "Installed" ? "kb\t" + p.id : "");
             try
             {
                 dynamic q = ((dynamic)Com("Microsoft.Update.Session")).CreateUpdateSearcher(); int n = Math.Min((int)q.GetTotalHistoryCount(), 300);
@@ -218,7 +218,7 @@ namespace ITToolbox
             return Parse(lines).Select(a =>
             {
                 var id = a.id.EndsWith("…") ? Regex.Match(string.Join("\n", Run($"show --id {Id(a.id).TrimEnd('…')}" + Quiet, x).lines), @"\[([^\]\s]+)\]").Groups[1].Value : a.id; if (id == "") return null; bool known = Regex.IsMatch(a.from, @"^\d"); var (_, what) = Updates.Lookup(id);
-                return new Upd { Kind = "แอป", Via = "winget", Name = a.name, Id = id, From = known ? a.from : "ไม่ทราบ", To = a.to, Need = Upd.Should, What = what, Why = "มีเวอร์ชันใหม่จากผู้พัฒนา มักมีการแก้ข้อผิดพลาดและช่องโหว่", Reboot = "ปกติไม่ต้อง ปิดแอปนี้ก่อนอัปเดต", Undo = known ? "" : "ไม่ได้ เพราะไม่ทราบเวอร์ชันเดิม" };
+                return new Upd { Kind = "แอป", Via = "winget", Name = a.name, Id = id, From = known ? a.from : "ไม่ทราบ", To = a.to, Need = Upd.Should, What = what, Why = "มีเวอร์ชันใหม่จากผู้พัฒนา มักมีการแก้ข้อผิดพลาดและช่องโหว่" + (known && a.from.Split('.')[0] != a.to.Split('.')[0] ? $"\nเลขรุ่นหลักเปลี่ยน ({a.from.Split('.')[0]} → {a.to.Split('.')[0]}) อ่านรายการแก้ไขก่อน" : ""), Reboot = "ปกติไม่ต้อง ปิดแอปนี้ก่อนอัปเดต", Undo = known ? "" : "ไม่ได้ เพราะไม่ทราบเวอร์ชันเดิม" };
             }).Where(u => u != null).ToList();
         }
         /// <summary>เวอร์ชันเดิมยังมีให้ติดตั้งหรือไม่ ตรวจก่อนอัปเดตเพื่อไม่ให้ผู้ใช้มารู้ทีหลัง</summary>
