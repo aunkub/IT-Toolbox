@@ -14,7 +14,7 @@ T 'find updates' {
   $wu = @($list | Where-Object Via -eq 'wu').Count; if ($wu -ne $s.Count) { throw "Windows Update: app $wu, windows $($s.Count)" }
   if ($winget) { $say = (winget upgrade --include-unknown --accept-source-agreements --disable-interactivity | Select-String '^(\d+) upgrades available').Matches.Groups[1].Value; $app = @($list | Where-Object Via -eq 'winget').Count; if ($app -ne $say) { throw "winget: app $app, winget $say" } }
   elseif ($f.Item2 -notmatch 'winget') { throw "should say winget is missing: $($f.Item2)" }
-  "$wu + $app  $($f.Item2)"; $list | ForEach-Object { "`n      $($_.Need) | $($_.Kind) | $($_.Name) | $($_.From) -> $($_.To) | $($_.What) | $([int]$_.SizeMb) MB | $($_.Reboot) | $($_.Url)" }
+  "$wu + $app  $($f.Item2)"; $s | ForEach-Object { "`n      size: $([int]($_.MinDownloadSize / 1MB)) to $([int]($_.MaxDownloadSize / 1MB)) MB  $($_.Title)" }; $list | ForEach-Object { "`n      $($_.Need) | $($_.Kind) | $($_.Name) | $($_.From) -> $($_.To) | $($_.What) | $([int]$_.SizeMb) MB | $($_.Reboot) | $($_.Url)" }
 }
 T 'details' { foreach ($i in @($list | Where-Object Via -eq wu | Select-Object -First 1) + @($list | Where-Object Id -eq $id)) { $r = $U::Detail($me, $i, $x).Rows[0]; foreach ($c in $r.Table.Columns) { $v = "$($r[$c])"; if ($v) { "`n      $c = $($v.Substring(0, [Math]::Min(220, $v.Length)) -replace "`n", ' / ')" } } } }
 if ($winget) {

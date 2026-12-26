@@ -30,6 +30,8 @@ namespace ITToolbox
                 return Regex.Split(r.ReadToEnd(), "^## Windows.*$", RegexOptions.Multiline)[part].Split('\n').Select(l => l.Trim()).Where(l => l != "" && l[0] != '#').Select(l => Regex.Match(l, @"^(.*)\|([dsa])\|([^|]*)$")).Select(m => (new Regex(m.Groups[1].Value, RegexOptions.IgnoreCase), m.Groups[2].Value == "d" ? "ไดรเวอร์" : m.Groups[2].Value == "s" ? "ระบบ" : "แอป", m.Groups[3].Value)).ToList();
         }
         public static (string kind, string what) Lookup(string name, bool linux = false) => (linux ? LinuxKb : WindowsKb).Where(k => k.rx.IsMatch(name)).Select(k => (k.kind, k.what)).DefaultIfEmpty(("", "")).First();
+        /// <summary>คำอธิบายของแอป winget: ลองจากรหัสก่อน แล้วจากชื่อ (กฎของไดรเวอร์กว้างเกินไปสำหรับชื่อแอป)</summary>
+        public static string App(params string[] names) => names.SelectMany(n => WindowsKb.Where(k => k.kind != "ไดรเวอร์" && k.rx.IsMatch(n))).Select(k => k.what).FirstOrDefault() ?? "";
 
         public static (List<Upd> list, string note) Find(Target t, Ctx x)
         {
@@ -81,7 +83,7 @@ namespace ITToolbox
                     bool sec = sev != "" || cats.Any(c => c.StartsWith("Security") || c.StartsWith("Critical")), def = cats.Contains("Definition Updates"); var (kind, what) = Lookup(title); bool early = title.Contains("Preview"); int boot = (int)u.InstallationBehavior.RebootBehavior;
                     var o = new Upd
                     {
-                        Kind = drv ? "ไดรเวอร์" : kind == "แอป" ? "แอป" : "ระบบ", Name = title, Via = "wu", Tag = u, SizeMb = (double)(decimal)u.MaxDownloadSize / Util.MB, About = u.Description ?? "", What = what, Need = drv || early ? Upd.IfNeeded : sec || def ? Upd.Must : Upd.Should, Id = kbs.Count > 0 ? "KB" + kbs[0] : "",
+                        Kind = drv ? "ไดรเวอร์" : kind == "แอป" ? "แอป" : "ระบบ", Name = title, Via = "wu", Tag = u, SizeMb = (decimal)u.MaxDownloadSize == (decimal)u.MinDownloadSize ? (double)(decimal)u.MaxDownloadSize / Util.MB : 0, /* ค่าสูงสุดรวมไฟล์ที่เครื่องนี้ไม่ได้โหลด (Defender ขึ้น 1.49 GB) จึงแสดงเฉพาะขนาดที่แน่นอน */ About = u.Description ?? "", What = what, Need = drv || early ? Upd.IfNeeded : sec || def ? Upd.Must : Upd.Should, Id = kbs.Count > 0 ? "KB" + kbs[0] : "",
                         To = kbs.Count > 0 ? "KB" + kbs[0] : Regex.Match(title, @"\d+(\.\d+)+").Value, Why = drv ? "ถ้าอุปกรณ์ทำงานปกติ ไม่ต้องรีบอัปเดต" : early ? "รุ่นทดลองของอัปเดตเดือนถัดไป รอรุ่นจริงได้" : sec ? "แก้ช่องโหว่ความปลอดภัย" + (sev != "" ? $" ระดับ {sev}" : "") : def ? "ใช้ตรวจจับภัยคุกคามใหม่" : "แก้ข้อผิดพลาดหรือเพิ่มความสามารถ",
                         Reboot = boot == 0 ? "ไม่ต้อง" : boot == 1 ? "ต้องรีสตาร์ต" : "อาจต้องรีสตาร์ต", Undo = drv ? "ได้ ที่หัวข้อ \"ไดรเวอร์ในเครื่อง\"" : def ? "ไม่ได้" : "ถอนออกได้ที่หัวข้อ \"ประวัติและย้อนกลับ\" ถ้า Windows อนุญาต",
                         Url = urls.Concat(new[] { (string)(u.SupportUrl ?? "") }).FirstOrDefault(l => l.StartsWith("http")) ?? ""
@@ -219,7 +221,7 @@ namespace ITToolbox
             x.Say("ถาม winget ว่ามีแอปใดมีเวอร์ชันใหม่"); var (_, lines) = Run("upgrade --include-unknown" + Quiet, x);
             return Parse(lines).Select(a =>
             {
-                var id = a.id.EndsWith("…") ? Regex.Match(string.Join("\n", Run($"show --id {Id(a.id).TrimEnd('…')}" + Quiet, x).lines), @"\[([^\]\s]+)\]").Groups[1].Value : a.id; if (id == "") return null; bool known = Regex.IsMatch(a.from, @"^\d"); var (_, what) = Updates.Lookup(id);
+                var id = a.id.EndsWith("…") ? Regex.Match(string.Join("\n", Run($"show --id {Id(a.id).TrimEnd('…')}" + Quiet, x).lines), @"\[([^\]\s]+)\]").Groups[1].Value : a.id; if (id == "") return null; bool known = Regex.IsMatch(a.from, @"^\d"); var what = Updates.App(id, a.name);
                 return new Upd { Kind = "แอป", Via = "winget", Name = a.name, Id = id, From = known ? a.from : "ไม่ทราบ", To = a.to, Need = Upd.Should, What = what, Why = "มีเวอร์ชันใหม่จากผู้พัฒนา มักมีการแก้ข้อผิดพลาดและช่องโหว่" + (known && a.from.Split('.')[0] != a.to.Split('.')[0] ? $"\nเลขรุ่นหลักเปลี่ยน ({a.from.Split('.')[0]} → {a.to.Split('.')[0]}) อ่านรายการแก้ไขก่อน" : ""), Reboot = "ปกติไม่ต้อง ปิดแอปนี้ก่อนอัปเดต", Undo = known ? "" : "ไม่ได้ เพราะไม่ทราบเวอร์ชันเดิม" };
             }).Where(u => u != null).ToList();
         }

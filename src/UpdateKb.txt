@@ -42,7 +42,16 @@ microcode|d|Microcode: แก้ข้อผิดพลาดและช่อ
 Security Intelligence|Definition Update|s|ฐานข้อมูลไวรัสของ Microsoft Defender
 Defender Antivirus|s|ตัวโปรแกรม Microsoft Defender
 Malicious Software Removal|s|เครื่องมือสแกนและลบมัลแวร์ที่พบบ่อย รันเดือนละครั้ง
-\.NET|s|.NET: ส่วนประกอบที่แอปจำนวนมากใช้ทำงาน
+Antigravity|a|โปรแกรมเขียนโค้ดที่มี AI ช่วย ของ Google
+Anthropic\.Claude|^Claude\b|a|ผู้ช่วย AI ของ Anthropic
+ImageMagick|GIMP|Paint\.?(Dot)?NET|IrfanView|Greenshot|ShareX|a|แก้ไขรูปภาพหรือจับภาพหน้าจอ
+AspNetCore|HostingBundle|ASP\.NET Core|s|ใช้รันเว็บแอปที่เขียนด้วย .NET
+DotNet\.DesktopRuntime|Windows Desktop Runtime|s|ใช้รันแอป Windows ที่เขียนด้วย .NET
+DotNet\.SDK|\.NET SDK|a|เครื่องมือของนักพัฒนา .NET
+VSTOR|Tools for Office Runtime|s|ใช้รันส่วนเสริม (Add-in) ของ Office
+Microsoft\.WSL|Subsystem for Linux|s|ใช้รัน Linux บน Windows
+WindowsAppRuntime|Windows App (Runtime|SDK)|Microsoft\.UI\.Xaml|s|ไลบรารีที่แอปรุ่นใหม่ของ Windows ต้องใช้
+DotNet|\.NET|s|.NET: ส่วนประกอบที่แอปจำนวนมากใช้ทำงาน
 Feature update|^Windows 1\d, version|s|Windows รุ่นใหม่ทั้งชุด ใช้เวลานาน ควรสำรองข้อมูลก่อน
 Servicing Stack|s|ตัวติดตั้งอัปเดตของ Windows เอง
 Cumulative Update|Security Update|Update for (Microsoft )?(Windows|server)|s|อัปเดตรวมของ Windows: แก้ช่องโหว่และข้อผิดพลาดทั้งหมดถึงเดือนนั้น
@@ -54,6 +63,7 @@ Microsoft\.AppInstaller|a|ตัว winget เอง
 ODBC|OLEDB|SQLServer\.\w*Client|a|ไดรเวอร์ให้แอปเชื่อมต่อ SQL Server
 SQLServerManagementStudio|a|เครื่องมือจัดการ SQL Server
 Microsoft\.(Office|Teams|OneDrive)|TheDocumentFoundation|a|งานเอกสารและการทำงานร่วมกัน
+Outlook|a|อีเมลและปฏิทินของ Microsoft
 Zoom\.|Webex|Slack|LINE\.LINE|a|ประชุมและส่งข้อความ
 Adobe\.Acrobat|Foxit|SumatraPDF|a|เปิดและแก้ไข PDF ควรอัปเดตเร็ว เพราะไฟล์อันตรายมักมาทาง PDF
 TeamViewer|AnyDesk|RustDesk|RealVNC|TightVNC|a|ควบคุมเครื่องจากระยะไกล ควรอัปเดตเร็ว
@@ -61,6 +71,12 @@ PuTTY|WinSCP|FileZilla|MobaXterm|a|เชื่อมต่อเซิร์ฟ
 Notepad\+\+|VisualStudioCode|Sublime|a|แก้ไขข้อความและโค้ด
 VisualStudio|LLVM|Kitware|Git\.Git|GitHub|OpenJS|Python\.|Strawberry|Rustlang|GoLang|InnoSetup|sbt|a|เครื่องมือของนักพัฒนา
 Java|Temurin|Corretto|Oracle\.JDK|JRE|a|Java: ใช้รันแอปที่เขียนด้วย Java
+Amazon\.|^AWS |Microsoft\.Azure|Azure CLI|a|เครื่องมือจัดการ Cloud
+MongoDB|MySQL|MariaDB|PostgreSQL|Redis|a|ฐานข้อมูล
+Docker|a|รัน Container บนเครื่องนี้
+Citrix|a|เข้าใช้แอปและเดสก์ท็อปจากระยะไกล
+WireGuard|OpenVPN|FortiClient|GlobalProtect|AnyConnect|a|เชื่อมต่อ VPN
+Wireshark|Nmap|a|ตรวจและวิเคราะห์เครือข่าย
 OpenSSL|a|เครื่องมือเข้ารหัสและจัดการใบรับรอง
 VideoLAN|a|เล่นวิดีโอและเสียง
 VMware\.|Oracle\.VirtualBox|a|เครื่องเสมือนหรือเครื่องมือของเครื่องเสมือน
