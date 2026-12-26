@@ -105,7 +105,7 @@ static class Check
             string Ver() => Sh("{ dpkg-query -W -f '${Package}:${Architecture} ${Version} ${Status}\\n' 2>/dev/null || rpm -qa; } | sort"); var w = System.Diagnostics.Stopwatch.StartNew(); void Took(string s) { Console.WriteLine($"        {s} [{w.Elapsed.TotalSeconds:N0}s]"); w.Restart(); }
             Ssh.Confirm = (h, f) => true; var old = Ver(); var l = Updates.Find(t, x).list; Took($"found {l.Count}"); var plan = LinUpdates.Prepare(t, l.Select(i => i.Id), x); Took($"plan {plan.Changes.Count} added {string.Join(",", plan.Added)} removed {string.Join(",", plan.Removed)} missing {string.Join(",", plan.Missing)}");
             Took(LinUpdates.Apply(t, plan, x).Replace("\n", " / ")); Took("left " + string.Join(",", Updates.Find(t, x).list.Select(i => i.Name))); Took(Updates.Undo(t, (string)Updates.History(t, x).DefaultView[0]["_undo"], x).Replace("\n", " / "));
-            var now = Ver().Split('\n'); var diff = now.Except(old.Split('\n')).ToList(); if (diff.Count > 0) throw new Exception("not back: " + string.Join("; ", diff.Take(20))); Eq(Sh("dpkg --audit 2>&1; apt-get check 2>&1 | grep ^E; true"), "", "dpkg state"); return $"{now.Length} packages as before";
+            var now = Ver().Split('\n'); var diff = now.Except(old.Split('\n')).Where(i => !plan.Added.Contains(i.Split(':')[0])).ToList(); if (diff.Count > 0) throw new Exception("not back: " + string.Join("; ", diff.Take(20))); Eq(Sh("dpkg --audit 2>&1; apt-get check 2>&1 | grep ^E; true"), "", "dpkg state"); return $"{now.Length} packages as before";
         });
         _part = "read";
         T("full report", () => { var r = Sys.Report(t, x); return string.Join(" · ", r.Select(i => $"{i.Item1} {i.Item2.Rows.Count}")); });

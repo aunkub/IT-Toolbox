@@ -301,7 +301,7 @@ namespace ITToolbox
                     string id = (string)r["_id"], dev = (string)r["อุปกรณ์"]; if (Dlg.Ask("ย้อนไดรเวอร์?", $"{dev}\nเวอร์ชันปัจจุบัน {r["เวอร์ชัน"]}\n\nWindows จะกลับไปใช้ไดรเวอร์ก่อนหน้าที่เก็บไว้ อุปกรณ์อาจหยุดทำงานชั่วครู่", "ย้อนไดรเวอร์", "updates")) s.Run("ย้อนไดรเวอร์", x => Updates.RollbackDriver(id), m => After("ย้อนไดรเวอร์แล้ว", dev + "\n" + m)); return;
                 }
                 var key = (string)r["_undo"]; var why = (string)r["หมายเหตุ"]; if (key == "") throw new UserError("รายการนี้ย้อนกลับไม่ได้" + (why == "" ? "" : "\n" + why));
-                if (Dlg.Ask("ย้อนกลับ?", $"{r["รายการ"]}\n{r["เปลี่ยนแปลง"]}\n\n{why}", "ย้อนกลับ", "updates")) s.Run("ย้อนกลับ", x => Updates.Undo(t, key, x), m => After("ย้อนกลับแล้ว", m));
+                if (Dlg.Ask("ย้อนกลับ?", $"{Lines(((string)r["รายการ"]).Split(new[] { ", " }, StringSplitOptions.None), 5).Replace("\n", ", ")}\n\n{Lines(((string)r["เปลี่ยนแปลง"]).Split('\n'))}\n\n{why}", "ย้อนกลับ", "updates")) s.Run("ย้อนกลับ", x => Updates.Undo(t, key, x), m => After("ย้อนกลับแล้ว", m));
             });
             info = UI.Btn("รายละเอียด", Detail, "Ghost"); page = UI.Btn("หน้าดาวน์โหลด", Web, "Ghost"); undo = UI.Btn("ย้อนกลับ", Undo, "Danger"); up = UI.Btn("อัปเดตที่เลือก", Install); undo.Visibility = Visibility.Collapsed;
             tv = new TableView("updates", "กดตรวจสอบเพื่อดูว่ามีอะไรควรอัปเดต", info, page, undo, up) { Title = "updates", PickAll = true, OnOpen = _ => Detail() };
