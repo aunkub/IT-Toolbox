@@ -53,7 +53,7 @@ namespace ITToolbox
                 Tank("CPU", h.Cpu, $"{h.Threads} threads"); Tank("หน่วยความจำ", h.MemUsed * 100 / Math.Max(1, h.MemTotal), $"{h.MemUsed / Util.GB:N1} / {h.MemTotal / Util.GB:N1} GB");
                 foreach (var (d, used, total) in h.Disks.Take(4)) Tank("ไดรฟ์ " + d, used * 100 / total, $"ว่าง {Util.Size(total - used)}");
                 foreach (var (k, v) in new[] { ("เครื่อง", h.Name), ("ระบบ", h.Os), ("IP", h.Ip), ("เปิดมาแล้ว", $"{(int)h.Up.TotalDays} วัน {h.Up.Hours} ชม.") }) { var a = UI.Text(k, 12, UI.Br("Mute")); a.Margin = new Thickness(0, 5, 0, 0); info.Children.Add(a); info.Children.Add(UI.Text(v, 14.5, null, true)); }
-                var r = UI.Btn("รีเฟรช", Load, "Ghost"); r.HorizontalAlignment = HorizontalAlignment.Left; r.Margin = new Thickness(0, 14, 0, 0); info.Children.Add(r);
+                var r = UI.Btn("รีเฟรช", Load, "Ghost"); r.IsDefault = true; r.HorizontalAlignment = HorizontalAlignment.Left; r.Margin = new Thickness(0, 14, 0, 0); info.Children.Add(r);
             }, true); });
             var top = new Grid(); top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) }); top.ColumnDefinitions.Add(new ColumnDefinition()); top.Children.Add(info); Grid.SetColumn(tanks, 1); top.Children.Add(tanks); top.MinHeight = 200;
             var tiles = new UniformGrid { Columns = 4, Margin = new Thickness(-7, -6, -7, 0), VerticalAlignment = VerticalAlignment.Top };
