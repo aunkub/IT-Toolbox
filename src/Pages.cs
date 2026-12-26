@@ -372,7 +372,7 @@ namespace ITToolbox
             {
                 var pick = tv.Checked(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ติ๊กเลือกไฟล์หรือโฟลเดอร์ที่ต้องการลบ", "disk"); return; }
                 var lin = d.Linux; var done = new HashSet<string>(); pick = pick.Where(r => !pick.Any(o => Disk.Inside((string)r["_path"], (string)o["_path"]))).ToList(); // ติ๊กทั้งแม่และลูก: นับและลบครั้งเดียวที่แม่
-                var paths = pick.Select(r => (string)r["_path"]).ToList(); var guard = paths.Where(lin != null ? LinManage.IsProtected : (Func<string, bool>)Disk.IsProtected).ToList(); if (guard.Count > 0) { Dlg.Info("เป็นไฟล์ของระบบ", "ลบไม่ได้ เพราะระบบอาจเสียหาย:\n" + string.Join("\n", guard.Take(10)) + "\n\nกางโฟลเดอร์แล้วเลือกเฉพาะรายการข้างในแทน", "firewall"); return; }
+                var paths = pick.Select(r => (string)r["_path"]).ToList(); var guard = paths.Where(lin != null ? LinManage.IsProtected : (Func<string, bool>)Disk.IsProtected).ToList(); if (guard.Count > 0) { Dlg.Info("เป็นไฟล์ของระบบ", "ลบไม่ได้ เพราะระบบอาจเสียหาย:\n" + string.Join("\n", guard.Take(10)) + (lin == null ? "\n\nกางโฟลเดอร์แล้วเลือกเฉพาะรายการข้างในแทน" : "\n\nถ้าเป็นโฟลเดอร์เก็บข้อมูล เช่น /home หรือ /var/log ให้กางแล้วเลือกรายการข้างในแทน"), "firewall"); return; }
                 bool net = lin != null || d.Root.StartsWith(@"\\"); var od = net ? new List<string>() : Disk.OneDrives(); double mb = pick.Sum(r => (double)r["ขนาด (MB)"]);
                 if (!Dlg.Ask($"ลบ {paths.Count} รายการ ({Util.Size(mb * Util.MB)})?", string.Join("\n", paths.Take(12)) + (paths.Count > 12 ? $"\n... อีก {paths.Count - 12}" : "") + (net ? "\n\nเครื่องปลายทางไม่มีถังรีไซเคิล: ลบแล้วกู้คืนไม่ได้" : "\n\nย้ายไปถังรีไซเคิล (รายการที่ใหญ่เกินถังจะถูกลบถาวร)") + (paths.Any(p => Disk.Synced(p, od)) ? "\n\nอยู่ใน OneDrive: ลบแล้วไฟล์บนคลาวด์และเครื่องอื่นที่ซิงก์จะหายด้วย\nถ้าต้องการแค่พื้นที่ในเครื่อง ให้คลิกขวาที่โฟลเดอร์ใน File Explorer แล้วเลือก Free up space" : ""), "ลบ", "clean")) return;
                 s.Run("ลบไฟล์", x => { var bad = new List<string>(); foreach (var p in paths) { x.Check(); x.Say("ลบ " + p); try { if (lin != null) { LinManage.Delete(lin, p, x); done.Add(p); } else Disk.Delete(p); } catch (Exception e) when (!(e is OperationCanceledException)) { bad.Add(p + ": " + e.Message); } } return bad; }, bad =>
@@ -414,7 +414,7 @@ namespace ITToolbox
             void Del()
             {
                 var pick = tv.Checked().Select(r => Items(at)[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ตรวจสอบก่อน แล้วติ๊กรายการที่ต้องการลบ", "clean"); return; }
-                if (!Dlg.Ask($"ลบไฟล์ขยะบน {at.Label}?", string.Join("\n", pick.Select(p => "• " + p.Name)) + $"\n\nลบถาวรเฉพาะไฟล์ที่เก่ากว่า {atDays} วัน ไฟล์ที่ใช้งานอยู่จะถูกข้าม", "ลบ", "clean")) return;
+                if (!Dlg.Ask($"ลบไฟล์ขยะบน {at.Label}?", string.Join("\n", pick.Select(p => "• " + p.Name + (at.Linux ? "\n   " + p.Note : ""))) + $"\n\nลบถาวรเฉพาะไฟล์ที่เก่ากว่า {atDays} วัน ไฟล์ที่ใช้งานอยู่จะถูกข้าม", "ลบ", "clean")) return;
                 s.Run("ล้างไฟล์ขยะ", x => { long b = 0; int f = 0, l = 0; foreach (var p in pick) { var r = One(at, p, atDays, true, x); b += r.bytes; f += r.files; l += r.locked; } return (b, f, l); }, r => { Dlg.Info("ล้างไฟล์ขยะแล้ว", $"คืนพื้นที่ {Util.Size(r.b)} จาก {r.f:N0} ไฟล์\nข้ามไฟล์ที่ใช้งานอยู่ {r.l:N0} ไฟล์", "clean"); Check(); });
             }
             tv = new TableView("clean", "กดตรวจสอบเพื่อดูขนาดไฟล์ขยะ", UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "junk" };

@@ -35,7 +35,7 @@ Step 'linux-19-drivers' { Page 'ไดรเวอร์ในเครื่อ
 function Gone($p) { if ((& $Ask "[ -e $p ] && echo y || echo n") -like 'y*') { throw "still there: $p" } }
 Step 'linux-20-delete' { & $Ask 'mkdir -p /srv/lab/ui; echo x > /srv/lab/ui/a'; Page 'พื้นที่ดิสก์'; Press 'สแกน'; Idle; Tick 'ui'; Press 'ลบที่เลือก'; Await 'ลบ'; Shot 'linux-20-ask'; Press 'ลบ'; Start-Sleep 1; Idle; Gone '/srv/lab/ui' }
 Step 'linux-21-protected' { Fill 'โฟลเดอร์' '/'; Press 'สแกน'; Idle; Tick 'etc'; Press 'ลบที่เลือก'; Await 'ตกลง'; Shot 'linux-21-refused'; Press 'ตกลง'; if ((& $Ask 'ls /etc/passwd') -notlike '/etc/passwd*') { throw 'etc' } }
-Step 'linux-22-clean' { & $Ask 'echo x > /tmp/ui-old'; Page 'ล้างไฟล์ขยะ'; Fill 'เก่ากว่า (วัน)' '0'; Press 'ตรวจสอบ'; Idle; Shot 'linux-22-found'; Press 'ลบที่เลือก'; Await 'ลบ'; Press 'ลบ'; Await 'ตกลง'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/tmp/ui-old' }
+Step 'linux-22-clean' { & $Ask 'echo x > /tmp/ui-old'; Page 'ล้างไฟล์ขยะ'; Fill 'เก่ากว่า (วัน)' '0'; Press 'ตรวจสอบ'; Idle; Shot 'linux-22-found'; Tick 'Log ที่หมุนแล้ว'; Press 'ลบที่เลือก'; Await 'ลบ'; Shot 'linux-22-ask'; Press 'ลบ'; Await 'ตกลง'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/tmp/ui-old' }
 Step 'linux-23-purge' { & $Ask 'dpkg -i /srv/child/child.deb || rpm -i /srv/child/child.rpm'; Page 'ถอนโปรแกรม'; Press 'รีเฟรช'; Idle; Fill 'ค้นหาในตาราง' 'ittb-demo'; Start-Sleep 1; Shot 'linux-23-list'; Tick 'ittb-demo'; Press 'ถอนการติดตั้ง'; Await 'ยืนยันถอน'; Shot 'linux-23-ask'; Press 'ยืนยันถอน'; Await 'ตกลง'; Shot 'linux-23-done'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/usr/share/ittb-demo'; Gone '/opt/ittb' }
 Stop-Process -Id $app.Id
 if ($bad) { throw "failed: $($bad -join ', ')" }
