@@ -1,0 +1,37 @@
+﻿# กดหน้าจอโปรแกรมกับเครื่อง Linux จริง: เชื่อมต่อครั้งแรก ดูทุกหน้า อัปเดต แล้วย้อนกลับ (รหัสผ่านอยู่ใน env PW)
+param($Exe, $Ip, $User, [scriptblock]$Ask) # Ask: ถามเครื่อง Linux โดยตรงเพื่อเทียบผล
+Remove-Item "$env:ProgramData\ITToolbox\Ssh" -Recurse -Force -ErrorAction SilentlyContinue # ให้ถามลายนิ้วมือใหม่
+. "$PSScriptRoot\..\uia.ps1" $Exe
+$Combo = [Windows.Automation.ControlType]::ComboBox
+function Choose($name, $item) {
+  $c = Find $name $Combo; $x = $c.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern); $x.Expand(); Start-Sleep 1
+  $i = $c.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like $item }; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $x.Collapse()
+}
+function Tick($text) { # ติ๊กช่อง "เลือก" ของแถวที่มีข้อความนี้
+  foreach ($w in Wins) { foreach ($r in $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::DataItem)))) { if ($r.FindFirst($S::Descendants, (Cond $A::NameProperty $text))) {
+    $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $k = $r.FindFirst($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox))); if ($k) { $k.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }; return } } }
+  throw "no row $text"
+}
+function Await($name) { for ($i = 0; $i -lt 90; $i++) { if (Find $name $Btn) { return }; Start-Sleep 1 }; throw "no $name" }
+
+Step 'linux-01-first-connect' { Choose 'ระบบ' 'Linux*'; Fill 'เครื่องเป้าหมาย' $Ip; Fill 'บัญชีผู้ดูแล (ถ้าต่างเครื่อง)' $User; Fill 'รหัสผ่าน' $env:PW; Press 'รีเฟรช'; Await 'เชื่อถือและเชื่อมต่อ' }
+Step 'linux-02-dashboard' { Press 'เชื่อถือและเชื่อมต่อ'; Start-Sleep 1; Idle }
+Step 'linux-03-ports' { Page 'พอร์ต'; Press 'ดูพอร์ตที่ใช้งานในเครื่อง'; Idle }
+Step 'linux-04-inventory' { Page 'Inventory'; Press 'อ่านข้อมูล'; Idle }
+$n = 4; foreach ($t in 'ไดรฟ์', 'Services', 'โปรแกรมที่ทำงาน') { $n++; Step "linux-0$n" { Page $t; Idle } }
+Step 'linux-08-firewall' { Page 'Firewall'; Idle }
+Step 'linux-09-logs' { Page 'วิเคราะห์ Log'; Press 'วิเคราะห์'; Idle }
+Step 'linux-10-disk' { Page 'พื้นที่ดิสก์'; Fill 'โฟลเดอร์' '/srv/lab'; Press 'สแกน'; Idle; Press 'กางหรือพับ sub dir'; Start-Sleep 1 }
+Step 'linux-11-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' '/srv'; Press 'ค้นหา'; Idle }
+Step 'linux-12-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP ที่ต้องการ' $Ip; Press 'สร้างแผนภาพ'; Idle }
+Step 'linux-13-updates' { Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Idle 180 }
+Step 'linux-14-details' { Tick 'ittb-demo'; Press 'รายละเอียด'; Await 'ปิด' }
+Step 'linux-15-confirm' { Press 'ปิด'; Start-Sleep 1; Press 'อัปเดตที่เลือก'; Await 'อัปเดต' }
+Step 'linux-16-updated' { Press 'อัปเดต'; Await 'ตกลง'; Shot 'linux-16-done'; Press 'ตกลง'; Idle 180; $v = & $Ask 'cat /usr/share/ittb-demo/version'; if ($v -notlike '2.0*') { throw "version $v" } }
+Step 'linux-17-history' { Page 'ประวัติและย้อนกลับ'; Idle }
+Step 'linux-18-rollback' { Tick 'ittb-demo'; Press 'ย้อนกลับ'; Start-Sleep 2; $b = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::NameProperty 'ย้อนกลับ')) }; Await 'ยกเลิก'; $d = Wins | Where-Object { $_.Current.Name -eq 'ย้อนกลับ?' }; if (!$d) { $d = foreach ($w in Wins) { $w.FindFirst($S::Children, (Cond $A::NameProperty 'ย้อนกลับ?')) } }
+  $d.FindFirst($S::Descendants, (New-Object Windows.Automation.AndCondition((Cond $A::NameProperty 'ย้อนกลับ'), (Cond $A::ControlTypeProperty $Btn)))).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Await 'ตกลง'; Shot 'linux-18-done'; Press 'ตกลง'; Idle 180
+  $v = & $Ask 'cat /usr/share/ittb-demo/version'; if ($v -notlike '1.0*') { throw "version $v" } }
+Step 'linux-19-drivers' { Page 'ไดรเวอร์ในเครื่อง'; Idle }
+Stop-Process -Id $app.Id
+if ($bad) { throw "failed: $($bad -join ', ')" }

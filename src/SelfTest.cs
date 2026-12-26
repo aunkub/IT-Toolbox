@@ -77,6 +77,21 @@ namespace ITToolbox
             T("ถอนโปรแกรม", "แยกคำสั่งถอนการติดตั้ง", () => { Eq(Apps.Split("\"C:\\A B\\u.exe\" /S", _ => false).ToString(), @"(C:\A B\u.exe, /S)", "มี quote"); Eq(Apps.Split(@"C:\A B\u.exe /x", p => p == @"C:\A B\u.exe").ToString(), @"(C:\A B\u.exe, /x)", "ไม่มี quote"); Eq(Apps.Split("msiexec.exe /X{1}", _ => false).ToString(), "(msiexec.exe, /X{1})", "msi"); return "3 รูปแบบ"; });
             T("ถอนโปรแกรม", "ค้นหาและลบสิ่งตกค้าง (โปรแกรมจำลอง)", FakeUninstall(x));
             T("ตั้งเวลา", "สร้าง อ่าน และลบงาน", () => { const string n = "ITToolbox-selftest"; Sched.Create(new Plan { Name = n, Exe = "cmd.exe", Args = "/c exit", Kind = 1, Start = DateTime.Now.AddDays(1) }); try { Is(Sched.List().Rows.Cast<DataRow>().Any(r => (string)r["ชื่องาน"] == n), "ต้องพบงาน"); } finally { Sched.Delete(n); } Is(!Sched.List().Rows.Cast<DataRow>().Any(r => (string)r["ชื่องาน"] == n), "ต้องลบแล้ว"); return "ครบทุกขั้นตอน"; });
+            T("อัปเดต", "อ่านตารางของ winget และ DISM", () =>
+            {
+                var w = Winget.Parse(new[] { "   - ", "Name                       Id                      Version     Available   Source", "-----", "7-Zip 23.01 (x64)          7zip.7zip               23.01       26.06       winget", "Microsoft Visual C++ 2015… Microsoft.VCRedist.2015… < 14.0.1    14.50.3     winget", "2 upgrades available." });
+                Eq(string.Join(";", w.Select(i => $"{i.name}|{i.id}|{i.from}|{i.to}")), "7-Zip 23.01 (x64)|7zip.7zip|23.01|26.06;Microsoft Visual C++ 2015…|Microsoft.VCRedist.2015…|< 14.0.1|14.50.3", "winget");
+                string[] P(string id, string st) => new[] { "Package Identity : " + id, "State : " + st, "Release Type : Security Update", "Install Time : 12/9/2025 1:02 PM", "" }; var d = Updates.DismList(P("Package_for_RollupFix~31bf3856ad364e35~amd64~~20348.4529.1.9", "Installed").Concat(P("Package_for_ServicingStack_4520~31bf~amd64~~20348.4520.1.1", "Installed")).Concat(P("OpenSSH-Client-Package~31bf~amd64~~10.0.1", "Installed")).Concat(P("Package_for_KB5012170~31bf~amd64~~1.0", "Superseded")));
+                Eq(d.Count, 1, "ถอนได้เฉพาะอัปเดตที่ใช้อยู่"); Eq(d[0].time, new DateTime(2025, 12, 9, 13, 2, 0), "วันที่"); return "";
+            });
+            T("อัปเดต", "ไดรเวอร์ในเครื่อง", () => $"{Updates.DriverTable(me).Rows.Count} อุปกรณ์");
+            T("Linux", "อ่านผลคำสั่งของ Linux", () =>
+            {
+                var a = LinUpdates.AptList(new Lin.Parts("@@hold\nnano\n@@sec\nlogin\n@@list\nlogin/noble-updates 1:4.13-4 amd64 [upgradable from: 1:4.13-2]\nnano/noble 7.2-2 amd64 [upgradable from: 7.2-1]\n@@show\nPackage: login\nVersion: 1:4.13-4\nPriority: required\nSize: 1048576\nHomepage: https://example.com\nDescription-en: system login\n more text\n@\n"));
+                Eq(string.Join(";", a.Select(u => $"{u.Name}|{u.From}|{u.To}|{u.Need}|{u.Kind}|{u.SizeMb}|{u.About}")), "login|1:4.13-2|1:4.13-4|จำเป็น|ระบบ|1|more text;nano|7.2-1|7.2-2|แนะนำ|แอป|0|", "apt");
+                var s = Lin.Sockets(new[] { "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=84,fd=3))", "tcp ESTAB 0 0 10.0.0.5:22 10.0.0.9:50000 users:((\"sshd\",pid=90,fd=4))", "tcp ESTAB 0 0 10.0.0.5:22 10.0.0.9:50001 users:((\"sshd\",pid=91,fd=4))" }, "10.0.0.9 50001 10.0.0.5 22"); Eq(s.Count, 2, "ไม่นับ SSH ของโปรแกรมเอง"); Eq(s[1].row.RemotePort, 50000, "พอร์ต");
+                Eq(Net.SshOs("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13"), "Ubuntu Linux", "ชื่อระบบ"); Eq(Ssh.Arg("a'b; rm $x"), "'a'\\''b; rm $x'", "กันคำสั่งแฝง"); Bad(() => new Target { Host = "x", Linux = true }.WindowsOnly(), "งานเฉพาะ Windows"); return "";
+            });
             T("ตั้งเวลา", "โฟลเดอร์รายงาน", () => Jobs.ReportDir);
             return t;
         }

@@ -69,6 +69,21 @@ jobs:
             out
             dist/*.exe
 
+  updates: # อัปเดตและย้อนกลับจริง แยกงานเพราะเปลี่ยนโปรแกรมในเครื่อง
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src -c Release -v q
+      - shell: powershell
+        env:
+          UNDO_KB: ${{ matrix.os == 'windows-2022' }}
+        run: .\test\updates.ps1 "$pwd\src\bin\Release\net472\ITToolbox.exe"; if ($LASTEXITCODE) { throw "$LASTEXITCODE failed" }
+
   remote: # container = เครื่องผู้ดูแล, runner = เครื่องปลายทาง
     runs-on: windows-2022
     timeout-minutes: 30
@@ -108,7 +123,7 @@ jobs:
           if ($code) { throw "$code remote checks failed" }
 
   release: # เพิ่มเลข Version ใน src/ITToolbox.csproj แล้ว push main = ออกเวอร์ชันใหม่เมื่อทดสอบผ่านทุกเครื่อง
-    needs: [test, remote]
+    needs: [test, updates, remote]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

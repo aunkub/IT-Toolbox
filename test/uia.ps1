@@ -1,0 +1,35 @@
+﻿# เครื่องมือกดหน้าจอผ่าน UI Automation และเก็บภาพไว้ใน out\ (ใช้ร่วมกันโดย ui.ps1 และ linux\ui.ps1)
+param($Exe)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+$out = "$pwd\out"; New-Item -ItemType Directory -Force $out | Out-Null; $bad = @()
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+try { Set-DisplayResolution 1600 900 -Force } catch { "resolution: $_" }
+$A = [Windows.Automation.AutomationElement]; $S = [Windows.Automation.TreeScope]
+function Cond($prop, $v) { New-Object Windows.Automation.PropertyCondition($prop, $v) }
+$app = Start-Process $Exe -PassThru; Start-Sleep 10
+function Wins { $A::RootElement.FindAll($S::Children, (Cond $A::ProcessIdProperty $app.Id)) }
+function Find($name, $type) {
+  $c = New-Object Windows.Automation.AndCondition((Cond $A::NameProperty $name), (Cond $A::ControlTypeProperty $type))
+  foreach ($w in Wins) { $e = $w.FindFirst($S::Descendants, $c); if ($e) { return $e } }
+}
+$Btn = [Windows.Automation.ControlType]::Button; $Radio = [Windows.Automation.ControlType]::RadioButton; $Edit = [Windows.Automation.ControlType]::Edit
+function Press($name) { $e = Find $name $Btn; if (!$e) { throw "no button $name" }; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Page($name) { $e = Find $name $Radio; if (!$e) { throw "no page $name" }; $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2 }
+function Fill($name, $v) { $e = Find $name $Edit; if (!$e) { throw "no box $name" }; $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($v) }
+function Idle($max = 90) { for ($i = 0; $i -lt $max; $i++) { Start-Sleep 1; $c = Find 'ยกเลิก' $Btn; if (!$c -or $c.Current.IsOffscreen) { return } } ; throw 'still busy' }
+function Shot($n) {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $p = New-Object Drawing.Bitmap $b.Width, $b.Height
+  $g = [Drawing.Graphics]::FromImage($p); $g.CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save("$out\$n.png"); $g.Dispose(); $p.Dispose()
+}
+function Step($n, [scriptblock]$do) {
+  try { & $do; Start-Sleep 1; Shot $n; "ok    $n" } catch { Shot $n; "FAIL  $n  $_"; $script:bad += $n }
+  # กล่องข้อความที่ค้างอยู่ = มีข้อผิดพลาด: บันทึกข้อความแล้วปิด
+  $ok = Find 'ตกลง' $Btn
+  if ($ok) {
+    $w = $ok; while ($w.Current.ControlType -ne [Windows.Automation.ControlType]::Window) { $w = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($w) }
+    $t = $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | Select-Object -First 4 | ForEach-Object { $_.Current.Name }
+    $t = @($t) + @($w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Edit)) | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value })
+    "      dialog: $($t -join ' / ')"; $script:bad += "$n (dialog)"; $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1
+  }
+}

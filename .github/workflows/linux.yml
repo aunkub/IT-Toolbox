@@ -41,4 +41,12 @@ jobs:
           $keep = Start-Process wsl "-d $n -u root -- sleep 1500" -PassThru -WindowStyle Hidden; Start-Sleep 12
           $ip = (wsl -d $n -u root -- hostname -I).Trim().Split(' ')[0]; "$n $ip"
           & (Get-ChildItem test/linux/bin -Recurse -Filter check.exe | Select-Object -First 1).FullName $ip tester; $bad = $LASTEXITCODE
+          try { .\test\linux\ui.ps1 "$pwd\src\bin\Release\net472\ITToolbox.exe" $ip tester { wsl -d ${{ matrix.name }} -u root -- sh -c $args[0] } } catch { "FAIL  $_"; $bad++ }
           Stop-Process $keep; exit $bad
+      - if: always() && matrix.name == 'ubuntu' # ภาพย่อใน log: ดูได้โดยไม่ต้องดาวน์โหลด artifact
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem out\*.png | ForEach-Object { $i = [Drawing.Image]::FromFile($_.FullName); $b = New-Object Drawing.Bitmap $i, 1200, ([int](1200 * $i.Height / $i.Width)); $m = New-Object IO.MemoryStream; $b.Save($m, 'Jpeg'); $t = [Convert]::ToBase64String($m.ToArray()); "IMG $($_.BaseName)"; for ($k = 0; $k -lt $t.Length; $k += 8000) { 'B64 ' + $t.Substring($k, [Math]::Min(8000, $t.Length - $k)) } }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "ui-${{ matrix.name }}", path: out }

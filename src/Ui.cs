@@ -71,7 +71,7 @@ namespace ITToolbox
             }, "Ghost");
         }
         public static TextBox Box(string text = "", double width = 200, string hint = null) => new TextBox { Text = text, Width = width, Height = 37, Tag = hint };
-        public static ComboBox Combo(double width, int sel, params string[] items) { var c = new ComboBox { Width = width, ItemsSource = items, SelectedIndex = sel }; return c; }
+        public static ComboBox Combo(double width, int sel, params string[] items) { var c = new ComboBox { Width = width, Height = 37, ItemsSource = items, SelectedIndex = sel }; return c; }
         public static CheckBox Check(string s, bool on = false) => new CheckBox { Content = s, IsChecked = on, Margin = new Thickness(0, 0, 14, 8), VerticalAlignment = VerticalAlignment.Bottom };
         public static FrameworkElement Field(string label, FrameworkElement c)
         {

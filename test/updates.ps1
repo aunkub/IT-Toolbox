@@ -1,0 +1,52 @@
+﻿# อัปเดตและย้อนกลับจริงบน Windows: แอป (winget), Windows Update และไดรเวอร์ ใช้ใน CI เท่านั้น เพราะเปลี่ยนโปรแกรมในเครื่อง
+param($Exe)
+$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$null = [Reflection.Assembly]::LoadFrom($Exe); $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $bad = 0; $U = [ITToolbox.Updates]
+function T($n, [scriptblock]$do) { $sw = [Diagnostics.Stopwatch]::StartNew(); try { "ok    $n  $(& $do)  [$([int]$sw.Elapsed.TotalSeconds)s]" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)`n$($e.StackTrace)" } }
+function Pick($l) { $r = New-Object 'Collections.Generic.List[ITToolbox.Upd]'; $l | ForEach-Object { $r.Add($_) }; , $r }
+$winget = Test-Path "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; $id = '7zip.7zip'; $old = '23.01'
+function Seven { (Get-Item "$env:ProgramFiles\7-Zip\7z.exe").VersionInfo.ProductVersion }
+if ($winget) { winget install --id $id -e -v $old --force --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-Object -Last 1; "7-Zip $(Seven)" }
+
+$script:list = @()
+T 'find updates' {
+  $f = $U::Find($me, $x); $script:list = $f.Item1; $s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and DeploymentAction=*").Updates
+  $wu = @($list | Where-Object Via -eq 'wu').Count; if ($wu -ne $s.Count) { throw "Windows Update: app $wu, windows $($s.Count)" }
+  if ($winget) { $say = (winget upgrade --include-unknown --accept-source-agreements --disable-interactivity | Select-String '^(\d+) upgrades available').Matches.Groups[1].Value; $app = @($list | Where-Object Via -eq 'winget').Count; if ($app -ne $say) { throw "winget: app $app, winget $say" } }
+  elseif ($f.Item2 -notmatch 'winget') { throw "should say winget is missing: $($f.Item2)" }
+  "$wu + $app  $($f.Item2)"; $list | ForEach-Object { "`n      $($_.Need) | $($_.Kind) | $($_.Name) | $($_.From) -> $($_.To) | $($_.What) | $([int]$_.SizeMb) MB | $($_.Reboot) | $($_.Url)" }
+}
+T 'details' { foreach ($i in @($list | Where-Object Via -eq wu | Select-Object -First 1) + @($list | Where-Object Id -eq $id)) { $r = $U::Detail($me, $i, $x).Rows[0]; foreach ($c in $r.Table.Columns) { $v = "$($r[$c])"; if ($v) { "`n      $c = $($v.Substring(0, [Math]::Min(220, $v.Length)) -replace "`n", ' / ')" } } } }
+if ($winget) {
+  T 'app: update and roll back' {
+    $a = $list | Where-Object Id -eq $id; if (!$a) { throw '7-Zip not offered' }; if ($a.From -notlike "$old*") { throw "from $($a.From)" }; $r = $U::Install((Pick $a), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียด'] }
+    $new = Seven; if ($new -like "$old*") { throw 'not updated' }; $h = $U::History($me, $x).Select("[ช่องทาง]='แอป (winget)'")[0]; $m = $U::Undo($me, $h['_undo'], $x); $now = Seven; if ($now -ne $old) { throw "after rollback $now" }; "$old -> $new -> $now  $m"
+  }
+  T 'app: version that does not exist' { try { $null = [ITToolbox.Winget]::Rollback($id, '7-Zip', '23.01', '1.2.3', $x) } catch { $m = $_.Exception.InnerException.Message; if ($m -notmatch 'ไม่มี') { throw $m }; return $m }; throw 'should fail' }
+}
+T 'Windows Update: install one' {
+  $s = $list | Where-Object { $_.Via -eq 'wu' -and $_.SizeMb -lt 120 -and $_.Name -match 'Defender|Malicious' } | Sort-Object SizeMb | Select-Object -First 1; if (!$s) { return 'nothing small enough on this machine' }
+  $r = $U::Install((Pick $s), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียด'] }; $left = @($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name); if ($left) { throw 'still offered' }; "$($s.Name)  $($r['รายละเอียด'])"
+}
+T 'history' { $h = $U::History($me, $x); $k = $h.Select("[_undo] LIKE 'kb%'"); $k | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง'])" }; foreach ($q in Get-HotFix | Where-Object { $_.HotFixID -and $_.Description -ne 'Update' }) { if (!($h.Select("[เปลี่ยนแปลง]='$($q.HotFixID)'"))) { "`n      not removable or not listed: $($q.HotFixID) $($q.Description)" } }; "`n      $($h.Rows.Count) rows" }
+T 'drivers' {
+  $d = $U::Drivers($me); $w = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -and $_.DriverVersion }).Count; $p = @(Get-CimInstance Win32_PnPEntity | Where-Object ConfigManagerErrorCode -ne 0).Count; if ($d.Count -lt $w) { throw "app $($d.Count) windows $w" }; "$($d.Count) devices, $p with problems"
+}
+T 'driver without a backup' { $d = $U::Drivers($me) | Where-Object { $_.Maker -eq 'Microsoft' -and $_.InstanceId -like 'ROOT\*' } | Select-Object -First 1; try { $null = $U::RollbackDriver($d.InstanceId) } catch { $m = $_.Exception.InnerException.Message; if ($m -notmatch 'ไม่มีไดรเวอร์ก่อนหน้า') { throw $m }; return $d.Device }; throw 'should fail' }
+T 'driver: roll back' {
+  $kit = "${env:ProgramFiles(x86)}\Windows Kits\10"; $dev = Get-ChildItem "$kit\Tools" -Recurse -Filter devcon.exe -ErrorAction SilentlyContinue | Where-Object FullName -match '\\x64\\' | Select-Object -Last 1; $cat = Get-ChildItem "$kit\bin" -Recurse -Filter inf2cat.exe -ErrorAction SilentlyContinue | Select-Object -Last 1
+  if (!$dev -or !$cat) { throw "no WDK here: devcon=$($dev.FullName) inf2cat=$($cat.FullName)" }
+  $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ITTB Test' -CertStoreLocation Cert:\LocalMachine\My; foreach ($s in 'Root', 'TrustedPublisher') { $o = New-Object Security.Cryptography.X509Certificates.X509Store $s, LocalMachine; $o.Open('ReadWrite'); $o.Add($c); $o.Close() }
+  foreach ($v in 1, 2) {
+    $dir = "$env:TEMP\ittbdrv$v"; New-Item -ItemType Directory -Force $dir | Out-Null
+    "[Version]`r`nSignature=`"`$WINDOWS NT`$`"`r`nClass=System`r`nClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}`r`nProvider=%P%`r`nCatalogFile=ittb.cat`r`nDriverVer=0$v/01/2024,$v.0.0.0`r`nPnpLockdown=1`r`n[Manufacturer]`r`n%P%=M,NTamd64`r`n[M.NTamd64]`r`n%D%=Inst,Root\ITTBDemo`r`n[Inst.NT]`r`n[Inst.NT.Services]`r`nAddService=,2`r`n[Strings]`r`nP=`"ITTB`"`r`nD=`"ITTB Demo Device`"`r`n" | Set-Content "$dir\ittb.inf" -Encoding ASCII
+    $o = & $cat.FullName "/driver:$dir" /os:10_X64; if ($LASTEXITCODE) { throw "inf2cat $o" }; $g = Set-AuthenticodeSignature "$dir\ittb.cat" $c; if ($g.Status -ne 'Valid') { throw "sign $($g.StatusMessage)" }
+  }
+  function Ver { ($U::Drivers($me) | Where-Object Device -eq 'ITTB Demo Device').Version }
+  $o = & $dev.FullName install "$env:TEMP\ittbdrv1\ittb.inf" 'Root\ITTBDemo'; if ((Ver) -ne '1.0.0.0') { throw "v1: $(Ver) $o" }; $o = & $dev.FullName update "$env:TEMP\ittbdrv2\ittb.inf" 'Root\ITTBDemo'; if ((Ver) -ne '2.0.0.0') { throw "v2: $(Ver) $o" }
+  $i = ($U::Drivers($me) | Where-Object Device -eq 'ITTB Demo Device').InstanceId; $m = $U::RollbackDriver($i); $now = Ver; $null = & $dev.FullName remove 'Root\ITTBDemo'; if ($now -ne '1.0.0.0') { throw "after rollback $now" }; "1.0 -> 2.0 -> $now  $m"
+}
+if ($env:UNDO_KB) { T 'Windows Update: remove one' { # ช้าและต้องรีสตาร์ต จึงทำเป็นอย่างสุดท้าย
+  $h = $U::History($me, $x).Select("[_undo] LIKE 'kb%'", '[เมื่อ] DESC'); if (!$h) { return 'Windows lists nothing removable' }; $k = $h[0]; $p = "$($k['_undo'])".Split("`t")[1]
+  try { $m = $U::Undo($me, $k['_undo'], $x) } catch { $m = 'refused: ' + $_.Exception.InnerException.Message }; "$($k['รายการ']) $($k['เปลี่ยนแปลง'])  $m  state=$((dism /online /english /get-packageinfo "/packagename:$p" | Select-String '^State').Line)" } }
+exit $bad

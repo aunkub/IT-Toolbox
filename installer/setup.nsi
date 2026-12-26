@@ -60,6 +60,27 @@ LangString DescRemote ${LANG_ENGLISH} "Opens inbound WMI, file sharing and Event
 
 ; ใช้กฎของเราเอง ไม่แตะกฎเดิมของ Windows: ไม่ขึ้นกับภาษา และถอนออกได้หมดจด
 !define FW '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall'
+; ไลบรารี SSH: ระบุทีละไฟล์ เพื่อไม่ลบไฟล์อื่นถ้าผู้ใช้เลือกโฟลเดอร์ที่มีของอยู่แล้ว
+!macro PutDll F
+  File "..\src\bin\Release\net472\${F}"
+!macroend
+!macro DelDll F
+  Delete "$INSTDIR\${F}"
+!macroend
+!macro EachDll DO
+  !insertmacro ${DO} "BouncyCastle.Cryptography.dll"
+  !insertmacro ${DO} "Microsoft.Bcl.AsyncInterfaces.dll"
+  !insertmacro ${DO} "Microsoft.Bcl.Cryptography.dll"
+  !insertmacro ${DO} "Microsoft.Extensions.DependencyInjection.Abstractions.dll"
+  !insertmacro ${DO} "Microsoft.Extensions.Logging.Abstractions.dll"
+  !insertmacro ${DO} "Renci.SshNet.dll"
+  !insertmacro ${DO} "System.Buffers.dll"
+  !insertmacro ${DO} "System.Formats.Asn1.dll"
+  !insertmacro ${DO} "System.Memory.dll"
+  !insertmacro ${DO} "System.Numerics.Vectors.dll"
+  !insertmacro ${DO} "System.Runtime.CompilerServices.Unsafe.dll"
+  !insertmacro ${DO} "System.Threading.Tasks.Extensions.dll"
+!macroend
 !macro CloseFirewall
   nsExec::Exec '${FW} delete rule name="IT Toolbox remote"'
   Pop $0
@@ -110,6 +131,8 @@ Section "${NAME}" SecMain
   SetOutPath $INSTDIR
   File "..\src\bin\Release\net472\ITToolbox.exe"
   File "..\src\bin\Release\net472\ITToolbox.exe.config"
+  !insertmacro EachDll PutDll
+  File "THIRD-PARTY.txt"
   File "..\README.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\ITToolbox.exe"
@@ -150,6 +173,8 @@ Section Uninstall
   ExecWait '"$INSTDIR\ITToolbox.exe" /removetasks'
   Delete "$INSTDIR\ITToolbox.exe"
   Delete "$INSTDIR\ITToolbox.exe.config"
+  !insertmacro EachDll DelDll
+  Delete "$INSTDIR\THIRD-PARTY.txt"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
