@@ -5,6 +5,13 @@ New-Item -ItemType Directory -Force C:\lab | Out-Null; fsutil file createnew C:\
 
 Step '01-dashboard' { Idle }
 Step '02-scan' { Page 'สแกนเครือข่าย'; Fill 'วง IP' "$ip"; Press 'สแกน'; Idle }
+Step '02-scan-open' { # เปิดเครื่องที่สแกนพบ ต้องได้ข้อมูลของเครื่องนั้นเลย
+  Tick $ip; Press 'เปิด Inventory'; Start-Sleep 1; Idle; if (!(Wins | Where-Object { $_.FindFirst($S::Descendants, (Cond $A::NameProperty $env:COMPUTERNAME)) })) { throw 'inventory was not read' }
+}
+Step '02-stale' { # เปลี่ยนเครื่องแล้วยังไม่อ่าน ต้องบอกว่าเป็นข้อมูลของเครื่องเดิม
+  $m = "ข้อมูลด้านล่างยังเป็นของ $env:COMPUTERNAME · ยังไม่ได้อ่าน 192.0.2.1"; function Seen { [bool](Wins | Where-Object { $_.FindFirst($S::Descendants, (Cond $A::NameProperty $m)) }) }
+  if (Seen) { throw 'warned too early' }; Fill 'เครื่องเป้าหมาย' '192.0.2.1'; Start-Sleep 1; Shot '02-stale-warning'; if (!(Seen)) { throw 'no warning' }; Fill 'เครื่องเป้าหมาย' ''; Start-Sleep 1; if (Seen) { throw 'still warning' }
+}
 Step '03-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP ที่ต้องการ' "$ip, 192.0.2.1"; Press 'สร้างแผนภาพ'; Idle }
 Step '04-tracert' { Page 'ทดสอบเครือข่าย'; Fill 'ปลายทาง' '127.0.0.1'; Press 'Tracert'; Idle; Press 'IP Config'; Idle }
 Step '05-ports-used' { Page 'พอร์ต'; Press 'ดูพอร์ตที่ใช้งานในเครื่อง'; Idle }

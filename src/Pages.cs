@@ -43,7 +43,7 @@ namespace ITToolbox
             var tanks = new UniformGrid { Rows = 1 }; var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
             void Load() => Shell.Try(() => { var at = s.Target; s.Run("อ่านสถานะของ " + at.Label, x => Sys.GetHealth(at), h =>
             {
-                tanks.Children.Clear(); info.Children.Clear();
+                s.Shown("home", at); tanks.Children.Clear(); info.Children.Clear();
                 void Tank(string name, double pct, string detail)
                 {
                     var p = new StackPanel { Margin = new Thickness(6, 0, 6, 0) }; p.Children.Add(new Image { Source = Iso.Tank(pct), Height = 114 });
@@ -68,11 +68,16 @@ namespace ITToolbox
         }
 
         // ---------- สแกน ----------
-        static TextBox _flowIps;
+        static TextBox _flowIps; static Action _readInventory;
         static UIElement Scan(Shell s)
         {
             var me = Net.PrimaryIP(); var range = UI.Box(me.Substring(0, me.LastIndexOf('.')) + ".0/24", 320, "192.168.1.0/24, 10.0.0.5-50"); var wmi = UI.Check("อ่าน OS ผ่าน WMI (บัญชีผู้ดูแล)"); TableView tv = null;
-            void Use(DataRowView r) { if (r == null) return; s.Host.Text = (string)r["IP"]; var os = (string)r["ระบบปฏิบัติการ"]; if (os != "") s.Os.SelectedIndex = os.Contains("Linux") ? 1 : 0; s.Go("inventory"); }
+            void Use(DataRowView r)
+            {
+                if (r == null) return; var ip = (string)r["IP"]; var way = Net.Way(new Target { Host = ip }.IsLocal, (string)r["พอร์ตที่เปิด"], (string)r["ระบบปฏิบัติการ"]);
+                if (way == "") { Dlg.Info($"อ่านข้อมูลของ {ip} ไม่ได้", "ไม่พบช่องทางที่ใช้อ่าน (Windows: พอร์ต 135, Linux: พอร์ต 22)\nมักเป็นมือถือ เราเตอร์ หรืออุปกรณ์อื่นในเครือข่าย\n\nถ้าเป็น Windows: รันตัวติดตั้ง IT Toolbox ที่เครื่องนั้น แล้วติ๊ก \"ให้เครื่องอื่นดูข้อมูลเครื่องนี้ได้\"\nถ้าเป็น Linux: เปิด SSH ถ้าใช้พอร์ตอื่น ให้ใส่ IP:พอร์ต ที่หน้า Inventory เอง", "scan"); return; }
+                s.Host.Text = ip; s.Os.SelectedIndex = way == "linux" ? 1 : 0; s.Go("inventory"); if (way == "linux" && s.User.Text.Trim() == "") { s.Status("ใส่บัญชีและรหัสผ่านของ " + ip + " แล้วกดอ่านข้อมูล"); s.User.Focus(); } else _readInventory();
+            }
             tv = new TableView("scan", "ระบุวง IP แล้วกดสแกน", UI.Btn("เปิด Inventory", () => Use(tv.Selected), "Ghost"), UI.Btn("แสดงแผนภาพเชื่อมต่อ", () =>
             {
                 var ips = tv.Checked().Select(r => (string)r["IP"]).ToList(); if (ips.Count == 0) { Dlg.Info("ยังไม่ได้เลือกเครื่อง", "ติ๊กเลือก IP อย่างน้อย 1 เครื่อง", "flow"); return; }
@@ -167,8 +172,8 @@ namespace ITToolbox
         {
             var common = string.Join(",", Net.Services.Keys); var ports = UI.Box("22,80,443,445,3389,5985", 360, "80,443,1-1024"); var open = UI.Check("แสดงเฉพาะที่เปิด");
             var tv = new TableView("ports", "ใส่เครื่องเป้าหมายด้านบน แล้วเลือกการทดสอบ") { Title = "ports" };
-            void Test(string p) => Shell.Try(() => { var t = s.Target; var list = Net.ParsePorts(p); bool o = open.IsChecked == true; var h = t.IsLocal ? "127.0.0.1" : t.Name; s.Run("ทดสอบพอร์ต " + t.Label, x => Net.TestPorts(h, list, 3000, o, x), r => tv.Set(r, "ไม่พบพอร์ตที่เปิด")); });
-            var used = UI.Btn("ดูพอร์ตที่ใช้งานในเครื่อง", () => Shell.Try(() => { var t = s.Target; s.Run("อ่านพอร์ตของ " + t.Label, x => Net.UsedPorts(t, x), r => tv.Set(r)); }));
+            void Test(string p) => Shell.Try(() => { var t = s.Target; var list = Net.ParsePorts(p); bool o = open.IsChecked == true; var h = t.IsLocal ? "127.0.0.1" : t.Name; s.Run("ทดสอบพอร์ต " + t.Label, x => Net.TestPorts(h, list, 3000, o, x), r => { tv.Set(r, "ไม่พบพอร์ตที่เปิด"); s.Shown("ports", t); }); });
+            var used = UI.Btn("ดูพอร์ตที่ใช้งานในเครื่อง", () => Shell.Try(() => { var t = s.Target; s.Run("อ่านพอร์ตของ " + t.Label, x => Net.UsedPorts(t, x), r => { tv.Set(r); s.Shown("ports", t); }); }));
             var all = UI.Btn("ทดสอบพอร์ตยอดนิยม", () => Test(common), "Ghost");
             return UI.Rows((UI.Card(UI.Bar(UI.Field("พอร์ต TCP", ports), UI.Btn("ทดสอบ", () => Test(ports.Text)), all, open, used)), false), (TableCard(tv), true));
         }
@@ -180,13 +185,13 @@ namespace ITToolbox
             void Load() => Shell.Try(() =>
             {
                 var t = s.Target; var i = Sys.Inventory[cur]; tv.Title = $"{t.Label}-{i.name}";
-                s.Run($"อ่าน {i.name} ของ {t.Label}", x => i.get(t), r => { tv.Set(r); driveBox.Visibility = i.name == "ไดรฟ์" ? Visibility.Visible : Visibility.Collapsed; if (i.name == "ไดรฟ์") Drives(drives, r); });
+                s.Run($"อ่าน {i.name} ของ {t.Label}", x => i.get(t), r => { tv.Set(r); s.Shown("inventory", t); driveBox.Visibility = i.name == "ไดรฟ์" ? Visibility.Visible : Visibility.Collapsed; if (i.name == "ไดรฟ์") Drives(drives, r); });
             });
-            var other = UI.Box("", 190, "IP หรือชื่อเครื่อง"); var compare = UI.Bar(UI.Field("เทียบกับเครื่อง", other), UI.Btn("เปรียบเทียบ Services", () => Shell.Try(() =>
+            _readInventory = Load; var other = UI.Box("", 190, "IP หรือชื่อเครื่อง"); var compare = UI.Bar(UI.Field("เทียบกับเครื่อง", other), UI.Btn("เปรียบเทียบ Services", () => Shell.Try(() =>
             {
                 var a = s.Target; var b = new Target { Host = Target.CleanHost(other.Text), User = a.User, Pass = a.Pass, Linux = a.Linux }; if (other.Text.Trim() == "") throw new UserError("ใส่ IP หรือชื่อเครื่องที่ต้องการเทียบ"); if (a.Label.Equals(b.Label, StringComparison.OrdinalIgnoreCase)) throw new UserError("ทั้งสองช่องเป็นเครื่องเดียวกัน");
                 var get = Sys.Inventory.First(i => i.name == "Services").get; tv.Title = $"services-{a.Label}-{b.Label}";
-                s.Run($"เทียบ Services ของ {a.Label} กับ {b.Label}", x => { var one = Task.Run(() => get(a)); var two = get(b); return Sys.CompareServices(one.GetAwaiter().GetResult(), two, a.Label, b.Label); }, r => { tv.Set(r.table); tv.Note = r.summary; });
+                s.Run($"เทียบ Services ของ {a.Label} กับ {b.Label}", x => { var one = Task.Run(() => get(a)); var two = get(b); return Sys.CompareServices(one.GetAwaiter().GetResult(), two, a.Label, b.Label); }, r => { tv.Set(r.table); tv.Note = r.summary; s.Shown("inventory", a); });
             })), UI.Text("ใช้บัญชีและรหัสผ่านด้านบนกับเครื่องที่ไม่ใช่เครื่องนี้", 12.5, UI.Br("Mute"))); compare.Visibility = Visibility.Collapsed;
             var seg = UI.Seg(Sys.Inventory.Select(i => i.name).ToArray(), i => { cur = i; compare.Visibility = Sys.Inventory[i].name == "Services" ? Visibility.Visible : Visibility.Collapsed; Load(); }); seg.VerticalAlignment = VerticalAlignment.Center;
             var full = UI.Btn("รายงานฉบับเต็ม", () => Shell.Try(() =>
@@ -215,7 +220,7 @@ namespace ITToolbox
             var cards = new UniformGrid { Rows = 1, Margin = new Thickness(-8, 0, -8, 0), VerticalAlignment = VerticalAlignment.Top }; var svc = UI.Text("", 13.5, UI.Br("Mute")); svc.Margin = new Thickness(6, 0, 0, 0); var tv = new TableView("firewall", "กำลังอ่านกฎ");
             void Load() => Shell.Try(() => { var t = s.Target; s.Run("ตรวจ Firewall ของ " + t.Label, x => { var f = Sys.Firewall(t); return (f.profiles, f.service, rules: Sys.FirewallRules(t, f.profiles, x)); }, r =>
             {
-                tv.Title = "firewall-" + t.Label; tv.Set(r.rules, "ไม่มีกฎที่เปิดใช้อยู่"); int N(string q) => r.rules.Select(q).Length;
+                s.Shown("firewall", t); tv.Title = "firewall-" + t.Label; tv.Set(r.rules, "ไม่มีกฎที่เปิดใช้อยู่"); int N(string q) => r.rules.Select(q).Length;
                 if (r.rules.Rows.Count > 0) tv.Note = $"กฎที่เปิดใช้ {r.rules.Rows.Count:N0} กฎ · มีผลกับเครือข่ายที่ใช้อยู่ตอนนี้: ขาเข้าอนุญาต {N("[ทิศทาง]='ขาเข้า' AND [การทำงาน]='อนุญาต' AND [มีผลตอนนี้]='ใช่'"):N0} · บล็อก {N("[การทำงาน]='บล็อก' AND [มีผลตอนนี้]='ใช่'"):N0}";
                 cards.Children.Clear(); bool run = t.Linux || r.service == "Running"; svc.Text = t.Linux ? "ระบบ Firewall: " + r.service : $"Service Windows Defender Firewall: {(run ? "ทำงานอยู่" : r.service)}";
                 foreach (var p in r.profiles)
@@ -242,12 +247,12 @@ namespace ITToolbox
             var go = UI.Btn("วิเคราะห์", () => Shell.Try(() =>
             {
                 var t = s.Target; var logs = log.Text.Split('+').Select(l => l.Trim()).Where(l => l != "").ToList(); int h = hours[span.SelectedIndex]; bool w = warn.IsChecked == true, cap = false;
-                s.Run("วิเคราะห์ log ของ " + t.Label, x => { if (t.Linux) { var (lt, c2) = Lin.Logs(t, h, w, x); cap = c2; return lt; } var ev = new List<Ev>(); foreach (var l in logs) { ev.AddRange(EventReader.Read(t, l, null, h, w, x, out var c)); cap |= c; } x.Say("จัดกลุ่มและวิเคราะห์"); return Logs.Analyze(ev); }, r => Show(r, cap));
+                s.Run("วิเคราะห์ log ของ " + t.Label, x => { if (t.Linux) { var (lt, c2) = Lin.Logs(t, h, w, x); cap = c2; return lt; } var ev = new List<Ev>(); foreach (var l in logs) { ev.AddRange(EventReader.Read(t, l, null, h, w, x, out var c)); cap |= c; } x.Say("จัดกลุ่มและวิเคราะห์"); return Logs.Analyze(ev); }, r => { s.Shown("logs", t); Show(r, cap); });
             }));
             var file = UI.Btn("เปิดไฟล์ .evtx / .log", () =>
             {
                 var d = new Microsoft.Win32.OpenFileDialog { Filter = "ไฟล์ log|*.evtx;*.log;*.txt|ทุกไฟล์|*.*" }; if (d.ShowDialog() != true) return; bool w = warn.IsChecked == true, cap = false;
-                s.Run("อ่าน " + Path.GetFileName(d.FileName), x => d.FileName.EndsWith(".evtx", StringComparison.OrdinalIgnoreCase) ? Logs.Analyze(EventReader.Read(new Target(), Path.GetFileName(d.FileName), d.FileName, 0, w, x, out cap)) : Logs.TextLog(d.FileName, x), r => Show(r, cap));
+                s.Run("อ่าน " + Path.GetFileName(d.FileName), x => d.FileName.EndsWith(".evtx", StringComparison.OrdinalIgnoreCase) ? Logs.Analyze(EventReader.Read(new Target(), Path.GetFileName(d.FileName), d.FileName, 0, w, x, out cap)) : Logs.TextLog(d.FileName, x), r => { s.Shown("logs", null); Show(r, cap); });
             }, "Ghost");
             var which = UI.Field("Log", log); void Os() => which.Visibility = s.Linux ? Visibility.Collapsed : Visibility.Visible; Os(); s.Os.SelectionChanged += (o, e) => Os(); // Linux รวมทุก log ไว้ใน journal เดียว
             return UI.Rows((UI.Card(UI.Bar(which, UI.Field("ย้อนหลัง", span), warn, go, file, chips)), false), (TableCard(tv), true));
@@ -260,7 +265,7 @@ namespace ITToolbox
             void Load() => Shell.Try(() =>
             {
                 var t = s.Target; int c = cur; if (at == null || at.Label != t.Label || at.Linux != t.Linux) Array.Clear(cache, 0, 3); tv.Title = $"{t.Label}-{(c == 0 ? "updates" : c == 1 ? "update-history" : "drivers")}";
-                void Done(DataTable r, string note, List<Upd> l) { at = t; cache[c] = r; notes[c] = note; if (c == 0) list = l; if (c == cur) Show(); else if (cache[cur] == null) Load(); }
+                void Done(DataTable r, string note, List<Upd> l) { at = t; s.Shown("updates", t); cache[c] = r; notes[c] = note; if (c == 0) list = l; if (c == cur) Show(); else if (cache[cur] == null) Load(); }
                 if (c == 0) s.Run("ตรวจอัปเดตของ " + t.Label, x => Updates.Find(t, x), r => { int N(string n) => r.list.Count(u => u.Need == n); Done(Updates.Table(r.list), (r.list.Count > 0 ? $"จำเป็น {N(Upd.Must)} · แนะนำ {N(Upd.Should)} · เลือกได้ {N(Upd.IfNeeded)}" : "") + (r.note == "" ? "" : (r.list.Count > 0 ? "\n" : "") + r.note), r.list); });
                 else s.Run((c == 1 ? "อ่านประวัติอัปเดตของ " : "อ่านไดรเวอร์ของ ") + t.Label, x => c == 1 ? Updates.History(t, x) : Updates.DriverTable(t), r => Done(r, "", null));
             });
@@ -381,7 +386,7 @@ namespace ITToolbox
             var again = UI.Btn("สแกนซ้ำ", Again, "Ghost"); again.ToolTip = "อ่านขนาดล่าสุดของโฟลเดอร์ที่เลือก ถ้าไม่ได้เลือกจะอ่านใหม่ทั้งหมด";
             tv = new TableView("disk", "กดสแกนเพื่อดูว่าอะไรใช้พื้นที่มากที่สุด", UI.Btn("เปิดตำแหน่ง", () => { if (!(tv.Selected is DataRowView r)) return; if (d.Linux != null) Dlg.Row(r); else UI.Open(Path.GetDirectoryName((string)r["_path"])); }, "Ghost"), again, UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "disk-usage" };
             tv.OnToggle = r => Shell.Try(() => { Disk.Toggle(d, tv.Table, r.Row); tv.Changed(); }); tv.OnOpen = r => { if (!top && (string)r["_arrow"] != "") tv.OnToggle(r); else Dlg.Row(r); };
-            var go = UI.Btn("สแกน", () => Shell.Try(() => { var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/" : t.Root + "\\" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; s.Run("สแกนพื้นที่ " + p, x => { if (t.Linux) return Lin.Scan(t, p, x); t.ConnectShare(); return Disk.Scan(p, x); }, r => { d = r; Show(); }); }));
+            var go = UI.Btn("สแกน", () => Shell.Try(() => { var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/" : t.Root + "\\" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; s.Run("สแกนพื้นที่ " + p, x => { if (t.Linux) return Lin.Scan(t, p, x); t.ConnectShare(); return Disk.Scan(p, x); }, r => { d = r; s.Shown("disk", t); Show(); }); }));
             var seg = UI.Seg(new[] { "โฟลเดอร์", "ไฟล์ใหญ่ที่สุด" }, i => { top = i == 1; Show(); }); seg.Margin = new Thickness(0, 0, 12, 0); seg.VerticalAlignment = VerticalAlignment.Bottom; where.Margin = new Thickness(4, 8, 0, 0);
             var st = new StackPanel(); st.Children.Add(UI.Bar(UI.Field("โฟลเดอร์", path), go, seg)); st.Children.Add(where);
             return UI.Rows((UI.Card(st), false), (TableCard(tv), true));
@@ -395,7 +400,7 @@ namespace ITToolbox
             void Check() => Shell.Try(() => { var t = s.Target.WindowsOnly(); int n = Days(); s.Run("ตรวจไฟล์ขยะของ " + t.Label, x =>
             {
                 t.ConnectShare(); var r = Util.Tab("เลือก:b", "รายการ", "ไฟล์:i", "ขนาด (MB):n", "หมายเหตุ", "_i:i"); for (int i = 0; i < Disk.Junk.Length; i++) { var j = Disk.Junk[i]; x.Say("ตรวจ " + j.Name); var m = Disk.Clean(t.Root, j, n, false, x); r.Rows.Add(j.Default && m.files > 0, j.Name, m.files, Util.Mb(m.bytes), j.Note, i); } return r;
-            }, r => { at = t; atDays = n; tv.Set(r); total.Text = "พบ " + Util.Size(r.Rows.Cast<DataRow>().Sum(o => (double)o["ขนาด (MB)"]) * Util.MB); }); });
+            }, r => { at = t; s.Shown("clean", t); atDays = n; tv.Set(r); total.Text = "พบ " + Util.Size(r.Rows.Cast<DataRow>().Sum(o => (double)o["ขนาด (MB)"]) * Util.MB); }); });
             void Del()
             {
                 var pick = tv.Checked().Select(r => Disk.Junk[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ตรวจสอบก่อน แล้วติ๊กรายการที่ต้องการลบ", "clean"); return; }
@@ -430,7 +435,7 @@ namespace ITToolbox
             {
                 var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/home" : t.Root + @"\Users" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; if (p.EndsWith(":")) p += "\\";
                 DateTime b = span.SelectedIndex == 3 ? D(to) : DateTime.Now, a = span.SelectedIndex == 3 ? D(from) : b.AddDays(-new[] { 1, 7, 30 }[span.SelectedIndex]); if (a >= b) throw new UserError("เวลาเริ่มต้องมาก่อนเวลาสิ้นสุด"); var e = ext.Text;
-                s.Run("ค้นหาไฟล์ที่เปลี่ยน", x => { if (t.Linux) return Lin.Changes(t, p, a, b, e, x); t.ConnectShare(); return Disk.Changes(p, a, b, e, x); }, r => { files = r.files; sum = r.summary; Show(); if (r.capped) Dlg.Info("ผลลัพธ์มากเกินไป", $"แสดง {Disk.MaxChanges:N0} ไฟล์แรกที่พบ ลองลดช่วงเวลาหรือระบุนามสกุล", "changes"); });
+                s.Run("ค้นหาไฟล์ที่เปลี่ยน", x => { if (t.Linux) return Lin.Changes(t, p, a, b, e, x); t.ConnectShare(); return Disk.Changes(p, a, b, e, x); }, r => { files = r.files; sum = r.summary; s.Shown("changes", t); Show(); if (r.capped) Dlg.Info("ผลลัพธ์มากเกินไป", $"แสดง {Disk.MaxChanges:N0} ไฟล์แรกที่พบ ลองลดช่วงเวลาหรือระบุนามสกุล", "changes"); });
             }));
             var seg = UI.Seg(new[] { "รายไฟล์", "สรุปตามชนิด" }, i => { detail = i == 0; Show(); }); seg.VerticalAlignment = VerticalAlignment.Bottom;
             return UI.Rows((UI.Card(UI.Bar(UI.Field("โฟลเดอร์", path), UI.Field("นามสกุล", ext), UI.Field("ช่วงเวลา", span), custom, go, seg)), false), (TableCard(tv), true));

@@ -177,6 +177,12 @@ namespace ITToolbox
             return "";
         }
 
+        /// <summary>อ่านเครื่องที่สแกนพบได้ทางไหน: "windows", "linux" หรือว่างถ้าไม่เปิดช่องทางที่ใช้อ่าน</summary>
+        public static string Way(bool own, string ports, string os)
+        {
+            bool Has(int p) => ports.Split(',').Any(i => i.Trim().Split(' ')[0] == p.ToString());
+            return own ? "windows" : Has(22) && (os.Contains("Linux") || !Has(135)) ? "linux" : Has(135) ? "windows" : "";
+        }
         static object[] ScanHost(IPAddress ip, bool useWmi, Target cred)
         {
             int ttl = 0; long ms = -1;

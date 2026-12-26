@@ -15,7 +15,7 @@ using System.Windows.Threading;
 namespace ITToolbox
 {
 
-    public class PageDef { public string Id, Group, Name, Title, Sub; public Color C1, C2; public bool Remote; public Func<Shell, UIElement> Build; public UIElement View; }
+    public class PageDef { public string Id, Group, Name, Title, Sub; public Color C1, C2; public bool Remote; public Func<Shell, UIElement> Build; public UIElement View; public Target At; }
 
     public class Shell : Window
     {
@@ -26,6 +26,7 @@ namespace ITToolbox
         readonly StackPanel _targetBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0) };
         public readonly TextBox Host = UI.Box("", 175, "เครื่องนี้"), User = UI.Box("", 160, @"DOMAIN\admin"); public readonly PasswordBox Pass = new PasswordBox { Width = 135, Height = 37 }; public readonly ComboBox Os = UI.Combo(130, 0, "Windows", "Linux (SSH)"); static readonly object Asking = new object();
         readonly Border _run = new Border { Width = 170, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Field"), Visibility = Visibility.Hidden, ClipToBounds = true, Margin = new Thickness(14, 0, 14, 0) };
+        readonly TextBlock _stale = UI.Text("", 13.5, new SolidColorBrush(Iso.Amber), true);
         readonly Button _cancel; CancellationTokenSource _cts;
         public readonly Dictionary<string, string> Names = new Dictionary<string, string>(); // IP → ชื่อเครื่อง จากการสแกนล่าสุด
         public string Current;
@@ -40,7 +41,7 @@ namespace ITToolbox
             _cancel = UI.Btn("ยกเลิก", () => _cts?.Cancel(), "Ghost"); _cancel.Padding = new Thickness(12, 3, 12, 3); _cancel.Visibility = Visibility.Hidden;
 
             var root = new Grid(); root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) }); root.ColumnDefinitions.Add(new ColumnDefinition()); root.Children.Add(Side());
-            Os.SelectionChanged += (o, e) => { bool l = Linux; Host.Tag = l ? "IP หรือชื่อเครื่อง" : "เครื่องนี้"; User.Tag = l ? "root หรือผู้ใช้ sudo" : @"DOMAIN\admin"; };
+            Os.SelectionChanged += (o, e) => { bool l = Linux; Host.Tag = l ? "IP หรือชื่อเครื่อง" : "เครื่องนี้"; User.Tag = l ? "root หรือผู้ใช้ sudo" : @"DOMAIN\admin"; Stale(); }; Host.TextChanged += (o, e) => Stale(); _stale.Visibility = Visibility.Collapsed;
             // ถามทีละเครื่อง: แผนภาพต่อหลายเครื่องพร้อมกัน
             Ssh.Confirm = (h, key) => { lock (Asking) return Dispatcher.Invoke(() => Dlg.Ask($"เชื่อมต่อ {h} ครั้งแรก", $"ลายนิ้วมือ (host key) ของเครื่องนี้คือ\n{key}\n\nเทียบให้ตรงได้โดยรันที่เครื่องนั้น\nssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\nโปรแกรมจะจำไว้ และหยุดทันทีถ้าครั้งหน้าไม่ตรง", "เชื่อถือและเชื่อมต่อ", "firewall", false)); };
             // ชั้น hero
@@ -53,7 +54,7 @@ namespace ITToolbox
 
             var foot = new DockPanel { LastChildFill = true, Margin = new Thickness(6, 0, 6, 0), Height = 28 }; DockPanel.SetDock(_cancel, Dock.Right); DockPanel.SetDock(_run, Dock.Right); foot.Children.Add(_cancel); foot.Children.Add(_run); _status.TextTrimming = TextTrimming.CharacterEllipsis; _status.TextWrapping = TextWrapping.NoWrap; foot.Children.Add(_status);
             var bar = new Border { Width = 60, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Accent"), HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() }; _run.Child = bar;
-            var main = UI.Rows((heroBox, false), (_view, true), (foot, false)); main.Margin = new Thickness(20, 18, 22, 10); Grid.SetColumn(main, 1); root.Children.Add(main); Content = root;
+            var main = UI.Rows((heroBox, false), (_stale, false), (_view, true), (foot, false)); main.Margin = new Thickness(20, 18, 22, 10); Grid.SetColumn(main, 1); root.Children.Add(main); Content = root;
             Loaded += (o, e) => { ((TranslateTransform)bar.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-60, 170, TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever }); Go("home"); };
             Closing += (o, e) => { if (_cts != null && !Dlg.Ask("มีงานกำลังทำอยู่", "ปิดโปรแกรมตอนนี้ งานจะหยุดกลางคัน", "ปิดโปรแกรม", "sched")) e.Cancel = true; else _cts?.Cancel(); };
         }
@@ -82,9 +83,19 @@ namespace ITToolbox
             _title.Text = p.Title; _sub.Text = p.Sub; _art.Source = Iso.Image(id); _targetBar.Visibility = p.Remote ? Visibility.Visible : Visibility.Collapsed;
             _hero.Background = new LinearGradientBrush(p.C1, p.C2, 18);
             if (p.View == null) p.View = p.Build(this);
-            _view.Content = p.View;
+            _view.Content = p.View; Stale();
             _view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
             _art.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)));
+        }
+
+        /// <summary>หน้าแจ้งว่าตารางที่แสดงอยู่เป็นของเครื่องใด (null = มาจากไฟล์)</summary>
+        public void Shown(string page, Target t) { _pages[page].At = t; Stale(); }
+        /// <summary>เปลี่ยนเครื่องเป้าหมายแล้วแต่ยังไม่ได้อ่านใหม่: บอกให้ชัดว่าข้อมูลที่เห็นเป็นของเครื่องเดิม</summary>
+        void Stale()
+        {
+            Target at = Current == null ? null : _pages[Current].At, now = null; try { now = Target; } catch (UserError) { } // กำลังพิมพ์ชื่อเครื่องอยู่
+            bool old = at != null && now != null && (at.Label != now.Label || at.Linux != now.Linux); _stale.Visibility = old ? Visibility.Visible : Visibility.Collapsed;
+            if (old) _stale.Text = $"ข้อมูลด้านล่างยังเป็นของ {at.Label} · ยังไม่ได้อ่าน {(now.Label == "" ? "เครื่องใหม่" : now.Label)}";
         }
 
         /// <summary>รันงานเบื้องหลังทีละงาน พร้อมสถานะ ปุ่มยกเลิก และข้อความผิดพลาดที่อ่านรู้เรื่อง</summary>
