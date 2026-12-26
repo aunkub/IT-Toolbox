@@ -3,7 +3,7 @@
     <!-- net472 มีมากับ Windows 10 1803+ / Windows 11 / Server 2022 / 2025 จึงไม่ต้องลง runtime เพิ่ม -->
     <TargetFramework>net472</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>12.0</LangVersion>
     <AssemblyName>ITToolbox</AssemblyName>
     <RootNamespace>ITToolbox</RootNamespace>
     <Version>1.1.0</Version>
