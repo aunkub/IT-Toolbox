@@ -28,6 +28,10 @@ T 'Windows Update: install one' {
   $s = $list | Where-Object { $_.Via -eq 'wu' -and $_.SizeMb -lt 120 -and $_.Name -match 'Defender|Malicious' } | Sort-Object SizeMb | Select-Object -First 1; if (!$s) { return 'nothing small enough on this machine' }
   $r = $U::Install((Pick $s), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; $left = @($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name); if ($left) { throw 'still offered' }; "$($s.Name)  $($r['รายละเอียดผล'])"
 }
+T 'Windows Update: new Windows version' {
+  "$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion)"; $f = @($list | Where-Object Feature); if (!$f) { return 'none offered to this machine' }
+  $r = $U::Install((Pick $f[0]), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; "$($f[0].Name)  $($f[0].From) -> $($f[0].To)  $($r['รายละเอียดผล'])"
+}
 T 'history' { $h = $U::History($me, $x); $k = $h.Select("[_undo] LIKE 'kb%'"); $k | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง'])" }; foreach ($q in Get-HotFix | Where-Object { $_.HotFixID -and $_.Description -ne 'Update' }) { if (!($h.Select("[เปลี่ยนแปลง]='$($q.HotFixID)'"))) { "`n      not removable or not listed: $($q.HotFixID) $($q.Description)" } }; "`n      $($h.Rows.Count) rows" }
 T 'drivers' {
   $d = $U::Drivers($me); $w = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -and $_.DriverVersion }); $p = @(Get-CimInstance Win32_PnPEntity | Where-Object ConfigManagerErrorCode -ne 0).Count; $h = @{}; $d | ForEach-Object { $h[$_.InstanceId] = "$($_.Version) $('{0:yyyy-MM-dd}' -f $_.Date) $($_.Maker)" }; $diff = $w | ForEach-Object { $e = "$($_.DriverVersion) $(if ($_.DriverDate) { $_.DriverDate.ToUniversalTime().ToString('yyyy-MM-dd') }) $($_.DriverProviderName)"; if ($h[$_.DeviceID] -ne $e) { "$($_.DeviceID): app '$($h[$_.DeviceID])' windows '$e'" } }; if ($diff) { throw "$(@($diff).Count) differ: $($diff | Select-Object -First 5)" }; "$($d.Count) devices, $p with problems"
@@ -35,6 +39,7 @@ T 'drivers' {
 T 'driver without a backup' { $d = $U::Drivers($me) | Where-Object { $_.Maker -eq 'Microsoft' -and $_.InstanceId -like 'ROOT\*' } | Select-Object -First 1; try { $null = $U::RollbackDriver($d.InstanceId) } catch { $m = $_.Exception.InnerException.Message; if ($m -notmatch 'ไม่มีไดรเวอร์ก่อนหน้า') { throw $m }; return $d.Device }; throw 'should fail' }
 T 'driver: roll back' {
   $kit = "${env:ProgramFiles(x86)}\Windows Kits\10"; $dev = Get-ChildItem "$kit\Tools" -Recurse -Filter devcon.exe -ErrorAction SilentlyContinue | Where-Object FullName -match '\\x64\\' | Select-Object -Last 1; $cat = Get-ChildItem "$kit\bin" -Recurse -Filter inf2cat.exe -ErrorAction SilentlyContinue | Select-Object -Last 1
+  if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { return 'x64 only, covered on Server 2022' }
   if (!$dev -or !$cat) { if ((Get-CimInstance Win32_OperatingSystem).BuildNumber -ne 20348) { return 'no WDK on this machine, covered on Server 2022' }; throw "no WDK here: devcon=$($dev.FullName) inf2cat=$($cat.FullName)" }
   $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ITTB Test' -CertStoreLocation Cert:\LocalMachine\My; foreach ($s in 'Root', 'TrustedPublisher') { $o = New-Object Security.Cryptography.X509Certificates.X509Store $s, LocalMachine; $o.Open('ReadWrite'); $o.Add($c); $o.Close() }
   foreach ($v in 1, 2) {

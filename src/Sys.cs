@@ -58,6 +58,8 @@ namespace ITToolbox
             ("แชร์", t => Map(t, "SELECT * FROM Win32_Share", "ชื่อ|Path|คำอธิบาย", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "Path"), Wmi.S(o, "Description") })),
         }.Select(i => (i.name, (Func<Target, DataTable>)(t => t.Linux ? Lin.Inventory[i.name](t) : i.get(t)))).ToArray();
 
+        /// <summary>ชื่อรุ่นอย่าง 26H2 (WMI ไม่มีให้) ว่างถ้าอ่าน Registry ไม่ได้ เพราะเป็นข้อมูลเสริม</summary>
+        internal static string Release(Target t) { try { return new Reg(t).Str(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "DisplayVersion"); } catch (Exception e) when (e is UserError || e is System.Management.ManagementException || e is System.Runtime.InteropServices.COMException || e is UnauthorizedAccessException) { return ""; } }
         static DataTable Overview(Target t)
         {
             var r = Util.Tab("รายการ", "ค่า");
@@ -68,7 +70,7 @@ namespace ITToolbox
             r.Rows.Add("ชื่อเครื่อง", Wmi.S(cs, "Name"));
             r.Rows.Add(Wmi.S(cs, "PartOfDomain") == "True" ? "Domain" : "Workgroup", Wmi.S(cs, Wmi.S(cs, "PartOfDomain") == "True" ? "Domain" : "Workgroup"));
             r.Rows.Add("ระบบปฏิบัติการ", $"{Wmi.S(os, "Caption")} {Wmi.S(os, "OSArchitecture")}");
-            r.Rows.Add("เวอร์ชัน", Wmi.S(os, "Version"));
+            r.Rows.Add("เวอร์ชัน", Release(t) is var rel && rel != "" ? $"{rel} ({Wmi.S(os, "Version")})" : Wmi.S(os, "Version"));
             r.Rows.Add("ผู้ผลิต / รุ่น", $"{Wmi.S(cs, "Manufacturer")} {Wmi.S(cs, "Model")}");
             if (bios != null) r.Rows.Add("Serial / BIOS", $"{Wmi.S(bios, "SerialNumber")} / {Wmi.S(bios, "SMBIOSBIOSVersion")}");
             r.Rows.Add("CPU", $"{Wmi.S(cpu[0], "Name")} × {cpu.Count} ({cpu.Sum(c => Wmi.D(c, "NumberOfCores"))} cores / {cpu.Sum(c => Wmi.D(c, "NumberOfLogicalProcessors"))} threads)");

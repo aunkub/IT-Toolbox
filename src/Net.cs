@@ -200,11 +200,11 @@ namespace ITToolbox
             }
             // SSH บอกชื่อระบบในข้อความทักทาย เช่น SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13
             if (os == "" && open.Contains(22) && Banner(ip.ToString()) is var b && b != "") { os = SshOs(b); if (os != "") how = "เครื่องแจ้งเอง (SSH)"; }
-            if (useWmi && (open.Contains(135) || LocalIPs().Contains(ip)))
+            bool self = LocalIPs().Contains(ip); if (self || useWmi && open.Contains(135))
                 try
                 {
-                    var o = Wmi.Q(new Target { Host = ip.ToString(), User = cred.User, Pass = cred.Pass }, "SELECT Caption,BuildNumber,CSName FROM Win32_OperatingSystem")[0];
-                    os = Wmi.S(o, "Caption") + " (build " + Wmi.S(o, "BuildNumber") + ")"; how = "WMI (แม่นยำ)"; if (name == "") name = Wmi.S(o, "CSName");
+                    var t = self ? new Target() : new Target { Host = ip.ToString(), User = cred.User, Pass = cred.Pass }; var o = Wmi.Q(t, "SELECT Caption,BuildNumber,CSName FROM Win32_OperatingSystem")[0];
+                    os = $"{Wmi.S(o, "Caption")} {Sys.Release(t)}".Trim() + " (build " + Wmi.S(o, "BuildNumber") + ")"; how = "WMI (แม่นยำ)"; if (name == "") name = Wmi.S(o, "CSName");
                 }
                 catch (UserError) { }
             if (os == "")
@@ -413,12 +413,13 @@ namespace ITToolbox
             return r;
         }
 
+        // รุ่นที่อัปด้วย enablement package ยังแจ้ง build ของรุ่นฐานทาง NTLM (26H2 แจ้ง 26100) จึงบอกได้แค่ "ขึ้นไป"
         // build เดียวกันใช้ทั้งรุ่น client และ server จึงบอกได้แค่ "หรือ"; ใช้ WMI ถ้าต้องการชื่อที่แน่นอน
         static readonly Dictionary<int, string> Builds = new Dictionary<int, string> {
             {7600,"Windows 7 หรือ Server 2008 R2"},{7601,"Windows 7 SP1 หรือ Server 2008 R2 SP1"},{9200,"Windows 8 หรือ Server 2012"},{9600,"Windows 8.1 หรือ Server 2012 R2"},
             {10240,"Windows 10 1507"},{10586,"Windows 10 1511"},{14393,"Windows 10 1607 หรือ Server 2016"},{15063,"Windows 10 1703"},{16299,"Windows 10 1709"},{17134,"Windows 10 1803"},{17763,"Windows 10 1809 หรือ Server 2019"},
-            {18362,"Windows 10 1903"},{18363,"Windows 10 1909"},{19041,"Windows 10 2004"},{19042,"Windows 10 20H2"},{19043,"Windows 10 21H1"},{19044,"Windows 10 21H2"},{19045,"Windows 10 22H2"},{20348,"Windows Server 2022"},
-            {22000,"Windows 11 21H2"},{22621,"Windows 11 22H2"},{22631,"Windows 11 23H2"},{25398,"Windows Server version 23H2"},{26100,"Windows 11 24H2 หรือ Server 2025"},{26200,"Windows 11 25H2"},{28000,"Windows 11 26H1"} };
+            {18362,"Windows 10 1903 หรือ 1909"},{18363,"Windows 10 1909"},{19041,"Windows 10 2004 ขึ้นไป"},{19042,"Windows 10 20H2"},{19043,"Windows 10 21H1"},{19044,"Windows 10 21H2"},{19045,"Windows 10 22H2"},{20348,"Windows Server 2022"},
+            {22000,"Windows 11 21H2"},{22621,"Windows 11 22H2 หรือ 23H2"},{22631,"Windows 11 23H2"},{25398,"Windows Server version 23H2"},{26100,"Windows 11 24H2 ขึ้นไป หรือ Server 2025"},{26200,"Windows 11 25H2"},{26300,"Windows 11 26H2"},{28000,"Windows 11 26H1"} };
         public static string OsName(NtlmInfo n) => n.Build == 0 ? "Linux/NAS (Samba)" : (Builds.TryGetValue(n.Build, out var s) ? s : $"Windows {n.Major}.{n.Minor}") + $" (build {n.Build})";
     }
 }

@@ -15,7 +15,7 @@ namespace ITToolbox
     /// <summary>อัปเดตหนึ่งรายการ: ไดรเวอร์ ระบบ หรือแอป</summary>
     public class Upd
     {
-        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Log = "", Via; public double SizeMb; public object Tag;
+        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Log = "", Via; public double SizeMb; public bool Feature; public object Tag;
         public const string Must = "จำเป็น", Should = "แนะนำ", IfNeeded = "เลือกได้";
     }
 
@@ -59,7 +59,7 @@ namespace ITToolbox
         public static DataTable Install(List<Upd> pick, Ctx x)
         {
             var r = Util.Tab("ผล", "รายการ", "รายละเอียดผล", "_log");
-            foreach (var u in pick.OrderBy(u => u.Via == "winget" ? 0 : 1))
+            foreach (var u in pick.OrderBy(u => u.Via == "winget" ? 0 : u.Feature ? 2 : 1)) // ข้ามรุ่นต้องเป็นตัวสุดท้ายก่อนรีสตาร์ต
             {
                 x.Check(); x.Say("อัปเดต " + u.Name);
                 try { r.Rows.Add("สำเร็จ", u.Name, u.Via == "winget" ? Winget.Upgrade(u, x) : InstallWu(u, x), u.Log); } catch (Exception e) when (e is UserError || e is COMException) { r.Rows.Add("ไม่สำเร็จ", u.Name, e is COMException c ? WuError(c) : e.Message, u.Log); }
@@ -68,6 +68,8 @@ namespace ITToolbox
         }
 
         // ---------- Windows Update ----------
+        /// <summary>อัปเดตข้ามรุ่น เช่น "Windows 11, version 26H2" ไม่ใช่อัปเดตรายเดือน "2026-12 Cumulative Update for Windows 11, version 26H2"</summary>
+        internal static bool IsFeature(string title) => Regex.IsMatch(title, @"^(Feature update to )?Windows 1\d,? version \d\dH\d\b", RegexOptions.IgnoreCase);
         static dynamic Com(string id) => Activator.CreateInstance(Type.GetTypeFromProgID(id) ?? throw new UserError("Windows เครื่องนี้ไม่มี " + id));
         static string WuError(COMException e) => ((uint)e.ErrorCode == 0x80070422 ? "บริการ Windows Update ถูกปิดไว้ (เปิดที่ services.msc > Windows Update)" : (uint)e.ErrorCode == 0x80240016 ? "Windows กำลังติดตั้งอัปเดตอื่นหรือรอรีสตาร์ต ลองใหม่หลังรีสตาร์ต" : e.Message.Trim()) + $" (0x{e.ErrorCode:X8})";
         static List<Upd> WindowsUpdate(Ctx x)
@@ -89,6 +91,7 @@ namespace ITToolbox
                         Url = urls.Concat(new[] { (string)(u.SupportUrl ?? "") }).FirstOrDefault(l => l.StartsWith("http")) ?? ""
                     };
                     if (kbs.Count > 0 && !def && !drv) o.Url = "https://support.microsoft.com/help/" + kbs[0];
+                    if (IsFeature(title)) { o.Feature = true; o.Kind = "รุ่นใหม่"; o.To = Regex.Match(title, @"\d\dH\d").Value; o.From = Sys.Release(new Target()); o.Need = Upd.Should; o.What = "เปลี่ยน Windows เป็นรุ่นใหม่"; o.Why = "รุ่นเก่าจะหยุดได้รับอัปเดตความปลอดภัยเมื่อหมดอายุ สำรองข้อมูลก่อน"; o.Reboot = "ต้องรีสตาร์ต"; o.Undo = "ใช้ Settings > System > Recovery > Go back ของ Windows ถ้ายังมีให้"; }
                     if (drv)
                     {
                         string hw = u.DriverHardwareID ?? ""; var cur = mine.FirstOrDefault(d => d.HardwareId.Equals(hw, StringComparison.OrdinalIgnoreCase)); o.From = cur?.Version ?? ""; o.About = $"{u.DriverManufacturer} · {u.DriverModel} · ลงวันที่ {(DateTime)u.DriverVerDate:yyyy-MM-dd}" + (cur != null ? $"\nใช้กับอุปกรณ์: {cur.Device}" : ""); o.Url = Catalog(hw); if (what == "") o.What = ClassName((string)u.DriverClass);
@@ -104,6 +107,8 @@ namespace ITToolbox
             dynamic up = u.Tag; dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; dynamic c = Com("Microsoft.Update.UpdateColl"); if (!(bool)up.EulaAccepted) up.AcceptEula(); c.Add(up);
             if (!(bool)up.IsDownloaded) { x.Say("ดาวน์โหลด " + u.Name); dynamic d = s.CreateUpdateDownloader(); d.Updates = c; int dr = (int)d.Download().ResultCode; if (dr != 2 && dr != 3) throw new UserError("ดาวน์โหลดไม่สำเร็จ"); }
             x.Check(); x.Say("ติดตั้ง " + u.Name); dynamic n = s.CreateUpdateInstaller(); n.Updates = c; dynamic r = n.Install(); int code = (int)r.ResultCode; if (code != 2 && code != 3) throw new UserError($"ติดตั้งไม่สำเร็จ (0x{(int)r.GetUpdateResult(0).HResult:X8})");
+            // Microsoft: ถ้าไม่ Commit อัปเดตข้ามรุ่นจะไม่ถูกทำให้เสร็จตอนรีสตาร์ต และเรียกได้ครั้งเดียวก่อนรีสตาร์ต (IUpdateInstaller4::Commit)
+            if (u.Feature && (bool)r.RebootRequired) try { n.Commit(0); } catch (Exception e) when (e is COMException || e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { throw new UserError("ติดตั้งแล้ว แต่ตั้งให้เปลี่ยนรุ่นตอนรีสตาร์ตไม่ได้\nเปิด Settings > Windows Update แล้วกด Restart now จากหน้านั้น\n" + e.Message); }
             return (bool)r.RebootRequired ? "ติดตั้งแล้ว ต้องรีสตาร์ตเครื่องจึงจะมีผล" : "ติดตั้งแล้ว";
         }
 

@@ -10,6 +10,7 @@ T 'name differs from this machine' { $n = [ITToolbox.Sys]::Inventory[0].Item2.In
 T 'connections' { "$([ITToolbox.Net]::TcpRows($t).Count) rows" }
 T 'used ports' { "$([ITToolbox.Net]::UsedPorts($t, $x).Rows.Count) rows" }
 T 'drivers' { $c = [Diagnostics.Stopwatch]::StartNew(); $r = [ITToolbox.Updates]::Drivers($t); $v = @($r | Where-Object Version).Count; if ($v -lt 20) { throw "$v with a version" }; "$v with a version, $($c.ElapsedMilliseconds) ms" }
+T 'windows version' { $v = [ITToolbox.Sys]::Inventory[0].Item2.Invoke($t).Select("[รายการ]='เวอร์ชัน'")[0][1]; if ($v -ne '21H2 (10.0.20348)') { throw $v }; $v }
 T 'firewall' { $r = [ITToolbox.Sys]::Firewall($t); "$($r.Item1.State -join ',') $($r.Item2)" }
 T 'event log' { # [NullString]: PowerShell แปลง $null เป็น "" เมื่อส่งให้พารามิเตอร์ string
   $more = $false; $ev = [ITToolbox.EventReader]::Read($t, 'System', [NullString]::Value, 720, $true, $x, [ref]$more); $a = [ITToolbox.Logs]::Analyze($ev)
