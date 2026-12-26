@@ -95,7 +95,7 @@ namespace ITToolbox
         {
             Target at = Current == null ? null : _pages[Current].At, now = null; try { now = Target; } catch (UserError) { } // กำลังพิมพ์ชื่อเครื่องอยู่
             bool old = at != null && now != null && (at.Label != now.Label || at.Linux != now.Linux); _stale.Visibility = old ? Visibility.Visible : Visibility.Collapsed;
-            if (old) _stale.Text = $"ข้อมูลด้านล่างยังเป็นของ {at.Label} · ยังไม่ได้อ่าน {(now.Label == "" ? "เครื่องใหม่" : now.Label)}";
+            _stale.Text = !old ? "" : $"ข้อมูลด้านล่างยังเป็นของ {at.Label} · ยังไม่ได้อ่าน {(now.Label == "" ? "เครื่องใหม่" : now.Label)}";
         }
 
         /// <summary>รันงานเบื้องหลังทีละงาน พร้อมสถานะ ปุ่มยกเลิก และข้อความผิดพลาดที่อ่านรู้เรื่อง</summary>
