@@ -100,7 +100,7 @@ namespace ITToolbox
             bool In(string p) => p.Equals(dir, StringComparison.OrdinalIgnoreCase) || Inside(p, dir);
             r.Dirs.TryGetValue(dir, out var old); foreach (var k in r.Dirs.Keys.Where(In).ToList()) r.Dirs.Remove(k); r.Top.RemoveAll(f => In(f.FullName));
             if (now != null) { foreach (var kv in now.Dirs) r.Dirs[kv.Key] = kv.Value; r.Top.AddRange(now.Top); Trim(r); }
-            Grow(r, dir, (now == null ? 0 : now.Dirs[now.Root]) - old);
+            Grow(r, dir, (now == null ? 0 : now.Dirs[now.Root]) - old); r.Files = 0; // จำนวนไฟล์รวมไม่รู้แล้ว จึงไม่แสดง
         }
         /// <summary>สร้างแถวใหม่จากผลสแกนล่าสุด โดยคงโฟลเดอร์ที่กางและรายการที่ติ๊กไว้</summary>
         public static void Rebuild(DiskScan r, DataTable t)
