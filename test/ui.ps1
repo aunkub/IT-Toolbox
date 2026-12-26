@@ -29,6 +29,15 @@ Step '10-disk-rescan' { # แก้และลบไฟล์จากนอก
   $f = (Get-ChildItem C:\lab\sub -Recurse -Filter inner.bin).FullName; [IO.File]::WriteAllBytes($f, (New-Object byte[] 7340032)); Tick 'deep'; Tick 'deep'; Press 'สแกนซ้ำ'; Idle
   if (!(& $has 'inner.bin')) { throw 'tree folded' }; if (!(& $has '7.0 MB')) { throw 'new size not shown' }
 }
+Step '10-disk-rescan-parent' { # ลบโฟลเดอร์ย่อยหลายตัวจากนอกโปรแกรม แล้วสแกนซ้ำที่โฟลเดอร์แม่เท่านั้น
+  1..30 | ForEach-Object { New-Item -ItemType Directory -Force "C:\lab\sub\s$_\in" | Out-Null; fsutil file createnew "C:\lab\sub\s$_\in\x.bin" 10485760 | Out-Null }
+  Press 'สแกน'; Idle; Press 'กางหรือพับ sub'; Start-Sleep 1; Tick 's3'; Tick 's3' # เลือกโฟลเดอร์ย่อยค้างไว้ก่อน
+  1..29 | ForEach-Object { Remove-Item "C:\lab\sub\s$_" -Recurse }; Tick 'sub'; Tick 'sub'; Press 'สแกนซ้ำ'; Idle
+  $want = 'C:\lab\sub   {0:N1} MB → {1:N1} MB' -f 307, ((Get-ChildItem C:\lab\sub -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+  $got = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -like '*→*' } }
+  "      $($got -join ' / ')"; Remove-Item C:\lab\sub\s30 -Recurse; if ("$got" -notlike "*$want*") { throw "want $want" }
+  Press 'สแกน'; Idle; Press 'กางหรือพับ sub'; Start-Sleep 1; Press 'กางหรือพับ deep'; Start-Sleep 1
+}
 Step '10-disk-onedrive' { # ต้องเตือนก่อนลบไฟล์ที่ซิงก์อยู่ (ยกเลิก ไม่ลบจริง)
   $k = 'HKCU:\Software\Microsoft\OneDrive\Accounts\ittb'; New-Item $k -Force | Out-Null; Set-ItemProperty $k UserFolder 'C:\lab\sub'
   try { Tick 'inner.bin'; Press 'ลบที่เลือก'; Start-Sleep 2; $t = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Edit)) | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }; Shot '10-disk-onedrive-ask'; Press 'ยกเลิก'; Start-Sleep 1; Tick 'inner.bin'; if ("$t" -notmatch 'Free up space') { throw 'no OneDrive warning' } }
