@@ -1,4 +1,4 @@
-﻿# กดหน้าจอโปรแกรมกับเครื่อง Linux จริง: เชื่อมต่อครั้งแรก ดูทุกหน้า อัปเดต แล้วย้อนกลับ (รหัสผ่านอยู่ใน env PW)
+﻿# กดหน้าจอโปรแกรมกับเครื่อง Linux จริง: เชื่อมต่อครั้งแรก ดูทุกหน้า อัปเดต ย้อนกลับ ลบไฟล์ ล้างไฟล์ขยะ และถอนแพ็กเกจ (รหัสผ่านอยู่ใน env PW)
 param($Exe, $Ip, $User, [scriptblock]$Ask) # Ask: ถามเครื่อง Linux โดยตรงเพื่อเทียบผล
 Remove-Item "$env:ProgramData\ITToolbox\Ssh" -Recurse -Force -ErrorAction SilentlyContinue # ให้ถามลายนิ้วมือใหม่
 . "$PSScriptRoot\..\uia.ps1" $Exe
@@ -32,5 +32,10 @@ Step 'linux-18-rollback' { Tick 'ittb-demo'; Press 'ย้อนกลับ'; S
   $d.FindFirst($S::Descendants, (New-Object Windows.Automation.AndCondition((Cond $A::NameProperty 'ย้อนกลับ'), (Cond $A::ControlTypeProperty $Btn)))).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Await 'ตกลง'; Shot 'linux-18-done'; Press 'ตกลง'; Idle 180
   $v = & $Ask 'cat /usr/share/ittb-demo/version'; if ($v -notlike '1.0*') { throw "version $v" } }
 Step 'linux-19-drivers' { Page 'ไดรเวอร์ในเครื่อง'; Idle }
+function Gone($p) { if ((& $Ask "[ -e $p ] && echo y || echo n") -like 'y*') { throw "still there: $p" } }
+Step 'linux-20-delete' { & $Ask 'mkdir -p /srv/lab/ui; echo x > /srv/lab/ui/a'; Page 'พื้นที่ดิสก์'; Press 'สแกน'; Idle; Tick 'ui'; Press 'ลบที่เลือก'; Await 'ลบ'; Shot 'linux-20-ask'; Press 'ลบ'; Start-Sleep 1; Idle; Gone '/srv/lab/ui' }
+Step 'linux-21-protected' { Fill 'โฟลเดอร์' '/'; Press 'สแกน'; Idle; Tick 'etc'; Press 'ลบที่เลือก'; Await 'ตกลง'; Shot 'linux-21-refused'; Press 'ตกลง'; if ((& $Ask 'ls /etc/passwd') -notlike '/etc/passwd*') { throw 'etc' } }
+Step 'linux-22-clean' { & $Ask 'echo x > /tmp/ui-old'; Page 'ล้างไฟล์ขยะ'; Fill 'เก่ากว่า (วัน)' '0'; Press 'ตรวจสอบ'; Idle; Shot 'linux-22-found'; Press 'ลบที่เลือก'; Await 'ลบ'; Press 'ลบ'; Await 'ตกลง'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/tmp/ui-old' }
+Step 'linux-23-purge' { & $Ask 'dpkg -i /srv/child/child.deb || rpm -i /srv/child/child.rpm'; Page 'ถอนโปรแกรม'; Press 'รีเฟรช'; Idle; Fill 'ค้นหาในตาราง' 'ittb-demo'; Start-Sleep 1; Shot 'linux-23-list'; Tick 'ittb-demo'; Press 'ถอนการติดตั้ง'; Await 'ยืนยันถอน'; Shot 'linux-23-ask'; Press 'ยืนยันถอน'; Await 'ตกลง'; Shot 'linux-23-done'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/usr/share/ittb-demo'; Gone '/opt/ittb' }
 Stop-Process -Id $app.Id
 if ($bad) { throw "failed: $($bad -join ', ')" }

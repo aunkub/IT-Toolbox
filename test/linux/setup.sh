@@ -32,6 +32,16 @@ for v in 1.0 2.0; do
     rpmbuild -bb --define "_rpmdir /srv/repo" /tmp/d.spec >/dev/null 2>&1; find . -name '*.rpm' -exec mv -n {} . \; 2>/dev/null
   fi
 done
+# ittb-child ต้องใช้ ittb-demo และมีไฟล์ตั้งค่า: ใช้ทดสอบการถอน (ชุดทดสอบเป็นผู้ติดตั้งเอง)
+mkdir -p /srv/child; cd /srv/child
+if command -v dpkg-deb >/dev/null; then
+  d=$(mktemp -d); mkdir -p $d/DEBIAN $d/etc $d/opt/ittb; chmod 755 $d; echo a > $d/etc/ittb-child.conf; echo a > $d/opt/ittb/child; echo /etc/ittb-child.conf > $d/DEBIAN/conffiles
+  printf 'Package: ittb-child\nVersion: 1.0\nArchitecture: all\nDepends: ittb-demo\nMaintainer: ITTB <ittb@example.com>\nDescription: Needs ittb-demo\n' > $d/DEBIAN/control; dpkg-deb -b $d child.deb >/dev/null
+else
+  printf 'Name: ittb-child\nVersion: 1.0\nRelease: 1\nSummary: Needs ittb-demo\nLicense: MIT\nRequires: ittb-demo\nBuildArch: noarch\n%%description\nx\n%%install\nmkdir -p %%{buildroot}/etc %%{buildroot}/opt/ittb; echo a > %%{buildroot}/etc/ittb-child.conf; echo a > %%{buildroot}/opt/ittb/child\n%%files\n%%config(noreplace) /etc/ittb-child.conf\n/opt/ittb\n' > /tmp/d.spec
+  rpmbuild -bb --define "_rpmdir /srv/child" /tmp/d.spec >/dev/null 2>&1; mv noarch/*.rpm child.rpm
+fi
+cd /srv/repo
 if command -v dpkg-deb >/dev/null; then
   : > Packages; for f in *.deb; do dpkg-deb -f $f >> Packages; printf 'Filename: ./%s\nSize: %s\nSHA256: %s\n\n' $f $(stat -c %s $f) $(sha256sum $f | cut -d' ' -f1) >> Packages; done
   echo 'deb [trusted=yes] file:/srv/repo ./' > /etc/apt/sources.list.d/ittb.list; dpkg -i ittb-demo_1.0_all.deb >/dev/null

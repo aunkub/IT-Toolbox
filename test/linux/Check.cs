@@ -7,7 +7,7 @@ using ITToolbox;
 
 static class Check
 {
-    static int _bad; static string _want = "", _part = "read"; // อาร์กิวเมนต์ที่ 3: read หรือ updates ถ้าต้องการรันแยกส่วน
+    static int _bad; static string _want = "", _part = "read"; // อาร์กิวเมนต์ที่ 3: read, updates หรือ manage ถ้าต้องการรันแยกส่วน
     static void T(string name, Func<object> f)
     {
         if (_want != "" && _want != _part) return; var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -101,6 +101,54 @@ static class Check
         T("real package from the distribution", () => { var p = Sh("for p in login passwd perl-base openssl tzdata nano sudo; do { apt list --upgradable 2>/dev/null | grep -q \"^$p/\" || dnf -q repoquery --upgrades $p 2>/dev/null | grep -q .; } && echo $p && break; done; true"); if (p == "") return "nothing to update in this image"; Cycle(p); return p; });
         T("bad update requests", () => { Fails(() => LinUpdates.Prepare(t, new[] { "x; reboot" }, x), "ชื่อแพ็กเกจ"); Fails(() => LinUpdates.Prepare(t, new[] { "ittb-none" }, x), "อัปเดตชุดนี้ไม่ได้"); Fails(() => Updates.Undo(t, "../../etc", x), "รหัส"); return ""; });
         T("drivers", () => { try { return Show(Updates.DriverTable(t), 6); } catch (UserError e) { return e.Message; } });
+        _part = "manage"; if (_want == "manage") Ssh.Confirm = (h, f) => true;
+        void No(string p, string why) => Fails(() => LinManage.Delete(t, p, x), why); bool There(string p) => Sh($"[ -e {Ssh.Arg(p)} ] || [ -L {Ssh.Arg(p)} ] && echo y || echo n") == "y";
+        T("system folders cannot be deleted", () =>
+        {
+            var own = Sh("if command -v dpkg >/dev/null; then dpkg -L base-files; else rpm -ql filesystem; fi; ls -d /[a-km-z]*/ | sed 's,/$,,' | grep -v '^/mnt.'; ls -d /var/*").Split('\n').Where(p => p != "/." && p != "/setup.sh" && p != "/wslg").Distinct().ToList(); var ask = own.Where(p => !LinManage.IsProtected(p) && There(p)).ToList(); // ที่ชื่อไม่บอก เครื่องปลายทางต้องปฏิเสธเอง
+            foreach (var p in own.Except(ask).Where(LinManage.IsProtected)) No(p, "ป้องกันไว้"); foreach (var p in ask) No(p, "แพ็กเกจ"); foreach (var p in own.Take(400)) if (p != "/." && !There(p) && ask.Contains(p)) throw new Exception("gone: " + p); return $"{own.Count} paths refused, {ask.Count} by the machine: {string.Join(" ", ask.Take(5))}";
+        });
+        T("delete is refused when the name hides something", () =>
+        {
+            Sh("mkdir -p /srv/lab/d/in /srv/lab/src; echo k > /srv/lab/src/keep; ln -sfn /etc /srv/lab/link; mount --bind /srv/lab/src /srv/lab/d/in; useradd -M -d '/srv/lab/homes/bob b' ittbbob; mkdir -p '/srv/lab/homes/bob b'; echo x > /srv/lab/used.txt; systemd-run -q --unit=ittb-tail tail -f /srv/lab/used.txt; sleep .5; dpkg -i /srv/child/child.deb >/dev/null 2>&1 || rpm -i /srv/child/child.rpm; true");
+            try { No("/srv/lab/link/hostname", "/etc/hostname"); No("/srv/lab/d", "ต่ออยู่"); No("/srv/lab/d/in", "ต่ออยู่"); No("/srv/lab/homes", "ittbbob"); No("/srv/lab/used.txt", "tail"); No("/srv/lab", "/srv/lab"); No("/opt/ittb", "ittb-child"); No("/opt/ittb/child", "ittb-child"); No("/srv/lab/none", "ไม่พบแล้ว"); Eq(There("/etc/hostname") && There("/srv/lab/src/keep") && There("/srv/lab/big.bin") && There("/opt/ittb/child"), true, "everything kept"); }
+            finally { Sh("umount /srv/lab/d/in; systemctl stop ittb-tail; userdel ittbbob; dpkg -P ittb-child >/dev/null 2>&1 || rpm -e ittb-child; true"); }
+            LinManage.Delete(t, "/srv/lab/link", x); Eq(There("/srv/lab/link"), false, "link"); Eq(There("/etc/hostname"), true, "target of the link"); foreach (var p in new[] { "d", "src", "homes", "used.txt" }) LinManage.Delete(t, "/srv/lab/" + p, x); return "";
+        });
+        T("delete files", () =>
+        {
+            Sh("cd /srv/lab; mkdir -p 'del/ลบ it'\\''s $HOME *' del/keep; head -c 5000000 /dev/zero > 'del/ลบ it'\\''s $HOME */a'; echo x > del/keep/a; echo x > 'del/*'; echo x > del/-rf; echo x > 'del/a\nb'; ln -s keep del/ln; chmod 000 del/-rf"); var d = Lin.Scan(t, "/srv/lab", x); var tab = Disk.Children(d, d.Root); Disk.Toggle(d, tab, tab.Select("[ชื่อ]='del'")[0]);
+            var gone = new System.Collections.Generic.List<(string, long)>(); foreach (var n in new[] { "ลบ it's $HOME *", "*", "-rf", "a\nb", "ln" }) { var p = "/srv/lab/del/" + n; var row = tab.Rows.Cast<DataRow>().Single(r => (string)r["_path"] == p); LinManage.Delete(t, p, x); gone.Add((p, d.Dirs.TryGetValue(p, out var s) ? s : (long)((double)row["ขนาด (MB)"] * Util.MB))); }
+            Eq(Sh("ls -A /srv/lab/del; cat /srv/lab/del/keep/a"), "keep\nx", "left"); Disk.Removed(d, tab, gone); var now = Lin.Scan(t, "/srv/lab", x); Near(d.Dirs["/srv/lab"], now.Dirs["/srv/lab"], 20000, "size of the parent"); Near(d.Dirs["/srv/lab/del"], now.Dirs["/srv/lab/del"], 20000, "size of the folder"); Eq(tab.Rows.Cast<DataRow>().Count(r => ((string)r["_path"]).StartsWith("/srv/lab/del/")), 1, "rows"); LinManage.Delete(t, "/srv/lab/del", x); return "";
+        });
+        T("delete without sudo", () =>
+        {
+            var p = new Target { Host = t.Host, User = "plain", Pass = t.Pass, Linux = true }; Sh("mkdir -p /srv/lab/own; echo a > /srv/lab/own/a; chown -R plain /srv/lab/own; echo r > /srv/lab/root.txt"); Fails(() => LinManage.Delete(p, "/srv/lab/root.txt", x), "ลบไม่หมด"); Eq(There("/srv/lab/root.txt"), true, "kept"); LinManage.Delete(p, "/srv/lab/own/a", x); Eq(There("/srv/lab/own/a"), false, "own file"); Sh("rm -rf /srv/lab/own /srv/lab/root.txt"); return "";
+        });
+        T("clean junk", () =>
+        {
+            (long bytes, int files, int locked) C(string n, int days, bool del) => LinManage.Clean(t, LinManage.Junk.Single(j => j.Name.StartsWith(n)), days, del, x);
+            Sh("mkdir -p '/tmp/ittb d' /var/log/audit /var/cache/apt/archives /var/cache/dnf/r; head -c 3000000 /dev/zero > '/tmp/ittb d/a b'; touch -d '40 days ago' '/tmp/ittb d/a b'; echo x > /tmp/.X9-lock; ln -sfn /etc /tmp/ittb-etc; ln -sf /etc/hostname /tmp/ittb-host; echo x > /tmp/ittb-used; systemd-run -q --unit=ittb-tail tail -f /tmp/ittb-used; for f in ittb.log ittb.log.1 ittb.log.2.gz ittb-20260101 audit/audit.log.1; do echo x > /var/log/$f; done; echo x > /var/cache/apt/archives/x.deb; echo x > /var/cache/dnf/r/x.rpm; echo x > /var/cache/apt/archives/keep; journalctl --rotate >/dev/null 2>&1; sleep 1");
+            try
+            {
+                Eq(C("ไฟล์ชั่วคราว", 1, true).files, 0, "new files are kept"); Eq(There("/tmp/ittb d/a b"), true, "a file dated 40 days ago but written today");
+                foreach (var j in LinManage.Junk) { var see = LinManage.Clean(t, j, 0, false, x); var did = LinManage.Clean(t, j, 0, true, x); var left = LinManage.Clean(t, j, 0, false, x); Console.WriteLine($"        {j.Name}: {did.files} files {Util.Size(did.bytes)}, skipped {did.locked}, left {left.files}"); if (did.files == 0 && !(j.Name.StartsWith("Journal") && Sh("ls /var/log/journal/*/*@* 2>/dev/null; true") == "")) throw new Exception("nothing deleted: " + j.Name); Near(see.files, did.files, 2, "measured before"); if (left.files > 2) throw new Exception("left " + left.files); }
+                foreach (var p in new[] { "/tmp/ittb d/a b", "/var/log/ittb.log.1", "/var/log/ittb.log.2.gz", "/var/log/ittb-20260101", "/var/cache/apt/archives/x.deb", "/var/cache/dnf/r/x.rpm" }) Eq(There(p), false, p); foreach (var p in new[] { "/etc/hostname", "/tmp/ittb-host", "/tmp/.X9-lock", "/tmp/ittb-used", "/var/log/ittb.log", "/var/log/audit/audit.log.1", "/var/cache/apt/archives/keep" }) Eq(There(p), true, p);
+                Eq(C("ไฟล์ชั่วคราว", 0, false).locked >= 1, true, "file in use is counted"); Eq(Sh("logger -t ittb-after ok; sleep 1; journalctl -t ittb-after -o cat | tail -1"), "ok", "journal still works"); return "";
+            }
+            finally { Sh("systemctl stop ittb-tail; rm -rf '/tmp/ittb d' /tmp/ittb-* /tmp/.X9-lock /var/log/ittb* /var/log/audit/audit.log.1 /var/cache/apt/archives/keep"); }
+        });
+        T("purge refuses what the system needs", () =>
+        {
+            var lib = Sh("f=$(ldd $(command -v sshd) | awk '/libcrypto/{print $3}'); f=$(readlink -f $f); if command -v dpkg >/dev/null; then dpkg -S $f | cut -d: -f1; else rpm -qf --qf '%{NAME}' $f; fi"); int n = Lin.Packages(t).Count;
+            foreach (var p in new[] { "openssh-server", "sudo", "systemd", "bash", Sh("command -v dpkg >/dev/null && echo dpkg || echo rpm") }) Fails(() => LinManage.PurgePlan(t, p, x), "จำเป็นต่อระบบ"); Fails(() => LinManage.PurgePlan(t, lib, x), lib); Fails(() => LinManage.PurgePlan(t, "ittb-none", x), "ไม่ได้"); Fails(() => LinManage.PurgePlan(t, "x; reboot", x), "ชื่อแพ็กเกจ"); Fails(() => LinManage.PurgePlan(new Target { Host = t.Host, User = "plain", Pass = t.Pass, Linux = true }, "ittb-demo", x), "sudo"); Eq(Lin.Packages(t).Count, n, "nothing removed"); return "through a dependency: " + lib;
+        });
+        T("purge", () =>
+        {
+            string install = "ls /srv/repo/*1.0*.deb >/dev/null 2>&1 && dpkg -i /srv/repo/*1.0*.deb >/dev/null || rpm -i --replacepkgs /srv/repo/*1.0*.rpm; true"; Sh(install); Sh("dpkg -i /srv/child/child.deb >/dev/null 2>&1 || rpm -i /srv/child/child.rpm; echo mine >> /etc/ittb-child.conf"); int n = Lin.Packages(t).Count, h = Updates.History(t, x).Rows.Count;
+            var gone = LinManage.PurgePlan(t, "ittb-demo", x); Eq(string.Join(",", gone.OrderBy(i => i)), "ittb-child,ittb-demo", "plan"); Eq(Lin.Packages(t).Count, n, "plan changes nothing"); Fails(() => LinManage.Purge(t, "ittb-demo", new System.Collections.Generic.List<string> { "ittb-demo" }, x), "เปลี่ยนจาก"); Eq(Lin.Packages(t).Count, n, "nothing removed before it is agreed");
+            var r = LinManage.Purge(t, "ittb-demo", gone, x); Eq(Lin.Packages(t).Count, n - 2, "packages"); Eq(There("/etc/ittb-child.conf") || There("/usr/share/ittb-demo") || There("/opt/ittb"), false, "files"); Eq(r.Contains("rpmsave"), There("/etc/ittb-child.conf.rpmsave"), "changed settings are reported"); Eq(Updates.History(t, x).Rows.Count, h, "update history"); Sh("rm -f /etc/ittb-child.conf.rpmsave"); Sh(install); return r.Replace("\n", " / ");
+        });
         if (_want == "all") _part = "all"; // นานหลายนาทีและเปลี่ยนทั้งเครื่อง จึงรันเมื่อสั่งเท่านั้น
         if (_want == "all") T("update everything at once and roll back", () =>
         {

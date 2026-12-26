@@ -292,7 +292,7 @@ echo @@ufw; ufw status verbose 2>/dev/null; echo @@ipt; iptables-save 2>/dev/nul
 
         // ---------- ดิสก์ ----------
         static string Kind(string name) { var e = Regex.Match(name, @"[^.](\.[A-Za-z0-9_~-]{1,12})$").Groups[1].Value; return Disk.TypeName(e); }
-        static string Dir(string p) { int i = p.LastIndexOf('/'); return i <= 0 ? "/" : p.Substring(0, i); }
+        public static string Dir(string p) { int i = p.LastIndexOf('/'); return i <= 0 ? "/" : p.Substring(0, i); }
         /// <summary>ตรวจว่าเป็นโฟลเดอร์จริง และอ่านได้ ก่อนใช้เวลานาน</summary>
         static string Folder(Target t, string p, Ctx x) { if (!p.StartsWith("/")) throw new UserError("ใส่ path แบบ Linux เช่น /var"); p = p.Length > 1 ? p.TrimEnd('/') : p; if (Ssh.Run(t, $"[ -d {Ssh.Arg(p)} ] && echo ok || echo no", x).Trim() != "ok") throw new UserError($"ไม่พบโฟลเดอร์ {p} บน {t.Host} หรือไม่มีสิทธิ์"); return p; }
 

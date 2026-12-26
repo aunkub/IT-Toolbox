@@ -92,7 +92,7 @@ namespace ITToolbox
         /// <summary>บวกขนาดเข้าโฟลเดอร์แม่ทุกชั้นจนถึง root</summary>
         static void Grow(DiskScan r, string p, long by)
         {
-            while (!p.Equals(r.Root, StringComparison.OrdinalIgnoreCase) && (p = Path.GetDirectoryName(p)) != null) r.Dirs[p] = (r.Dirs.TryGetValue(p, out var s) ? s : 0) + by;
+            while (!r.Dirs.Comparer.Equals(p, r.Root) && (p = r.Linux != null ? Lin.Dir(p) : Path.GetDirectoryName(p)) != null) r.Dirs[p] = (r.Dirs.TryGetValue(p, out var s) ? s : 0) + by;
         }
         /// <summary>แทนผลเดิมของโฟลเดอร์เดียวด้วยผลสแกนใหม่ และปรับขนาดแม่ทุกชั้น; now = null ถ้าโฟลเดอร์ถูกลบไปแล้ว</summary>
         public static void Merge(DiskScan r, string dir, DiskScan now)
@@ -135,15 +135,15 @@ namespace ITToolbox
             foreach (DataRow c in Children(r, (string)row["_path"], (int)depth + 1, 500).Rows) { var n = t.NewRow(); n.ItemArray = c.ItemArray; t.Rows.InsertAt(n, ++at); }
             row["_arrow"] = "▼";
         }
-        public static bool Inside(string path, string dir) => path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        public static bool Inside(string path, string dir) => dir.StartsWith("/") ? path.StartsWith(dir.TrimEnd('/') + "/", StringComparison.Ordinal) : path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
         /// <summary>หลังลบ: เอาแถวที่หายไปออก และปรับขนาดของโฟลเดอร์แม่ทุกชั้น</summary>
         public static void Removed(DiskScan r, DataTable t, List<(string path, long size)> gone)
         {
             foreach (var (p, size) in gone)
             {
                 Grow(r, p, -size);
-                r.Top.RemoveAll(f => f.FullName.Equals(p, StringComparison.OrdinalIgnoreCase) || Inside(f.FullName, p));
-                for (int i = t.Rows.Count - 1; i >= 0; i--) { var q = (string)t.Rows[i]["_path"]; if (q.Equals(p, StringComparison.OrdinalIgnoreCase) || Inside(q, p)) t.Rows.RemoveAt(i); }
+                bool In(string q) => r.Dirs.Comparer.Equals(q, p) || Inside(q, p); r.Top.RemoveAll(f => In(f.FullName)); r.LinuxTop?.RemoveAll(f => In(f.path));
+                for (int i = t.Rows.Count - 1; i >= 0; i--) if (In((string)t.Rows[i]["_path"])) t.Rows.RemoveAt(i);
             }
             if (!t.Columns.Contains("_arrow")) return;
             double total = Math.Max(1, r.Dirs[r.Root]);

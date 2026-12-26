@@ -6,7 +6,7 @@
     <LangVersion>12.0</LangVersion>
     <AssemblyName>ITToolbox</AssemblyName>
     <RootNamespace>ITToolbox</RootNamespace>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <Product>IT Toolbox</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>

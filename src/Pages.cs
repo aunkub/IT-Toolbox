@@ -29,13 +29,14 @@ namespace ITToolbox
             P("firewall", "เครื่อง", "Firewall", "Firewall", "สถานะการป้องกัน และกฎที่เปิดใช้อยู่", "#C2410C", "#3A1630", true, Firewall),
             P("logs", "เครื่อง", "วิเคราะห์ Log", "วิเคราะห์ Log", "รวมเหตุการณ์ผิดปกติ พร้อมความหมายและแนวทางแก้ไข", "#B7791F", "#2B2140", true, LogPage),
             P("updates", "ดูแลรักษา", "อัปเดตและไดรเวอร์", "อัปเดตและไดรเวอร์", "ดูว่าอะไรควรอัปเดต อัปเดตได้ทันที และย้อนกลับได้", "#15803D", "#0B2E33", true, UpdatePage),
-            P("apps", "ดูแลรักษา", "ถอนโปรแกรม", "ถอนโปรแกรม", "ถอนการติดตั้ง แล้วเก็บกวาดไฟล์และ registry ที่ตกค้าง", "#7C3AED", "#2A1548", false, AppPage),
+            P("apps", "ดูแลรักษา", "ถอนโปรแกรม", "ถอนโปรแกรม", "ถอนการติดตั้ง แล้วเก็บกวาดสิ่งที่ตกค้าง", "#7C3AED", "#2A1548", true, AppPage),
             P("disk", "ดูแลรักษา", "พื้นที่ดิสก์", "พื้นที่ดิสก์", "ไฟล์และโฟลเดอร์ เรียงจากใหญ่ไปเล็ก", "#0369A1", "#11284F", true, DiskPage),
             P("clean", "ดูแลรักษา", "ล้างไฟล์ขยะ", "ล้างไฟล์ขยะ", "ตรวจขนาดก่อน แล้วเลือกลบ", "#0F8A5F", "#0A2B38", true, Clean),
             P("changes", "ดูแลรักษา", "ไฟล์ที่เปลี่ยน", "ไฟล์ที่เปลี่ยนแปลง", "ไฟล์ที่สร้างหรือแก้ไขในช่วงเวลาที่กำหนด", "#2563EB", "#152357", true, Changes),
             P("sched", "ดูแลรักษา", "ตั้งเวลา", "ตั้งเวลาอัตโนมัติ", "ทำงานผ่าน Windows Task Scheduler แม้ไม่ได้เปิดโปรแกรม", "#6D28D9", "#2B1450", false, SchedPage),
         };
         static Grid TableCard(TableView t) => UI.Card(t, 0);
+        static string Lines(IEnumerable<string> l, int n = 14) { var a = l.ToList(); return string.Join("\n", a.Take(n)) + (a.Count > n ? $"\n... อีก {a.Count - n}" : ""); }
 
         // ---------- แดชบอร์ด ----------
         static UIElement Home(Shell s)
@@ -280,7 +281,6 @@ namespace ITToolbox
                 if (cur == 2) { Go((string)Sel()["_url"]); return; } var u = U(); s.Run("หาหน้าดาวน์โหลด", x => { if (u.Url == "" && u.Via == "winget") Winget.Show(u, x); return u.Url; }, Go);
             });
             void After(string title, string text) { Dlg.Info(title, text, "updates"); Array.Clear(cache, 0, 3); Load(); }
-            string Lines(IEnumerable<string> l, int n = 14) { var a = l.ToList(); return string.Join("\n", a.Take(n)) + (a.Count > n ? $"\n... อีก {a.Count - n}" : ""); }
             void Install() => Shell.Try(() =>
             {
                 var pick = tv.Checked().Select(r => list[(int)(long)r["_i"]]).ToList(); var t = at; if (pick.Count == 0) throw new UserError("ติ๊กเลือกรายการที่ต้องการอัปเดตก่อน");
@@ -317,9 +317,11 @@ namespace ITToolbox
         // ---------- ถอนโปรแกรม ----------
         static UIElement AppPage(Shell s)
         {
-            List<App> apps = null; TableView tv = null;
-            void Load() => s.Run("อ่านรายการโปรแกรม", x => Apps.List(new Target()), r => { apps = r; tv.Set(Apps.Table(r)); }, true);
-            App Sel() { var r = tv.Selected; if (r == null) { Dlg.Info("ยังไม่ได้เลือกโปรแกรม", "คลิกเลือกโปรแกรมในตารางก่อน", "apps"); return null; } return apps[(int)(long)r["_i"]]; }
+            List<App> apps = null; TableView tv = null; Target at = null;
+            void Load() => Read(s.Target);
+            void Read(Target t) => s.Run("อ่านรายการโปรแกรมของ " + t.Label, x => t.Linux ? Lin.Packages(t) : Apps.List(t), r => { apps = r; at = t; s.Shown("apps", t); var d = Apps.Table(r); if (t.Linux) d.Columns["โฟลเดอร์"].ColumnName = "ทำหน้าที่"; tv.Set(d); }, true);
+            App Sel() { var r = tv.Selected; if (r == null) { Dlg.Info("ยังไม่ได้เลือกโปรแกรม", "คลิกเลือกโปรแกรมในตารางก่อน", "apps"); return null; }
+                if (!at.Linux && !at.IsLocal) { Dlg.Info("ถอนได้เฉพาะเครื่องที่เปิดโปรแกรม", $"รายการนี้เป็นของ {at.Label}\nเปิด IT Toolbox ที่เครื่องนั้นเพื่อถอน", "apps"); return null; } return apps[(int)(long)r["_i"]]; }
             void Sweep(App a)
             {
                 bool still = Apps.StillInstalled(a);
@@ -338,17 +340,26 @@ namespace ITToolbox
                     }, r => { Dlg.Info(r.bad.Count == 0 ? "ลบสิ่งตกค้างแล้ว" : $"ลบไม่ได้ {r.bad.Count} รายการ", $"ลบสำเร็จ {pick.Count - r.bad.Count} รายการ\nโฟลเดอร์อยู่ในถังรีไซเคิล registry สำรองไว้ที่\n{r.dir}" + (r.bad.Count > 0 ? "\n\n" + string.Join("\n", r.bad) : ""), "clean"); Load(); });
                 });
             }
+            void Purge(App a)
+            {
+                var t = at; s.Run("คำนวณสิ่งที่จะหายไปถ้าถอน " + a.Name, x => LinManage.PurgePlan(t, a.Key, x), gone =>
+                {
+                    var also = gone.Where(g => g != a.Key).ToList(); double mb = apps.Where(o => gone.Contains(o.Key)).Sum(o => o.SizeMb);
+                    if (!Dlg.Ask($"ถอน {a.Name} จาก {t.Label}?", (also.Count == 0 ? "ไม่มีแพ็กเกจอื่นหายไปด้วย" : $"อีก {also.Count} แพ็กเกจจะหายไปด้วย เพราะต้องใช้ {a.Name}\n{Lines(also, 15)}") + $"\n\nคืนพื้นที่ประมาณ {Util.Size(mb * Util.MB)}\n\nลบไฟล์ตั้งค่าด้วย และบางแพ็กเกจลบข้อมูลของตัวเอง เช่น ฐานข้อมูล\nกู้คืนไม่ได้ ให้สำรองข้อมูลก่อน", "ยืนยันถอน", "apps")) return;
+                    s.Run("ถอน " + a.Name, x => LinManage.Purge(t, a.Key, gone, x), r => { Dlg.Info("ถอนแล้ว", r, "clean"); Read(t); });
+                });
+            }
             void Uninstall()
             {
-                var a = Sel(); if (a == null || !Dlg.Ask("ถอน " + a.Name + "?", $"1. รันตัวถอนการติดตั้งของโปรแกรมเอง\n2. ค้นหาไฟล์ registry service งานตามเวลา shortcut และกฎ Firewall ที่ตกค้าง\n3. ให้คุณเลือกลบ โดยสำรอง registry ให้ก่อน\n\n{a.Uninstall}", "ถอนการติดตั้ง", "apps")) return;
+                var a = Sel(); if (a != null && at.Linux) { Purge(a); return; } if (a == null || !Dlg.Ask("ถอน " + a.Name + "?", $"1. รันตัวถอนการติดตั้งของโปรแกรมเอง\n2. ค้นหาไฟล์ registry service งานตามเวลา shortcut และกฎ Firewall ที่ตกค้าง\n3. ให้คุณเลือกลบ โดยสำรอง registry ให้ก่อน\n\n{a.Uninstall}", "ถอนการติดตั้ง", "apps")) return;
                 s.Run("ถอน " + a.Name, x => { Apps.RunUninstaller(a, x); return 0; }, _ =>
                 {
                     while (Apps.StillInstalled(a)) if (!Dlg.Ask("รอตัวถอนการติดตั้ง", $"{a.Name} ยังลงทะเบียนอยู่ในเครื่อง\nถ้าหน้าต่างถอนการติดตั้งยังเปิดอยู่ ให้ทำจนเสร็จแล้วกดตรวจอีกครั้ง", "ตรวจอีกครั้ง", "sched", false)) { Load(); return; }
                     Sweep(a);
                 });
             }
-            tv = new TableView("apps", "กำลังอ่านรายการโปรแกรม", UI.Btn("รีเฟรช", Load, "Ghost"), UI.Btn("สแกนสิ่งตกค้าง", () => { var a = Sel(); if (a != null) Sweep(a); }, "Ghost"), UI.Btn("ถอนการติดตั้ง", Uninstall, "Danger")) { Title = "programs" };
-            Load(); return TableCard(tv);
+            tv = new TableView("apps", "กดรีเฟรชเพื่ออ่านรายการโปรแกรม", UI.Btn("รีเฟรช", () => Shell.Try(Load), "Ghost"), UI.Btn("สแกนสิ่งตกค้าง", () => { var a = Sel(); if (a == null) return; if (at.Linux) Dlg.Info("ใช้กับ Windows เท่านั้น", "การถอนบน Linux ลบไฟล์ตั้งค่าให้อยู่แล้ว", "apps"); else Sweep(a); }, "Ghost"), UI.Btn("ถอนการติดตั้ง", Uninstall, "Danger")) { Title = "programs" };
+            if (!s.Linux && s.Host.Text.Trim() == "") Load(); return TableCard(tv);
         }
 
         // ---------- ดิสก์ ----------
@@ -359,15 +370,14 @@ namespace ITToolbox
             void Where() => where.Text = $"{d.Root}   ·   {Util.Size(d.Dirs[d.Root])}" + (d.Files > 0 ? $"   ·   สแกนแล้ว {d.Files:N0} ไฟล์" : "") + (d.Skipped > 0 ? $"   ·   เข้าไม่ได้ {d.Skipped:N0}" : "") + "   ·   กด ▶ หรือดับเบิลคลิกเพื่อกางโฟลเดอร์";
             void Del()
             {
-                if (d.Linux != null) { Dlg.Info("ลบไฟล์บน Linux ยังไม่ได้", "เวอร์ชันนี้ดูพื้นที่ได้อย่างเดียว ลบที่เครื่องนั้นด้วยคำสั่ง rm", "disk"); return; }
                 var pick = tv.Checked(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ติ๊กเลือกไฟล์หรือโฟลเดอร์ที่ต้องการลบ", "disk"); return; }
-                pick = pick.Where(r => !pick.Any(o => Disk.Inside((string)r["_path"], (string)o["_path"]))).ToList(); // ติ๊กทั้งแม่และลูก: นับและลบครั้งเดียวที่แม่
-                var paths = pick.Select(r => (string)r["_path"]).ToList(); var guard = paths.Where(Disk.IsProtected).ToList(); if (guard.Count > 0) { Dlg.Info("เป็นไฟล์ของระบบ", "ลบไม่ได้ เพราะ Windows อาจเสียหาย:\n" + string.Join("\n", guard.Take(10)) + "\n\nกางโฟลเดอร์แล้วเลือกเฉพาะรายการข้างในแทน", "firewall"); return; }
-                bool net = d.Root.StartsWith(@"\\"); var od = net ? new List<string>() : Disk.OneDrives(); double mb = pick.Sum(r => (double)r["ขนาด (MB)"]);
+                var lin = d.Linux; var done = new HashSet<string>(); pick = pick.Where(r => !pick.Any(o => Disk.Inside((string)r["_path"], (string)o["_path"]))).ToList(); // ติ๊กทั้งแม่และลูก: นับและลบครั้งเดียวที่แม่
+                var paths = pick.Select(r => (string)r["_path"]).ToList(); var guard = paths.Where(lin != null ? LinManage.IsProtected : (Func<string, bool>)Disk.IsProtected).ToList(); if (guard.Count > 0) { Dlg.Info("เป็นไฟล์ของระบบ", "ลบไม่ได้ เพราะระบบอาจเสียหาย:\n" + string.Join("\n", guard.Take(10)) + "\n\nกางโฟลเดอร์แล้วเลือกเฉพาะรายการข้างในแทน", "firewall"); return; }
+                bool net = lin != null || d.Root.StartsWith(@"\\"); var od = net ? new List<string>() : Disk.OneDrives(); double mb = pick.Sum(r => (double)r["ขนาด (MB)"]);
                 if (!Dlg.Ask($"ลบ {paths.Count} รายการ ({Util.Size(mb * Util.MB)})?", string.Join("\n", paths.Take(12)) + (paths.Count > 12 ? $"\n... อีก {paths.Count - 12}" : "") + (net ? "\n\nเครื่องปลายทางไม่มีถังรีไซเคิล: ลบแล้วกู้คืนไม่ได้" : "\n\nย้ายไปถังรีไซเคิล (รายการที่ใหญ่เกินถังจะถูกลบถาวร)") + (paths.Any(p => Disk.Synced(p, od)) ? "\n\nอยู่ใน OneDrive: ลบแล้วไฟล์บนคลาวด์และเครื่องอื่นที่ซิงก์จะหายด้วย\nถ้าต้องการแค่พื้นที่ในเครื่อง ให้คลิกขวาที่โฟลเดอร์ใน File Explorer แล้วเลือก Free up space" : ""), "ลบ", "clean")) return;
-                s.Run("ลบไฟล์", x => { var bad = new List<string>(); foreach (var p in paths) { x.Check(); x.Say("ลบ " + p); try { Disk.Delete(p); } catch (Exception e) when (!(e is OperationCanceledException)) { bad.Add(p + ": " + e.Message); } } return bad; }, bad =>
+                s.Run("ลบไฟล์", x => { var bad = new List<string>(); foreach (var p in paths) { x.Check(); x.Say("ลบ " + p); try { if (lin != null) { LinManage.Delete(lin, p, x); done.Add(p); } else Disk.Delete(p); } catch (Exception e) when (!(e is OperationCanceledException)) { bad.Add(p + ": " + e.Message); } } return bad; }, bad =>
                 {
-                    Disk.Removed(d, tv.Table, pick.Select(r => (p: (string)r["_path"], mb: (double)r["ขนาด (MB)"])).Where(i => !File.Exists(i.p) && !Directory.Exists(i.p)).Select(i => (i.p, d.Dirs.TryGetValue(i.p, out var ds) ? ds : (long)(i.mb * Util.MB))).ToList());
+                    Disk.Removed(d, tv.Table, pick.Select(r => (p: (string)r["_path"], mb: (double)r["ขนาด (MB)"])).Where(i => lin != null ? done.Contains(i.p) : !File.Exists(i.p) && !Directory.Exists(i.p)).Select(i => (i.p, d.Dirs.TryGetValue(i.p, out var ds) ? ds : (long)(i.mb * Util.MB))).ToList());
                     tv.Changed(); if (!top) Where(); if (bad.Count > 0) Dlg.Info($"ลบไม่ได้ {bad.Count} รายการ", string.Join("\n", bad.Take(20)), "disk");
                 });
             }
@@ -395,17 +405,17 @@ namespace ITToolbox
         // ---------- ไฟล์ขยะ ----------
         static UIElement Clean(Shell s)
         {
-            var days = UI.Box("1", 70); TableView tv = null; var total = UI.Text("", 22, new SolidColorBrush(Iso.Green), true); total.Margin = new Thickness(8, 0, 0, 2); total.VerticalAlignment = VerticalAlignment.Bottom; Target at = null; int atDays = 1;
+            var days = UI.Box("1", 70); TableView tv = null; var total = UI.Text("", 22, new SolidColorBrush(Iso.Green), true); total.Margin = new Thickness(8, 0, 0, 2); total.VerticalAlignment = VerticalAlignment.Bottom; Target at = null; int atDays = 1; CleanItem[] Items(Target t) => t.Linux ? LinManage.Junk : Disk.Junk; (long bytes, int files, int locked) One(Target t, CleanItem j, int n, bool del, Ctx x) => t.Linux ? LinManage.Clean(t, j, n, del, x) : Disk.Clean(t.Root, j, n, del, x);
             int Days() => int.TryParse(days.Text, out var n) && n >= 0 && n <= 3650 ? n : throw new UserError("จำนวนวันต้องเป็น 0 ถึง 3650");
-            void Check() => Shell.Try(() => { var t = s.Target.WindowsOnly(); int n = Days(); s.Run("ตรวจไฟล์ขยะของ " + t.Label, x =>
+            void Check() => Shell.Try(() => { var t = s.Target; int n = Days(); s.Run("ตรวจไฟล์ขยะของ " + t.Label, x =>
             {
-                t.ConnectShare(); var r = Util.Tab("เลือก:b", "รายการ", "ไฟล์:i", "ขนาด (MB):n", "หมายเหตุ", "_i:i"); for (int i = 0; i < Disk.Junk.Length; i++) { var j = Disk.Junk[i]; x.Say("ตรวจ " + j.Name); var m = Disk.Clean(t.Root, j, n, false, x); r.Rows.Add(j.Default && m.files > 0, j.Name, m.files, Util.Mb(m.bytes), j.Note, i); } return r;
+                if (!t.Linux) t.ConnectShare(); var r = Util.Tab("เลือก:b", "รายการ", "ไฟล์:i", "ขนาด (MB):n", "หมายเหตุ", "_i:i"); for (int i = 0; i < Items(t).Length; i++) { var j = Items(t)[i]; x.Say("ตรวจ " + j.Name); var m = One(t, j, n, false, x); r.Rows.Add(j.Default && m.files > 0, j.Name, m.files, Util.Mb(m.bytes), j.Note, i); } return r;
             }, r => { at = t; s.Shown("clean", t); atDays = n; tv.Set(r); total.Text = "พบ " + Util.Size(r.Rows.Cast<DataRow>().Sum(o => (double)o["ขนาด (MB)"]) * Util.MB); }); });
             void Del()
             {
-                var pick = tv.Checked().Select(r => Disk.Junk[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ตรวจสอบก่อน แล้วติ๊กรายการที่ต้องการลบ", "clean"); return; }
+                var pick = tv.Checked().Select(r => Items(at)[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ตรวจสอบก่อน แล้วติ๊กรายการที่ต้องการลบ", "clean"); return; }
                 if (!Dlg.Ask($"ลบไฟล์ขยะบน {at.Label}?", string.Join("\n", pick.Select(p => "• " + p.Name)) + $"\n\nลบถาวรเฉพาะไฟล์ที่เก่ากว่า {atDays} วัน ไฟล์ที่ใช้งานอยู่จะถูกข้าม", "ลบ", "clean")) return;
-                s.Run("ล้างไฟล์ขยะ", x => { long b = 0; int f = 0, l = 0; foreach (var p in pick) { var r = Disk.Clean(at.Root, p, atDays, true, x); b += r.bytes; f += r.files; l += r.locked; } return (b, f, l); }, r => { Dlg.Info("ล้างไฟล์ขยะแล้ว", $"คืนพื้นที่ {Util.Size(r.b)} จาก {r.f:N0} ไฟล์\nข้ามไฟล์ที่ใช้งานอยู่ {r.l:N0} ไฟล์", "clean"); Check(); });
+                s.Run("ล้างไฟล์ขยะ", x => { long b = 0; int f = 0, l = 0; foreach (var p in pick) { var r = One(at, p, atDays, true, x); b += r.bytes; f += r.files; l += r.locked; } return (b, f, l); }, r => { Dlg.Info("ล้างไฟล์ขยะแล้ว", $"คืนพื้นที่ {Util.Size(r.b)} จาก {r.f:N0} ไฟล์\nข้ามไฟล์ที่ใช้งานอยู่ {r.l:N0} ไฟล์", "clean"); Check(); });
             }
             tv = new TableView("clean", "กดตรวจสอบเพื่อดูขนาดไฟล์ขยะ", UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "junk" };
             return UI.Rows((UI.Card(UI.Bar(UI.Field("เก่ากว่า (วัน)", days), UI.Btn("ตรวจสอบ", Check), total)), false), (TableCard(tv), true));

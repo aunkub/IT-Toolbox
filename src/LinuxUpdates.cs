@@ -9,10 +9,10 @@ namespace ITToolbox
     /// <summary>อัปเดต Linux ด้วย apt หรือ dnf ของเครื่องเอง; เก็บแพ็กเกจเดิมไว้ใน /var/lib/ittoolbox ก่อนทุกครั้งเพื่อย้อนกลับ</summary>
     public static class LinUpdates
     {
-        const string Root = "/var/lib/ittoolbox", Keep = "5";
+        public const string Root = "/var/lib/ittoolbox"; const string Keep = "5";
         const string Apt = "export DEBIAN_FRONTEND=noninteractive; G='apt-get -y -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold'\n"; // ไฟล์ตั้งค่าที่ผู้ดูแลแก้ไว้จะไม่ถูกเขียนทับ
-        static string Stamp(string s) => Regex.IsMatch(s, @"^\d{8}-\d{6}$") ? s : throw new UserError("รหัสรายการไม่ถูกต้อง");
-        static string Names(IEnumerable<string> n) => string.Join(" ", n.Select(i => Regex.IsMatch(i, @"^[A-Za-z0-9][A-Za-z0-9.+_:~-]*$") ? Ssh.Arg(i) : throw new UserError("ชื่อแพ็กเกจไม่ถูกต้อง: " + i)));
+        static string Stamp(string s) => Regex.IsMatch(s, @"^(rm-)?\d{8}-\d{6}$") ? s : throw new UserError("รหัสรายการไม่ถูกต้อง");
+        public static string Names(IEnumerable<string> n) => string.Join(" ", n.Select(i => Regex.IsMatch(i, @"^[A-Za-z0-9][A-Za-z0-9.+_:~-]*$") ? Ssh.Arg(i) : throw new UserError("ชื่อแพ็กเกจไม่ถูกต้อง: " + i)));
         static string Tail(IEnumerable<string> l, int n = 8) => string.Join("\n", l.Reverse().Take(n).Reverse());
 
         // ---------- ตรวจ ----------
@@ -119,8 +119,8 @@ echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true", x, 1800, 
  chmod 755 $b $b/DEBIAN; dpkg-deb -Zgzip -b $b . ; r=$?; rm -rf ""$b""; return $r
 }"; // shortcut: ไฟล์ที่ถูก dpkg-divert จะได้ฉบับที่ใช้งานอยู่, ใช้ dpkg-repack ถ้าเจอแพ็กเกจแบบนี้
 
-        /// <summary>ให้ systemd เป็นผู้รัน งานจึงจบแม้ SSH หลุดหรือปิดโปรแกรมนี้; name = up หรือ back</summary>
-        static void RunJob(Target t, string stamp, string name, string cmd, Ctx x)
+        /// <summary>ให้ systemd เป็นผู้รัน งานจึงจบแม้ SSH หลุดหรือปิดโปรแกรมนี้; name = up, back หรือ purge</summary>
+        public static void RunJob(Target t, string stamp, string name, string cmd, Ctx x)
         {
             var d = $"{Root}/{Stamp(stamp)}"; Ssh.Run(t, $"cd {d}; rm -f {name}.code; cat > {name}.sh <<'ITTB_END'\n{Apt}{{ {cmd}; }} > {d}/{name}.log 2>&1\necho $? > {d}/{name}.code\nITTB_END\nsystemd-run --quiet --unit=ittb-{stamp}-{name} --setenv=HOME=/root --setenv=PATH=$PATH --setenv=LC_ALL=C.UTF-8 sh {d}/{name}.sh 2>&1 || echo failed", x, 60, true); var lost = DateTime.MinValue;
             while (true)
@@ -132,7 +132,7 @@ echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true", x, 1800, 
                 x.Say(p["log"].LastOrDefault()?.Trim() ?? "กำลังเริ่ม");
             }
         }
-        static Dictionary<string, string> Versions(Target t, IEnumerable<string> names, Ctx x) => Ssh.Run(t, $"for p in {Names(names)}; do if command -v dpkg-query >/dev/null; then v=$(dpkg-query -W -f '${{Version}}' \"$p\"); else v=$(rpm -q --qf '%{{EVR}}\\n' \"$p\" | tail -n 1 | sed 's/^(none)://'); fi; echo \"$p $v\"; done; true", x).Split('\n').Select(l => l.Split(' ')).Where(f => f.Length == 2).GroupBy(f => f[0]).ToDictionary(g => g.Key, g => g.Last()[1]);
+        public static Dictionary<string, string> Versions(Target t, IEnumerable<string> names, Ctx x) => Ssh.Run(t, $"for p in {Names(names)}; do if command -v dpkg-query >/dev/null; then v=$(dpkg-query -W -f '${{Version}}' \"$p\"); else v=$(rpm -q --qf '%{{EVR}}\\n' \"$p\" | tail -n 1 | sed 's/^(none)://'); fi; echo \"$p $v\"; done; true", x).Split('\n').Select(l => l.Split(' ')).Where(f => f.Length == 2).GroupBy(f => f[0]).ToDictionary(g => g.Key, g => g.Last()[1]);
         static string V(string v) => Regex.Replace(v, "^0:", "");
         /// <summary>อัปเดตตามแผน แล้วตรวจเวอร์ชันจริงหลังติดตั้ง</summary>
         public static string Apply(Target t, Plan plan, Ctx x)
