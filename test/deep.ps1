@@ -8,7 +8,7 @@ function T($n, [scriptblock]$do) { try { "ok    $n  $(& $do)" } catch { $script:
 T 'firewall rules match Windows' {
   $sw = [Diagnostics.Stopwatch]::StartNew(); $r = [ITToolbox.Sys]::FirewallRules($me, [ITToolbox.Sys]::Firewall($me).Item1, $x); $ms = $sw.ElapsedMilliseconds
   $w = @(Get-NetFirewallRule -Enabled True); if ($r.Rows.Count -ne $w.Count) { throw "app $($r.Rows.Count) windows $($w.Count)" }
-  $a = @($r.Rows | ForEach-Object { $_['ชื่อกฎ'] } | Sort-Object); $b = @($w.DisplayName | Sort-Object); $d = @(Compare-Object $a $b); if ($d.Count -gt 4) { throw "names differ: $($d[0..5] | Out-String)" }
+  $a = @($r.Rows | ForEach-Object { $_['ชื่อกฎ'] } | Sort-Object); $b = @($w.DisplayName | ForEach-Object { if ($_ -match '^@\{([^_?]+)_') { $Matches[1] } else { $_ } } | Sort-Object); <# Windows คืน @{แพ็กเกจ?ms-resource} เมื่อแอปนั้นไม่อยู่แล้ว ส่วนโปรแกรมแสดงชื่อแพ็กเกจแทน #> $d = @(Compare-Object $a $b); if ($d.Count -gt 4) { throw "names differ: $($d[0..5] | Out-String)" }
   $in = @($r.Select("[ทิศทาง]='ขาเข้า' AND [การทำงาน]='อนุญาต'")).Count; $win = @($w | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' }).Count; if ($in -ne $win) { throw "inbound allow app $in windows $win" }
   "$($r.Rows.Count) rules, $in inbound allow, $($d.Count) names differ, $ms ms"
 }
