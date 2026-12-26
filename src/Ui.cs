@@ -235,7 +235,7 @@ namespace ITToolbox
                 c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : 330; if (n == "เอกสารอ้างอิง") c.Width = 180;
             }
             if (Table.Columns.Contains("_arrow")) c.CanUserSort = false; // เรียงใหม่แล้วลูกจะหลุดจากแม่
-            c.Header = n; if (PickAll && n == "เลือก") { var all = new CheckBox { ToolTip = "เลือกทุกแถวที่แสดงอยู่ (หลังกรอง)" }; System.Windows.Automation.AutomationProperties.SetName(all, "เลือกทุกแถวที่แสดง"); all.Click += (x, y) => { foreach (var r in Table.DefaultView.Cast<DataRowView>().ToList()) r.Row[n] = all.IsChecked == true; }; c.Header = all; } c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;
+            c.Header = n; if (PickAll && n == "เลือก") { var all = new CheckBox { ToolTip = "เลือกทุกแถวที่แสดงอยู่ (หลังกรอง)" }; System.Windows.Automation.AutomationProperties.SetName(all, "เลือกทุกแถวที่แสดง"); void Pick(object x, RoutedEventArgs y) { foreach (var r in Table.DefaultView.Cast<DataRowView>().ToList()) r.Row[n] = all.IsChecked == true; } all.Checked += Pick; all.Unchecked += Pick; c.Header = all; } c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;
         }
         public List<DataRow> Checked() => Table == null || !Table.Columns.Contains("เลือก") ? new List<DataRow>() : Table.Rows.Cast<DataRow>().Where(r => r.RowState != DataRowState.Deleted && r["เลือก"] is bool b && b).ToList();
         public DataRowView Selected => Grid.SelectedItem as DataRowView;
