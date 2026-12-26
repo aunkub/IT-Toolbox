@@ -61,7 +61,7 @@ static class Check
         T("firewall after ufw is disabled", () => { if (Sh("command -v ufw; true") == "") return "no ufw here"; var s = Sys.Firewall(t).Item2; Eq(s, "ไม่มี", "service"); return s; });
         T("logs", () =>
         {
-            Sh("for i in 1 2 3; do logger -p daemon.err -t ittb-test \"disk /dev/sd$i: No space left on device\"; done; logger -p kern.crit -t ittb-crit 'Out of memory: Killed process 1234 (java)'; logger -p daemon.warning -t ittb-odd 'something odd 77'; sleep 1"); var (r, _) = Lin.Logs(t, 24, true, x);
+            Sh("for i in 1 2 3; do logger -p daemon.err -t ittb-test \"disk /dev/sd$i: No space left on device\"; done; logger -p kern.crit -t ittb-crit 'Out of memory: Killed process 1234 (java)'; logger -p daemon.warning -t ittb-odd 'something odd 77'; sleep 1; : Failed password"); var (r, _) = Lin.Logs(t, 24, true, x); if (r.Rows.Cast<DataRow>().Any(i => System.Text.RegularExpressions.Regex.IsMatch((string)i["ข้อความล่าสุด"], @"^\S+ : (TTY|PWD)=|command continued"))) throw new Exception("our own sudo command shown as a failed login");
             var d = r.Select("[Source]='ittb-test'"); Eq(d.Length, 1, "groups"); if ((long)d[0]["จำนวน"] % 3 != 0 || (string)d[0]["ระดับ"] != "ข้อผิดพลาด" || !((string)d[0]["ความหมาย"]).Contains("ดิสก์เต็ม")) throw new Exception("disk full group"); Eq(r.Select("[Source]='ittb-crit'")[0]["ระดับ"], "วิกฤต", "critical"); Eq(r.Select("[Source]='ittb-odd'")[0]["ระดับ"], "คำเตือน", "warning");
             if (r.Rows.Cast<DataRow>().All(i => !((string)i["ความหมาย"]).Contains("เข้าระบบด้วยรหัสผ่าน"))) throw new Exception("failed login (made by the wrong password test) missing"); return Show(r, 6);
         });
@@ -99,6 +99,14 @@ static class Check
         T("real package from the distribution", () => { var p = Sh("for p in login passwd perl-base openssl tzdata nano sudo; do { apt list --upgradable 2>/dev/null | grep -q \"^$p/\" || dnf -q repoquery --upgrades $p 2>/dev/null | grep -q .; } && echo $p && break; done; true"); if (p == "") return "nothing to update in this image"; Cycle(p); return p; });
         T("bad update requests", () => { Fails(() => LinUpdates.Prepare(t, new[] { "x; reboot" }, x), "ชื่อแพ็กเกจ"); Fails(() => LinUpdates.Prepare(t, new[] { "ittb-none" }, x), "อัปเดตชุดนี้ไม่ได้"); Fails(() => Updates.Undo(t, "../../etc", x), "รหัส"); return ""; });
         T("drivers", () => { try { return Show(Updates.DriverTable(t), 6); } catch (UserError e) { return e.Message; } });
+        if (_want == "all") _part = "all"; // นานหลายนาทีและเปลี่ยนทั้งเครื่อง จึงรันเมื่อสั่งเท่านั้น
+        if (_want == "all") T("update everything at once and roll back", () =>
+        {
+            string Ver() => Sh("{ dpkg-query -W -f '${Package}:${Architecture} ${Version} ${Status}\\n' 2>/dev/null || rpm -qa; } | sort"); var w = System.Diagnostics.Stopwatch.StartNew(); void Took(string s) { Console.WriteLine($"        {s} [{w.Elapsed.TotalSeconds:N0}s]"); w.Restart(); }
+            Ssh.Confirm = (h, f) => true; var old = Ver(); var l = Updates.Find(t, x).list; Took($"found {l.Count}"); var plan = LinUpdates.Prepare(t, l.Select(i => i.Id), x); Took($"plan {plan.Changes.Count} added {string.Join(",", plan.Added)} removed {string.Join(",", plan.Removed)} missing {string.Join(",", plan.Missing)}");
+            Took(LinUpdates.Apply(t, plan, x).Replace("\n", " / ")); Took("left " + string.Join(",", Updates.Find(t, x).list.Select(i => i.Name))); Took(Updates.Undo(t, (string)Updates.History(t, x).DefaultView[0]["_undo"], x).Replace("\n", " / "));
+            var now = Ver().Split('\n'); var diff = now.Except(old.Split('\n')).ToList(); if (diff.Count > 0) throw new Exception("not back: " + string.Join("; ", diff.Take(20))); Eq(Sh("dpkg --audit 2>&1; apt-get check 2>&1 | grep ^E; true"), "", "dpkg state"); return $"{now.Length} packages as before";
+        });
         _part = "read";
         T("full report", () => { var r = Sys.Report(t, x); return string.Join(" · ", r.Select(i => $"{i.Item1} {i.Item2.Rows.Count}")); });
         return _bad;

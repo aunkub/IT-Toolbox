@@ -25,6 +25,10 @@ Step 'linux-10-disk' { Page 'พื้นที่ดิสก์'; Fill 'โฟ
 Step 'linux-11-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' '/srv'; Press 'ค้นหา'; Idle }
 Step 'linux-12-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP ที่ต้องการ' $Ip; Press 'สร้างแผนภาพ'; Idle }
 Step 'linux-13-updates' { Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Idle 180 }
+Step 'linux-13-select-all' {
+  $box = [Windows.Automation.ControlType]::CheckBox; $on = { @(Wins | ForEach-Object { $_.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $box)) } | Where-Object { $_.Current.Name -ne 'เลือกทุกแถวที่แสดง' -and $_.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }).Count }
+  $all = (Find 'เลือกทุกแถวที่แสดง' $box).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern); $all.Toggle(); Start-Sleep 1; $n = & $on; Shot 'linux-13-all-picked'; $all.Toggle(); Start-Sleep 1; $m = & $on; "      ticked $n, then $m"; if ($n -lt 1 -or $m) { throw 'select all' }
+}
 Step 'linux-14-details' { Fill 'ค้นหาในตาราง' 'ittb-demo'; Start-Sleep 1; Tick 'ittb-demo'; Press 'รายละเอียด'; Await 'ปิด' }
 Step 'linux-15-confirm' { Press 'ปิด'; Start-Sleep 1; Press 'อัปเดตที่เลือก'; Await 'อัปเดต' }
 Step 'linux-16-updated' { Press 'อัปเดต'; Await 'ตกลง'; Shot 'linux-16-done'; Press 'ตกลง'; Idle 180; $v = & $Ask 'cat /usr/share/ittb-demo/version'; if ($v -notlike '2.0*') { throw "version $v" } }

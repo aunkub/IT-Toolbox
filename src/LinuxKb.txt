@@ -1,4 +1,12 @@
 # ลำดับสำคัญ: บรรทัดแรกที่ตรงชนะ | regex | ความหมาย | แนวทางแก้ไข | เอกสาร
+dxgkio_\w+: Ioctl failed|คำสั่งของไดรเวอร์ GPU เสมือนใน WSL ไม่สำเร็จ|ไม่ต้องทำอะไรถ้าไม่ได้ใช้ GPU ใน Linux ถ้าใช้ ให้รัน wsl --update และอัปเดตไดรเวอร์การ์ดจอใน Windows|https://learn.microsoft.com/en-us/windows/wsl/tutorials/gpu-compute
+libcuda\.so\.1 is not a symbolic link|ไฟล์ CUDA ที่ WSL แนบมาไม่ใช่ลิงก์ (คำเตือนจาก ldconfig)|ไม่ต้องทำอะไรถ้าไม่ได้ใช้ CUDA ใน Linux|https://github.com/microsoft/WSL/issues/5663
+CheckConnection: getaddrinfo|WSL ทดสอบอินเทอร์เน็ตตอนเริ่ม แล้วหาชื่อใน DNS ไม่ได้|ถ้าใช้อินเทอร์เน็ตใน Linux ได้ ไม่ต้องทำอะไร ถ้าไม่ได้ ให้ตรวจ DNS ของ WSL|https://learn.microsoft.com/en-us/windows/wsl/troubleshooting
+Cold memory discard hypercall|order less than 9|page_reporting_order|Hyper-V รุ่นนี้รับคืนหน่วยความจำก้อนเล็กไม่ได้ kernel จึงใช้ก้อนใหญ่แทน|ไม่ต้องทำอะไร kernel ปรับให้แล้ว|https://github.com/torvalds/linux/blob/master/drivers/hv/hv_balloon.c
+No config space access function|System does not support PCI|Kernel ไม่พบบัส PCI|ปกติของ WSL และเครื่องเสมือนบางแบบ ถ้าเป็นเครื่องจริงให้ตรวจ BIOS|https://github.com/torvalds/linux/blob/master/arch/x86/pci/init.c
+Speculative Return Stack Overflow|ช่องโหว่ SRSO ของ CPU AMD ยังป้องกันไม่ครบ|อัปเดต BIOS ของเครื่องจริง ถ้าเป็น WSL หรือ VM ให้ทำที่เครื่องแม่|https://docs.kernel.org/admin-guide/hw-vuln/srso.html
+IMA_DISABLE_HTABLE|Kernel ไม่จดค่าตรวจสอบ IMA ที่ซ้ำกันของ device-mapper|ไม่ต้องทำอะไรถ้าไม่ได้ใช้ IMA ตรวจความถูกต้องของระบบ|https://docs.kernel.org/admin-guide/device-mapper/dm-ima.html
+pam_lastlog\.so|ไฟล์ตั้งค่า login ยังเรียกโมดูล pam_lastlog ที่ถูกเลิกใช้แล้ว|ไม่กระทบการเข้าระบบ ถ้าไม่อยากให้แจ้ง ใส่ # หน้าบรรทัดนั้นใน /etc/pam.d/login|https://github.com/linux-pam/linux-pam/releases/tag/v1.5.3
 Out of memory|oom-kill|หน่วยความจำหมด ระบบต้องปิดโปรแกรมบางตัว|ดูว่าโปรแกรมใดใช้ RAM มาก (Inventory > โปรแกรมที่ทำงาน) แล้วจำกัดการใช้ เพิ่ม RAM หรือ swap|https://docs.kernel.org/admin-guide/mm/concepts.html
 I/O error|blk_update_request|critical medium error|Unrecovered read error|อ่านหรือเขียนดิสก์ไม่สำเร็จ ดิสก์หรือสายอาจเสีย|สำรองข้อมูลทันที แล้วตรวจดิสก์ด้วย smartctl -a|https://www.smartmontools.org/
 EXT4-fs error|EXT4-fs.*(?:corrupt|warning)|ระบบไฟล์ ext4 มีข้อผิดพลาด|สำรองข้อมูล แล้วรัน e2fsck ตอนที่ไม่ได้ mount|https://man7.org/linux/man-pages/man8/e2fsck.8.html
@@ -8,7 +16,7 @@ soft lockup|hard LOCKUP|blocked for more than \d+ seconds|kernel หรือโ
 nf_conntrack: table full|ตารางการเชื่อมต่อของ Firewall เต็ม การเชื่อมต่อใหม่ถูกทิ้ง|เพิ่ม net.netfilter.nf_conntrack_max หรือหาเครื่องที่เปิดการเชื่อมต่อผิดปกติ|https://docs.kernel.org/networking/nf_conntrack-sysctl.html
 segfault at|general protection|dumped core|โปรแกรมหยุดทำงานเพราะเข้าถึงหน่วยความจำผิด|อัปเดตโปรแกรมนั้น ถ้ายังเป็นให้ดูรายละเอียดด้วย coredumpctl|https://man7.org/linux/man-pages/man1/coredumpctl.1.html
 Failed password|authentication failure|Invalid user|maximum authentication attempts|มีการเข้าระบบด้วยรหัสผ่านหรือชื่อผู้ใช้ที่ผิด|ถ้าไม่รู้จัก IP ต้นทาง ให้จำกัดพอร์ต SSH และเปลี่ยนไปใช้ SSH key|https://man7.org/linux/man-pages/man5/sshd_config.5.html
-incorrect password attempt|NOT in sudoers|มีการใช้ sudo ด้วยรหัสผิด หรือผู้ใช้ไม่มีสิทธิ์|ตรวจว่าเป็นผู้ดูแลจริง และทบทวนสิทธิ์ใน sudoers|https://man7.org/linux/man-pages/man5/sudoers.5.html
+incorrect password attempt|NOT in sudoers|: a password is required|มีการใช้ sudo โดยไม่ใส่รหัส ใส่ผิด หรือผู้ใช้ไม่มีสิทธิ์|ตรวจว่าเป็นผู้ดูแลจริง และทบทวนสิทธิ์ใน sudoers|https://man7.org/linux/man-pages/man5/sudoers.5.html
 avc: +denied|SELinux is preventing|SELinux บล็อกการทำงานของโปรแกรม|ดูว่าโปรแกรมใดถูกบล็อก แล้วแก้ context หรือ policy ไม่ควรปิด SELinux ทั้งระบบ|https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html-single/using_selinux/index
 apparmor="DENIED"|AppArmor บล็อกการทำงานของโปรแกรม|ปรับ profile ของโปรแกรมนั้นถ้าเป็นการใช้งานปกติ|https://ubuntu.com/server/docs/how-to/security/apparmor/
 Failed with result|Failed to start|Main process exited|Start request repeated too quickly|service เริ่มไม่ได้หรือหยุดเอง|ดูสาเหตุด้วย systemctl status และ journalctl -u ตามด้วยชื่อ service|https://man7.org/linux/man-pages/man1/systemctl.1.html

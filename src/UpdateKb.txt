@@ -1,27 +1,44 @@
 # regex ของชื่อแพ็กเกจหรือชื่ออัปเดต | ชนิด (d=ไดรเวอร์ s=ระบบ a=แอป) | ทำหน้าที่อะไร ; บรรทัดแรกที่ตรงชนะ
-^linux-(image|generic|virtual|modules|headers|aws|azure|gcp|kvm|lowlatency|server|tools|libc-dev|virtual|cloud|amd64)|^kernel|d|Kernel: แกนของ Linux ควบคุมฮาร์ดแวร์และไดรเวอร์ทั้งหมด มีผลหลังรีสตาร์ต
-^linux-firmware|^firmware-|^linux-firmware|-firmware$|d|Firmware ที่ kernel ส่งเข้าอุปกรณ์ เช่น การ์ดแลน Wi-Fi การ์ดจอ
+## Linux: ชื่อต้องตรงพอดี แพ็กเกจที่ไม่ตรงใช้คำอธิบายของผู้พัฒนาแทน
+^linux-(image|generic|virtual|modules|headers|aws|azure|gcp|kvm|lowlatency|amd64|arm64)|^kernel(-(core|modules|devel|headers|uki).*)?$|d|Kernel: แกนของ Linux ควบคุมฮาร์ดแวร์และไดรเวอร์ทั้งหมด มีผลหลังรีสตาร์ต
+^linux-firmware|^firmware-|(?<!gnome)-firmware$|d|Firmware ที่ kernel ส่งเข้าอุปกรณ์ เช่น การ์ดแลน Wi-Fi การ์ดจอ
 microcode|d|Microcode: แก้ข้อผิดพลาดและช่องโหว่ภายใน CPU
 nvidia|d|ไดรเวอร์การ์ดจอ NVIDIA
-^(mesa|libdrm|xserver-xorg-video|libgl|xorg-x11-drv)|d|ไดรเวอร์และไลบรารีแสดงผลกราฟิก
+^mesa-|^lib(drm|gbm|gles|glvnd|glapi|glu)[\d-]|^libe?gl(1|x\d|x-|-)|^(xserver-xorg-video|xorg-x11-drv)-|d|ไดรเวอร์และไลบรารีแสดงผลกราฟิก
 -dkms$|^dkms$|^kmod-|^akmod-|d|ไดรเวอร์เสริมที่สร้างให้ตรงกับ kernel
-^open-vm-tools|^qemu-guest-agent|^hyperv-daemons|^linux-cloud-tools|d|เครื่องมือของเครื่องเสมือน ให้โฮสต์สั่งปิดเครื่อง อ่าน IP และซิงก์เวลาได้
-^(openssl|libssl|gnutls|libgnutls)|s|ไลบรารีเข้ารหัส HTTPS/TLS ที่โปรแกรมส่วนใหญ่ใช้ร่วมกัน
+^open-vm-tools|^qemu-guest-agent|^hyperv-|^linux-cloud-tools|d|เครื่องมือของเครื่องเสมือน ให้โฮสต์สั่งปิดเครื่อง อ่าน IP และซิงก์เวลาได้
+^(openssl|openssl-libs|libssl\d.*|gnutls(-utils)?|libgnutls\d.*)$|s|ไลบรารีเข้ารหัส HTTPS/TLS ที่โปรแกรมส่วนใหญ่ใช้ร่วมกัน
 ^openssh|s|บริการ SSH สำหรับเข้าควบคุมเครื่องจากระยะไกล
 ^sudo$|s|ให้ผู้ใช้ที่ได้รับสิทธิ์รันคำสั่งแบบ root
-^(systemd|libsystemd|libudev|udev)|s|เปิดเครื่อง จัดการ service, log และอุปกรณ์
-^(glibc|libc6|libc-)|s|ไลบรารีพื้นฐานที่ทุกโปรแกรมใช้ ควรรีสตาร์ตหลังอัปเดต
-^(bash|dash|coreutils|util-linux|login|passwd|shadow-utils|procps|findutils|grep|sed|gawk|tar|gzip)|s|คำสั่งพื้นฐานของระบบ
-^(perl|python3|libpython|libperl)|s|ภาษาโปรแกรมที่เครื่องมือของระบบใช้
-^(ca-certificates|tzdata)|s|ข้อมูลใบรับรองที่เชื่อถือ และเขตเวลา
-^(apt|libapt|dpkg|dnf|yum|rpm|snapd|flatpak|unattended-upgrades)|s|ระบบติดตั้งและอัปเดตโปรแกรม
-^(curl|libcurl|wget)|s|เครื่องมือรับส่งข้อมูลผ่านเว็บ
-^(bind9|dnsmasq|unbound)|a|บริการหรือเครื่องมือ DNS
-^(nginx|apache2|httpd)|a|เว็บเซิร์ฟเวอร์
+^(systemd|libsystemd|libudev|libnss-systemd|libpam-systemd)|^udev$|s|เปิดเครื่อง จัดการ service, log และอุปกรณ์
+^(glibc(-.*)?|libc6|libc-bin|locales)$|s|ไลบรารีพื้นฐานที่ทุกโปรแกรมใช้ ควรรีสตาร์ตหลังอัปเดต
+^(bash|dash|coreutils(-common)?|util-linux(-core)?|bsdutils|bsdextrautils|login|passwd|shadow-utils|procps(-ng)?|findutils|grep|sed|gawk|tar|gzip)$|s|คำสั่งพื้นฐานของระบบ
+^(perl|perl-base|perl-modules.*|perl-libs|libperl\d.*|python3|python3-minimal|python3-libs|python3\.\d+(-minimal)?|libpython3.*)$|s|ภาษาโปรแกรมที่เครื่องมือของระบบใช้
+^(ca-certificates|tzdata)$|s|ข้อมูลใบรับรองที่เชื่อถือ และเขตเวลา
+^(apt|apt-utils|libapt-pkg.*|dpkg|dnf.*|yum|rpm|rpm-libs|snapd|flatpak|unattended-upgrades)$|s|ระบบติดตั้งและอัปเดตโปรแกรม
+^(curl|libcurl(\d.*|-minimal)?|wget2?)$|s|เครื่องมือรับส่งข้อมูลผ่านเว็บ
+^(fdisk|sfdisk|gdisk|mount|eject|libfdisk\d.*|libmount\d.*|libblkid\d.*)$|s|เครื่องมือแบ่งพาร์ทิชันและต่อเชื่อมดิสก์
+^(gnupg|gnupg2|gnupg-utils|gnupg-l10n|gpg|gpgv|gpgsm|gpgconf|gpg-agent|gpg-wks-client|dirmngr|keyboxd)$|s|เข้ารหัสและตรวจลายเซ็นไฟล์ (GnuPG) ระบบอัปเดตใช้ตรวจว่าแพ็กเกจเป็นของแท้
+^(dbus(-.*)?|libdbus-1-\d)$|s|ช่องทางที่โปรแกรมในเครื่องใช้คุยกัน (D-Bus)
+^(libglib2\.0-(0.*|bin|data)|glib2)$|s|ไลบรารีพื้นฐาน GLib ที่หลายโปรแกรมใช้ร่วมกัน
+^(krb5-.*|libkrb5.*|libgssapi-krb5.*|libk5crypto.*)$|s|การยืนยันตัวตนแบบ Kerberos เช่น เมื่อเข้า Active Directory
+^(apparmor|libapparmor\d)$|s|จำกัดสิทธิ์ของโปรแกรมแต่ละตัว (AppArmor)
+^(netplan\.io|netplan-generator|libnetplan\d.*|python3-netplan|NetworkManager.*|network-manager)$|s|ตั้งค่าเครือข่ายของเครื่อง
+^cloud-init$|s|ตั้งค่าเครื่องอัตโนมัติเมื่อเปิดครั้งแรกบน Cloud
+^(rsyslog|logrotate)$|s|เก็บและหมุนเวียนไฟล์ log
+^(binutils|libbinutils|gcc|cpp|g\+\+|make|patch)(-.*)?$|a|เครื่องมือสำหรับสร้างโปรแกรมจากซอร์สโค้ด
+^(git|git-man|git-core.*)$|a|จัดเก็บเวอร์ชันของซอร์สโค้ด (Git)
+^rsync$|a|คัดลอกและซิงก์ไฟล์ระหว่างเครื่อง
+^tmux$|a|แบ่งหน้าจอ terminal และให้งานทำต่อเมื่อ SSH หลุด
+^(bind9?|dnsmasq|unbound)(-|$)|a|บริการหรือเครื่องมือ DNS
+^(nginx|apache2|httpd)(-|$)|a|เว็บเซิร์ฟเวอร์
 ^(mysql|mariadb|postgresql|redis|mongodb)|a|ฐานข้อมูล ควรสำรองข้อมูลก่อนอัปเดต
-^(docker|containerd|podman|runc|moby)|a|ระบบรัน container ตัว container อาจหยุดชั่วคราวขณะอัปเดต
+^(docker|containerd|podman|runc|moby)([-.]|$)|a|ระบบรัน container ตัว container อาจหยุดชั่วคราวขณะอัปเดต
 ^(samba|libsmbclient|cifs-utils)|a|แชร์ไฟล์กับ Windows (SMB)
-^(vim|nano|less)|a|โปรแกรมดูและแก้ไขข้อความ
+^(vim(-(common|runtime|tiny|nox|gtk3|minimal|enhanced|filesystem))?|nano|less)$|a|โปรแกรมดูและแก้ไขข้อความ
+## Windows
+nvidia|d|ไดรเวอร์การ์ดจอ NVIDIA
+microcode|d|Microcode: แก้ข้อผิดพลาดและช่องโหว่ภายใน CPU
 Security Intelligence|Definition Update|s|ฐานข้อมูลไวรัสของ Microsoft Defender
 Defender Antivirus|s|ตัวโปรแกรม Microsoft Defender
 Malicious Software Removal|s|เครื่องมือสแกนและลบมัลแวร์ที่พบบ่อย รันเดือนละครั้ง

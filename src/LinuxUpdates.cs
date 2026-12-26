@@ -42,7 +42,7 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
         static string Of(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";
         static Upd Make(string name, string from, string to, bool sec, string summary, string about, string url, double bytes, bool system)
         {
-            var (kind, what) = Updates.Lookup(name.Split(':')[0]); if (kind == "") kind = system ? "ระบบ" : "แอป"; bool kernel = Regex.IsMatch(name, "^(linux-(image|generic|virtual|modules)|kernel)");
+            var (kind, what) = Updates.Lookup(name.Split(':')[0], true); if (kind == "") kind = system ? "ระบบ" : "แอป"; bool kernel = Regex.IsMatch(name, "^(linux-(image|generic|virtual|modules)|kernel)");
             return new Upd
             {
                 Kind = kind, Name = name, Id = name, From = from, To = to, Via = "linux", SizeMb = bytes / Util.MB, What = what != "" ? what : summary, About = Regex.Replace(about, @"^\.$", "", RegexOptions.Multiline), Url = Updates.Page(name.StartsWith("nvidia") ? "nvidia" : "", url),
@@ -84,11 +84,12 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
         /// <summary>คำนวณสิ่งที่จะเปลี่ยนจริง (รวมแพ็กเกจที่พ่วงมา) และเก็บแพ็กเกจเวอร์ชันเดิมไว้ ยังไม่อัปเดตอะไร</summary>
         public static Plan Prepare(Target t, IEnumerable<string> packages, Ctx x)
         {
-            var plan = new Plan { Stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss") }; var n = Names(packages); x.Say("คำนวณและเก็บแพ็กเกจเวอร์ชันเดิม");
+            var plan = new Plan { Stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss") }; var n = Names(packages); x.Say("คำนวณและเก็บแพ็กเกจเวอร์ชันเดิม" + (packages.Count() > 20 ? $" ({packages.Count()} รายการ ใช้เวลาหลายนาที)" : ""));
             var p = new Lin.Parts(Ssh.Run(t, $"D={Root}/{plan.Stamp}; umask 077; mkdir -p $D/old $D/new; ls -1d {Root}/2*/ | sort -r | tail -n +{int.Parse(Keep) + 1} | xargs -r rm -rf; cd $D/old\nif command -v apt-get >/dev/null; then\n" + Apt + $"echo \"$G --only-upgrade install {n}\" > $D/cmd\n$G -s --only-upgrade install {n} > $D/sim 2>&1 || {{ echo @@fail; tail -n 12 $D/sim; exit 0; }}\n" + SaveDeb + $@"
 echo @@remove; sed -nE 's/^Remv ([^ ]+).*/\1/p' $D/sim
 sed -nE 's/^Inst ([^ ]+) \[([^]]+)\] \(([^ ]+) .*/\1 \2 \3/p' $D/sim > $D/info; sed -nE 's/^Inst ([^ ]+) \(.*/\1/p' $D/sim > $D/added
 need=$(cut -d' ' -f1 $D/info | xargs -r dpkg-query -W -f '${{Installed-Size}}\n' | awk '{{s+=$1}} END {{print s*2+51200}}'); have=$(df -Pk $D | awk 'NR==2{{print $4}}'); [ ""$have"" -gt ""$need"" ] || {{ echo @@fail; echo ""พื้นที่ว่างใน /var ไม่พอสำหรับเก็บแพ็กเกจเดิม (ต้องการ $((need/1024)) MB)""; exit 0; }}
+cut -d' ' -f1 $D/info | sed 's/:.*//' | xargs -r apt-cache madison 2>/dev/null | awk '{{print $1""=""$3}}' > $D/repo # ถามครั้งเดียวว่า repository ยังมีเวอร์ชันเดิมตัวใด
 echo @@miss; while read -r p v w; do save ""$p"" ""$v"" >/dev/null 2>&1 </dev/null || echo ""$p $v""; done < $D/info
 else
 printf '%s\n' ""dnf -y upgrade {n}"" > $D/cmd
@@ -105,8 +106,7 @@ echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true", x, 1800, 
         const string SaveDeb = @"save() {
  p=$1; v=$2; n=${p%%:*}; a=$(dpkg-query -W -f '${Architecture}' ""$p""); f=/var/cache/apt/archives/${n}_$(printf %s ""$v"" | sed 's/:/%3a/g')_$a.deb
  if [ -s ""$f"" ]; then cp ""$f"" .; return; fi
- apt-get -q download ""$n:$a=$v"" && return
- apt-get -q download ""$n=$v"" && return
+ if [ ""$n"" != ""$p"" ] || grep -qxF -- ""$n=$v"" $D/repo; then apt-get -q download ""$n:$a=$v"" && return; apt-get -q download ""$n=$v"" && return; fi
  b=$(mktemp -d ./pkg.XXXXXX); mkdir $b/DEBIAN; dpkg-query -s ""$p"" | awk '/^(Status|Config-Version|Conffiles):/{s=1;next} /^[^ ]/{s=0} !s' > $b/DEBIAN/control
  for i in /var/lib/dpkg/info/""$n"".* /var/lib/dpkg/info/""$n:$a"".*; do [ -f ""$i"" ] || continue; case ${i##*.} in preinst|postinst|prerm|postrm|config|templates|conffiles|triggers|shlibs|symbols) cp -p ""$i"" $b/DEBIAN/${i##*.};; esac; done
  [ -f $b/DEBIAN/conffiles ] && while read -r c; do [ -e ""${c##* }"" ] && echo ""$c""; done < $b/DEBIAN/conffiles > $b/c && mv $b/c $b/DEBIAN/conffiles

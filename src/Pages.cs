@@ -304,7 +304,7 @@ namespace ITToolbox
                 if (Dlg.Ask("ย้อนกลับ?", $"{r["รายการ"]}\n{r["เปลี่ยนแปลง"]}\n\n{why}", "ย้อนกลับ", "updates")) s.Run("ย้อนกลับ", x => Updates.Undo(t, key, x), m => After("ย้อนกลับแล้ว", m));
             });
             info = UI.Btn("รายละเอียด", Detail, "Ghost"); page = UI.Btn("หน้าดาวน์โหลด", Web, "Ghost"); undo = UI.Btn("ย้อนกลับ", Undo, "Danger"); up = UI.Btn("อัปเดตที่เลือก", Install); undo.Visibility = Visibility.Collapsed;
-            tv = new TableView("updates", "กดตรวจสอบเพื่อดูว่ามีอะไรควรอัปเดต", info, page, undo, up) { Title = "updates", OnOpen = _ => Detail() };
+            tv = new TableView("updates", "กดตรวจสอบเพื่อดูว่ามีอะไรควรอัปเดต", info, page, undo, up) { Title = "updates", PickAll = true, OnOpen = _ => Detail() };
             var seg = UI.Seg(new[] { "มีอัปเดต", "ประวัติและย้อนกลับ", "ไดรเวอร์ในเครื่อง" }, Pick); seg.VerticalAlignment = VerticalAlignment.Bottom; seg.Margin = new Thickness(0, 0, 12, 0);
             return UI.Rows((UI.Card(UI.Bar(seg, UI.Btn("ตรวจสอบ", Load), UI.Text("ใช้ช่องทางของระบบเอง: Windows Update, winget, apt และ dnf", 12.5, UI.Br("Mute")))), false), (TableCard(tv), true));
         }

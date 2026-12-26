@@ -266,7 +266,7 @@ echo @@ufw; ufw status verbose 2>/dev/null; echo @@ipt; iptables-save 2>/dev/nul
         public static (DataTable table, bool capped) Logs(Target t, int hours, bool warnings, Ctx x)
         {
             string J(string p, string more = "") => $"journalctl --no-pager -q -o short-unix -p {p} --since=-{hours}h -n {ITToolbox.Logs.MaxEvents} {more}";
-            var p2 = Read(t, "command -v journalctl >/dev/null || { echo @@none; echo 1; exit 0; }\n" + string.Join("\n", Enumerable.Range(0, warnings ? 5 : 4).Select(i => $"echo @@{i}; {J(i + ".." + i)}")) + $"\necho @@auth; {{ {J("5..6", "_COMM=sshd + _COMM=sshd-session + _COMM=sudo + _COMM=su")}; }} | grep -E 'Failed password|Invalid user|maximum authentication|incorrect password|NOT in sudoers'; echo @@any; journalctl -q -n1 --no-pager _PID=1 + _TRANSPORT=kernel; true", x, 180);
+            var p2 = Read(t, "command -v journalctl >/dev/null || { echo @@none; echo 1; exit 0; }\n" + string.Join("\n", Enumerable.Range(0, warnings ? 5 : 4).Select(i => $"echo @@{i}; {J(i + ".." + i)}")) + $"\necho @@auth; {{ {J("5..6", "_COMM=sshd + _COMM=sshd-session + _COMM=sudo + _COMM=su")}; }} | grep -E '^[^;]*(Failed password|Invalid user|maximum authentication|incorrect password|NOT in sudoers)' | grep -v '(command continued)'; echo @@any; journalctl -q -n1 --no-pager _PID=1 + _TRANSPORT=kernel; true", x, 180);
             if (p2.One("none") != "") throw new UserError($"{t.Host} ไม่มี journalctl (systemd) จึงอ่าน log ไม่ได้"); if (p2["any"].Count == 0) throw new UserError($"ผู้ใช้ {t.User} ไม่มีสิทธิ์อ่าน log ของ {t.Host} ต้องใช้ sudo หรืออยู่ในกลุ่ม systemd-journal / adm");
             bool capped = false; var ev = new List<Ev>(); foreach (var (k, lv) in new[] { ("0", 1), ("1", 1), ("2", 1), ("3", 2), ("4", 3), ("auth", 0) }) { var l = p2[k]; capped |= l.Count >= ITToolbox.Logs.MaxEvents; ev.AddRange(Journal(l, ITToolbox.Logs.Levels[lv])); } return (Analyze(ev), capped);
         }
@@ -282,10 +282,10 @@ echo @@ufw; ufw status verbose 2>/dev/null; echo @@ipt; iptables-save 2>/dev/nul
         public static DataTable Analyze(List<Ev> ev)
         {
             var t = Util.Tab("ระดับ", "จำนวน:i", "Source", "ความหมาย", "แนวทางแก้ไข", "ครั้งล่าสุด:d", "ครั้งแรก:d", "ข้อความล่าสุด", "เอกสารอ้างอิง", "_rank:i");
-            foreach (var g in ev.GroupBy(e => (e.Level, e.Source, Shape(e.Message().Split('\n')[0]))))
+            foreach (var g in ev.Where(e => e.Message().Trim() != "").GroupBy(e => (e.Level, e.Source, Shape(e.Message().Trim().Split('\n')[0]))))
             {
-                var last = g.OrderByDescending(e => e.Time).First(); var msg = last.Message(); var line = msg.Split('\n')[0]; var k = Kb.FirstOrDefault(i => i.rx.IsMatch(msg));
-                t.Rows.Add(g.Key.Level, g.Count(), g.Key.Source, k.rx != null ? k.meaning : line.Length > 200 ? line.Substring(0, 200) + "…" : line, k.rx != null ? k.fix : $"ยังไม่มีในฐานความรู้ ดูเหตุการณ์รอบข้างด้วย journalctl -t {g.Key.Source}", last.Time, g.Min(e => e.Time), msg, k.url ?? "", g.Key.Level == ITToolbox.Logs.Levels[0] ? 2 : Array.IndexOf(ITToolbox.Logs.Levels, g.Key.Level));
+                var last = g.OrderByDescending(e => e.Time).First(); var msg = last.Message().Trim(); var line = msg.Split('\n')[0]; var k = Kb.FirstOrDefault(i => i.rx.IsMatch(msg));
+                t.Rows.Add(g.Key.Level, g.Count(), g.Key.Source, k.rx != null ? k.meaning : line.Length > 200 ? line.Substring(0, 200) + "…" : line, k.rx != null ? k.fix : "ยังไม่มีในฐานความรู้ ดูเหตุการณ์รอบข้างด้วย " + (g.Key.Source == "unknown" ? "journalctl -p warning" : "journalctl -t " + g.Key.Source), last.Time, g.Min(e => e.Time), msg, k.url ?? "", g.Key.Level == ITToolbox.Logs.Levels[0] ? 2 : Array.IndexOf(ITToolbox.Logs.Levels, g.Key.Level));
             }
             t.DefaultView.Sort = "_rank ASC, [จำนวน] DESC"; return t;
         }

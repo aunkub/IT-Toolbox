@@ -23,13 +23,13 @@ namespace ITToolbox
     public static class Updates
     {
         // ---------- ใช้ร่วมกัน ----------
-        static readonly List<(Regex rx, string kind, string what)> Kb = LoadKb();
-        static List<(Regex, string, string)> LoadKb()
+        static readonly List<(Regex rx, string kind, string what)> LinuxKb = LoadKb(0), WindowsKb = LoadKb(1);
+        static List<(Regex, string, string)> LoadKb(int part)
         {
             using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("UpdateKb.txt")))
-                return r.ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l != "" && l[0] != '#').Select(l => Regex.Match(l, @"^(.*)\|([dsa])\|([^|]*)$")).Select(m => (new Regex(m.Groups[1].Value, RegexOptions.IgnoreCase), m.Groups[2].Value == "d" ? "ไดรเวอร์" : m.Groups[2].Value == "s" ? "ระบบ" : "แอป", m.Groups[3].Value)).ToList();
+                return Regex.Split(r.ReadToEnd(), "^## Windows.*$", RegexOptions.Multiline)[part].Split('\n').Select(l => l.Trim()).Where(l => l != "" && l[0] != '#').Select(l => Regex.Match(l, @"^(.*)\|([dsa])\|([^|]*)$")).Select(m => (new Regex(m.Groups[1].Value, RegexOptions.IgnoreCase), m.Groups[2].Value == "d" ? "ไดรเวอร์" : m.Groups[2].Value == "s" ? "ระบบ" : "แอป", m.Groups[3].Value)).ToList();
         }
-        public static (string kind, string what) Lookup(string name) => Kb.Where(k => k.rx.IsMatch(name)).Select(k => (k.kind, k.what)).DefaultIfEmpty(("", "")).First();
+        public static (string kind, string what) Lookup(string name, bool linux = false) => (linux ? LinuxKb : WindowsKb).Where(k => k.rx.IsMatch(name)).Select(k => (k.kind, k.what)).DefaultIfEmpty(("", "")).First();
 
         public static (List<Upd> list, string note) Find(Target t, Ctx x)
         {
@@ -43,7 +43,7 @@ namespace ITToolbox
         public static DataTable Table(List<Upd> list)
         {
             var t = Util.Tab("เลือก:b", "ชนิด", "รายการ", "เวอร์ชันเดิม", "เวอร์ชันใหม่", "ความจำเป็น", "ทำหน้าที่", "ขนาด (MB):n", "_i:i");
-            foreach (var u in list.OrderBy(u => Array.IndexOf(Order, u.Need)).ThenBy(u => u.Kind).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) t.Rows.Add(false, u.Kind, u.Name, u.From, u.To, u.Need, u.What, u.SizeMb > 0 ? (object)Math.Round(u.SizeMb, 1) : DBNull.Value, list.IndexOf(u));
+            foreach (var u in list.OrderBy(u => Array.IndexOf(Order, u.Need)).ThenBy(u => u.Kind).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase)) t.Rows.Add(false, u.Kind, u.Name, u.From, u.To, u.Need, u.What, u.SizeMb > 0 ? (object)Math.Max(.01, Math.Round(u.SizeMb, 2)) : DBNull.Value, list.IndexOf(u));
             return t;
         }
         /// <summary>หน้ารายละเอียด: ช่องว่างจะไม่แสดง ลิงก์แสดงเป็นปุ่ม</summary>
