@@ -15,7 +15,7 @@ namespace ITToolbox
     /// <summary>อัปเดตหนึ่งรายการ: ไดรเวอร์ ระบบ หรือแอป</summary>
     public class Upd
     {
-        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Via; public double SizeMb; public object Tag;
+        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Log = "", Via; public double SizeMb; public object Tag;
         public const string Must = "จำเป็น", Should = "แนะนำ", IfNeeded = "เลือกได้";
     }
 
@@ -58,11 +58,11 @@ namespace ITToolbox
         /// <summary>อัปเดตหลายรายการของ Windows คืนผลรายตัว; ส่วน Linux ใช้ LinUpdates.Prepare/Apply เพราะต้องคำนวณแพ็กเกจที่พ่วงมาด้วย</summary>
         public static DataTable Install(List<Upd> pick, Ctx x)
         {
-            var r = Util.Tab("ผล", "รายการ", "รายละเอียด");
+            var r = Util.Tab("ผล", "รายการ", "รายละเอียดผล", "_log");
             foreach (var u in pick.OrderBy(u => u.Via == "winget" ? 0 : 1))
             {
                 x.Check(); x.Say("อัปเดต " + u.Name);
-                try { r.Rows.Add("สำเร็จ", u.Name, u.Via == "winget" ? Winget.Upgrade(u, x) : InstallWu(u, x)); } catch (Exception e) when (e is UserError || e is COMException) { r.Rows.Add("ไม่สำเร็จ", u.Name, e is COMException c ? WuError(c) : e.Message); }
+                try { r.Rows.Add("สำเร็จ", u.Name, u.Via == "winget" ? Winget.Upgrade(u, x) : InstallWu(u, x), u.Log); } catch (Exception e) when (e is UserError || e is COMException) { r.Rows.Add("ไม่สำเร็จ", u.Name, e is COMException c ? WuError(c) : e.Message, u.Log); }
             }
             return r;
         }
@@ -237,17 +237,28 @@ namespace ITToolbox
         }
         /// <summary>เวอร์ชันที่ติดตั้งอยู่จริงตาม winget</summary>
         public static string Installed(string id, Ctx x) => Run($"list --id {Id(id)} -e" + Quiet, x).lines.Select(l => Regex.Match(l, @"\s" + Regex.Escape(id) + @"\s+((?:[<>] )?\S+)")).Where(m => m.Success).Select(m => m.Groups[1].Value).FirstOrDefault() ?? "";
-        internal static void Fail(int code, List<string> l) { if ((uint)code == 0x80190194) throw new UserError("ผู้พัฒนาย้ายหรือลบไฟล์ที่ winget ชี้ไปแล้ว โปรแกรมเดิมไม่เปลี่ยนแปลง ใช้ปุ่ม \"หน้าดาวน์โหลด\" แทน หรือลองใหม่ภายหลัง (404)"); if (code != 0 && (uint)code != 0x8A150109 && code != 3010) throw new UserError($"{l.LastOrDefault(s => s.Trim() != "")?.Trim()} (0x{code:X8})"); } // 0x8A150109 = สำเร็จแต่ต้องรีสตาร์ต
+        internal static void Fail(int code, List<string> l) { if ((uint)code == 0x80190194) throw new UserError("ผู้พัฒนาย้ายหรือลบไฟล์ที่ winget ชี้ไปแล้ว โปรแกรมเดิมไม่เปลี่ยนแปลง ใช้ปุ่ม \"หน้าดาวน์โหลด\" แทน หรือลองใหม่ภายหลัง (404)"); if (code != 0 && (uint)code != 0x8A150109 && code != 3010) throw new UserError($"{Reason(l)} (0x{code:X8})"); } // 0x8A150109 = สำเร็จแต่ต้องรีสตาร์ต
+        /// <summary>บรรทัดสุดท้ายที่ winget บอกเหตุผล (ไม่นับแถบความคืบหน้าและที่อยู่ของ log)</summary>
+        internal static string Reason(IEnumerable<string> l) => l.Select(s => s.Trim()).LastOrDefault(s => s.Any(char.IsLetter) && s.IndexOfAny(new[] { '█', '▒' }) < 0 && !s.StartsWith("Installer log is available")) ?? "ไม่มีข้อความจาก winget";
+        /// <summary>แอปแบบ MSIX ที่เปิดอยู่: winget ลงไฟล์แล้ว แต่ Windows จะสลับเวอร์ชันเมื่อปิดแอป</summary>
+        internal static bool Deferred(IEnumerable<string> l) => l.Any(s => s.Contains("Restart the application to complete"));
+        static string Log(string args, int code, List<string> l, DateTime start)
+        {
+            string s = $"winget {args}\nรหัสผล 0x{code:X8}\n\n" + string.Join("\n", l.Select(i => i.TrimEnd()).Where(i => i.Any(char.IsLetterOrDigit) && i.IndexOfAny(new[] { '█', '▒' }) < 0)); var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir");
+            try { var f = new DirectoryInfo(dir).GetFiles("WinGet-*.log").Where(i => i.LastWriteTime >= start).OrderByDescending(i => i.LastWriteTime).FirstOrDefault(); if (f != null) using (var r = new StreamReader(new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))) { var all = r.ReadToEnd().Split('\n'); s += $"\n\n{f.FullName}\n" + string.Join("\n", all.Skip(all.Length - 60).Select(i => i.TrimEnd())); } }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } // ไม่มี log ละเอียดก็ยังมีข้อความของ winget ด้านบน
+            return s;
+        }
         public static string Upgrade(Upd u, Ctx x)
         {
-            var (code, l) = Run($"upgrade --id {Id(u.Id)} -e --include-unknown" + Silent, x); Fail(code, l); var now = Installed(u.Id, x); if (u.From != "ไม่ทราบ" && now == u.From) throw new UserError("ตัวติดตั้งทำงานจบ แต่เวอร์ชันยังเป็น " + now);
-            if (u.From != "ไม่ทราบ") File.AppendAllText(RecordFile, string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), u.Id, u.Name.Replace('\t', ' '), u.From, now) + "\r\n"); return $"{u.From} → {now}" + (code != 0 ? " ต้องรีสตาร์ตเครื่อง" : "");
+            var start = DateTime.Now.AddSeconds(-1); var args = $"upgrade --id {Id(u.Id)} -e --include-unknown" + Silent; var (code, l) = Run(args, x); u.Log = Log(args, code, l, start); Fail(code, l); var now = Installed(u.Id, x); bool wait = Deferred(l) && now != u.To; if (wait) now = u.To; if (u.From != "ไม่ทราบ" && now == u.From) throw new UserError($"ตัวติดตั้งทำงานจบ แต่เวอร์ชันยังเป็น {now}\nwinget แจ้งว่า: {Reason(l)}");
+            if (u.From != "ไม่ทราบ") File.AppendAllText(RecordFile, string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), u.Id, u.Name.Replace('\t', ' '), u.From, now) + "\r\n"); return $"{u.From} → {now}" + (wait ? $"\nปิดแล้วเปิด {u.Name} ใหม่ เวอร์ชันจึงจะเปลี่ยน" : code != 0 ? " ต้องรีสตาร์ตเครื่อง" : "");
         }
         public static string Rollback(string id, string name, string now, string to, Ctx x)
         {
             x.Say($"ติดตั้ง {name} {to}"); var (code, l) = Run($"install --id {Id(id)} -e -v {Version(to)} --force" + Silent, x);
-            if ((uint)code == 0x8A150017) throw new UserError($"winget ไม่มี {name} {to} ให้ติดตั้ง จึงย้อนกลับไม่ได้"); Fail(code, l); var v = Installed(id, x); if (v == now) throw new UserError($"ตัวติดตั้งของ {name} ไม่ยอมลดเวอร์ชัน ยังเป็น {v}\nวิธีที่เหลือ: ถอนโปรแกรม แล้วติดตั้งเวอร์ชัน {to} ใหม่");
-            File.AppendAllText(RecordFile, string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), id, name, now, v) + "\r\n"); return $"{name}: {now} → {v}";
+            if ((uint)code == 0x8A150017) throw new UserError($"winget ไม่มี {name} {to} ให้ติดตั้ง จึงย้อนกลับไม่ได้"); Fail(code, l); var v = Installed(id, x); if (v == now && Deferred(l)) v = to; else if (v == now) throw new UserError($"ตัวติดตั้งของ {name} ไม่ยอมลดเวอร์ชัน ยังเป็น {v}\nwinget แจ้งว่า: {Reason(l)}\nวิธีที่เหลือ: ถอนโปรแกรม แล้วติดตั้งเวอร์ชัน {to} ใหม่");
+            File.AppendAllText(RecordFile, string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), id, name, now, v) + "\r\n"); return $"{name}: {now} → {v}" + (Deferred(l) ? $"\nปิดแล้วเปิด {name} ใหม่ เวอร์ชันจึงจะเปลี่ยน" : "");
         }
         /// <summary>last = รายการล่าสุดของแอปนั้น จึงย้อนได้</summary>
         public static List<(DateTime time, string id, string name, string from, string to, bool last)> Records()

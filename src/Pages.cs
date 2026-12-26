@@ -289,7 +289,7 @@ namespace ITToolbox
                 else s.Run("ตรวจว่าย้อนกลับได้หรือไม่", x => { foreach (var u in pick.Where(u => u.Via == "winget")) { x.Say("ตรวจ " + u.Name); Winget.CanUndo(u, x); } return 0; }, _ =>
                 {
                     if (!Dlg.Ask($"อัปเดต {pick.Count} รายการ?", Lines(pick.Select(u => $"• {u.Name}" + (u.From != "" ? $"  {u.From} → {u.To}" : "") + $"\n   ย้อนกลับ: {u.Undo}")) + "\n\nบันทึกงานและปิดแอปที่จะอัปเดตก่อน โปรแกรมจะไม่รีสตาร์ตเครื่องเอง", "อัปเดต", "updates", false)) return;
-                    s.Run("อัปเดต", x => Updates.Install(pick, x), r => { var v = new TableView("updates", "") { Title = "update-result", Height = 300 }; v.Set(r); int bad = r.Select("[ผล]<>'สำเร็จ'").Length; Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); });
+                    s.Run("อัปเดต", x => Updates.Install(pick, x), r => { int bad = r.Select("[ผล]<>'สำเร็จ'").Length; TableView v = null; void Log(DataRowView i) => Dlg.Info((string)i["รายการ"], (string)i["รายละเอียดผล"] + "\n\n" + ((string)i["_log"] == "" ? "รายการนี้ไม่มี log เพิ่มเติม" : (string)i["_log"]), "logs"); v = new TableView("updates", "", UI.Btn("ดู log", () => Log(v.Selected ?? v.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(i => (string)i["ผล"] != "สำเร็จ") ?? v.Table.DefaultView[0]), "Ghost")) { Title = "update-result", Height = 300, OnOpen = Log }; v.Set(r); Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); });
                 });
             });
             void Undo() => Shell.Try(() =>

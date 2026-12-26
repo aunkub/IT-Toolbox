@@ -155,7 +155,7 @@ namespace ITToolbox
         readonly DockPanel _bar = new DockPanel { Margin = new Thickness(12, 10, 12, 8) };
         public DataTable Table; public string Title = "report"; public Action<DataRowView> OnOpen = Dlg.Row, OnToggle; public bool PickAll;
         static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง", "ผลเทียบ", "การทำงาน", "ความจำเป็น" }
-            , Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข" }, Picks = new HashSet<string>(Pills) { "เริ่มแบบ", "ทิศทาง", "มีผลตอนนี้", "ชนิด", "ช่องทาง", "ย้อนกลับได้" }; // คอลัมน์ที่มีช่องเลือกกรอง
+            , Wraps = new HashSet<string> { "ความหมาย", "แนวทางแก้ไข", "รายละเอียดผล" }, Picks = new HashSet<string>(Pills) { "เริ่มแบบ", "ทิศทาง", "มีผลตอนนี้", "ชนิด", "ช่องทาง", "ย้อนกลับได้" }; // คอลัมน์ที่มีช่องเลือกกรอง
         /// <summary>สรุปหนึ่งบรรทัดเหนือตาราง ติดไปกับรายงาน HTML ด้วย (Set ล้างค่าเดิม)</summary>
         public string Note { get => _note.Text; set { _note.Text = value; _note.Visibility = value == "" ? Visibility.Collapsed : Visibility.Visible; } }
 
@@ -238,7 +238,7 @@ namespace ITToolbox
                 b.Mode = BindingMode.OneWay; if (n.EndsWith(" (MB)")) b.Converter = new SizeConverter(); else if (e.PropertyType == typeof(double)) b.StringFormat = "N2"; else if (e.PropertyType == typeof(DateTime)) b.StringFormat = "yyyy-MM-dd HH:mm";
                 st.Setters.Add(new Setter(TextBlock.TextWrappingProperty, wrap ? TextWrapping.Wrap : TextWrapping.NoWrap)); st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
                 if (num) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right)); if (!num && !wrap && e.PropertyType == typeof(string)) st.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 20.0));
-                c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : 330; if (n == "เอกสารอ้างอิง") c.Width = 180;
+                c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : n == "รายละเอียดผล" ? 400 : 330; if (n == "เอกสารอ้างอิง") c.Width = 180;
             }
             if (Table.Columns.Contains("_arrow")) c.CanUserSort = false; // เรียงใหม่แล้วลูกจะหลุดจากแม่
             c.Header = n.Replace(" (MB)", ""); if (PickAll && n == "เลือก") { var all = new CheckBox { ToolTip = "เลือกทุกแถวที่แสดงอยู่ (หลังกรอง)" }; System.Windows.Automation.AutomationProperties.SetName(all, "เลือกทุกแถวที่แสดง"); void Pick(object x, RoutedEventArgs y) { foreach (var r in Table.DefaultView.Cast<DataRowView>().ToList()) r.Row[n] = all.IsChecked == true; } all.Checked += Pick; all.Unchecked += Pick; c.Header = all; } c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;
