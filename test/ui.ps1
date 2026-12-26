@@ -24,6 +24,16 @@ Step '10-disk-tree' {
   Press 'กางหรือพับ sub'; Start-Sleep 1; Press 'กางหรือพับ deep'; Start-Sleep 1
   $t = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::NameProperty 'inner.bin')) }; if (!$t) { throw 'inner.bin not shown' }
 }
+Step '10-disk-rescan' { # แก้และลบไฟล์จากนอกโปรแกรม แล้วสแกนซ้ำเฉพาะโฟลเดอร์ที่เลือก
+  $has = { param($n) foreach ($w in Wins) { if ($w.FindFirst($S::Descendants, (Cond $A::NameProperty $n))) { return $true } } }
+  $f = (Get-ChildItem C:\lab\sub -Recurse -Filter inner.bin).FullName; [IO.File]::WriteAllBytes($f, (New-Object byte[] 7340032)); Tick 'deep'; Tick 'deep'; Press 'สแกนซ้ำ'; Idle
+  if (!(& $has 'inner.bin')) { throw 'tree folded' }; if (!(& $has '7.0 MB')) { throw 'new size not shown' }
+}
+Step '10-disk-onedrive' { # ต้องเตือนก่อนลบไฟล์ที่ซิงก์อยู่ (ยกเลิก ไม่ลบจริง)
+  $k = 'HKCU:\Software\Microsoft\OneDrive\Accounts\ittb'; New-Item $k -Force | Out-Null; Set-ItemProperty $k UserFolder 'C:\lab\sub'
+  try { Tick 'inner.bin'; Press 'ลบที่เลือก'; Start-Sleep 2; $t = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Edit)) | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }; Shot '10-disk-onedrive-ask'; Press 'ยกเลิก'; Start-Sleep 1; Tick 'inner.bin'; if ("$t" -notmatch 'Free up space') { throw 'no OneDrive warning' } }
+  finally { Remove-Item $k -Recurse }
+}
 Step '11-clean' { Page 'ล้างไฟล์ขยะ'; Press 'ตรวจสอบ'; Idle 180 }
 Step '12-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' 'C:\lab'; Press 'ค้นหา'; Idle }
 Step '12-changes-restore' {

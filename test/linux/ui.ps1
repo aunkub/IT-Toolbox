@@ -7,11 +7,6 @@ function Choose($name, $item) {
   $c = Find $name $Combo; $x = $c.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern); $x.Expand(); Start-Sleep 1
   $i = $c.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like $item }; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $x.Collapse()
 }
-function Tick($text) { # ติ๊กช่อง "เลือก" ของแถวที่มีข้อความนี้
-  foreach ($w in Wins) { foreach ($r in $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::DataItem)))) { if ($r.FindFirst($S::Descendants, (Cond $A::NameProperty $text))) {
-    $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $k = $r.FindFirst($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox))); if ($k) { $k.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }; return } } }
-  throw "no row $text"
-}
 function Await($name) { for ($i = 0; $i -lt 90; $i++) { if (Find $name $Btn) { return }; Start-Sleep 1 }; throw "no $name" }
 
 Step 'linux-01-first-connect' { Choose 'ระบบ' 'Linux*'; Fill 'เครื่องเป้าหมาย' $Ip; Fill 'บัญชีผู้ดูแล (ถ้าต่างเครื่อง)' $User; Fill 'รหัสผ่าน' $env:PW; Press 'รีเฟรช'; Await 'เชื่อถือและเชื่อมต่อ' }

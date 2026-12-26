@@ -358,15 +358,28 @@ namespace ITToolbox
                 var pick = tv.Checked(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ติ๊กเลือกไฟล์หรือโฟลเดอร์ที่ต้องการลบ", "disk"); return; }
                 pick = pick.Where(r => !pick.Any(o => Disk.Inside((string)r["_path"], (string)o["_path"]))).ToList(); // ติ๊กทั้งแม่และลูก: นับและลบครั้งเดียวที่แม่
                 var paths = pick.Select(r => (string)r["_path"]).ToList(); var guard = paths.Where(Disk.IsProtected).ToList(); if (guard.Count > 0) { Dlg.Info("เป็นไฟล์ของระบบ", "ลบไม่ได้ เพราะ Windows อาจเสียหาย:\n" + string.Join("\n", guard.Take(10)) + "\n\nกางโฟลเดอร์แล้วเลือกเฉพาะรายการข้างในแทน", "firewall"); return; }
-                bool net = d.Root.StartsWith(@"\\"); double mb = pick.Sum(r => (double)r["ขนาด (MB)"]);
-                if (!Dlg.Ask($"ลบ {paths.Count} รายการ ({Util.Size(mb * Util.MB)})?", string.Join("\n", paths.Take(12)) + (paths.Count > 12 ? $"\n... อีก {paths.Count - 12}" : "") + (net ? "\n\nเครื่องปลายทางไม่มีถังรีไซเคิล: ลบแล้วกู้คืนไม่ได้" : "\n\nย้ายไปถังรีไซเคิล (รายการที่ใหญ่เกินถังจะถูกลบถาวร)"), "ลบ", "clean")) return;
+                bool net = d.Root.StartsWith(@"\\"); var od = net ? new List<string>() : Disk.OneDrives(); double mb = pick.Sum(r => (double)r["ขนาด (MB)"]);
+                if (!Dlg.Ask($"ลบ {paths.Count} รายการ ({Util.Size(mb * Util.MB)})?", string.Join("\n", paths.Take(12)) + (paths.Count > 12 ? $"\n... อีก {paths.Count - 12}" : "") + (net ? "\n\nเครื่องปลายทางไม่มีถังรีไซเคิล: ลบแล้วกู้คืนไม่ได้" : "\n\nย้ายไปถังรีไซเคิล (รายการที่ใหญ่เกินถังจะถูกลบถาวร)") + (paths.Any(p => Disk.Synced(p, od)) ? "\n\nอยู่ใน OneDrive: ลบแล้วไฟล์บนคลาวด์และเครื่องอื่นที่ซิงก์จะหายด้วย\nถ้าต้องการแค่พื้นที่ในเครื่อง ให้คลิกขวาที่โฟลเดอร์ใน File Explorer แล้วเลือก Free up space" : ""), "ลบ", "clean")) return;
                 s.Run("ลบไฟล์", x => { var bad = new List<string>(); foreach (var p in paths) { x.Check(); x.Say("ลบ " + p); try { Disk.Delete(p); } catch (Exception e) when (!(e is OperationCanceledException)) { bad.Add(p + ": " + e.Message); } } return bad; }, bad =>
                 {
                     Disk.Removed(d, tv.Table, pick.Select(r => (p: (string)r["_path"], mb: (double)r["ขนาด (MB)"])).Where(i => !File.Exists(i.p) && !Directory.Exists(i.p)).Select(i => (i.p, d.Dirs.TryGetValue(i.p, out var ds) ? ds : (long)(i.mb * Util.MB))).ToList());
                     tv.Changed(); if (!top) Where(); if (bad.Count > 0) Dlg.Info($"ลบไม่ได้ {bad.Count} รายการ", string.Join("\n", bad.Take(20)), "disk");
                 });
             }
-            tv = new TableView("disk", "กดสแกนเพื่อดูว่าอะไรใช้พื้นที่มากที่สุด", UI.Btn("เปิดตำแหน่ง", () => { if (!(tv.Selected is DataRowView r)) return; if (d.Linux != null) Dlg.Row(r); else UI.Open(Path.GetDirectoryName((string)r["_path"])); }, "Ghost"), UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "disk-usage" };
+            void Again() => Shell.Try(() => // อ่านใหม่เฉพาะโฟลเดอร์ที่เลือก จึงไม่ต้องรอทั้งไดรฟ์
+            {
+                if (d == null) return; var was = d; var at = tv.Selected == null ? "" : (string)tv.Selected["_path"]; // shortcut: Linux และหน้าไฟล์ใหญ่ที่สุดอ่านใหม่ทั้งหมด, แยกโฟลเดอร์เมื่อมีคนบอกว่าช้า
+                var dir = top || d.Linux != null || at == "" ? d.Root : (string)tv.Selected["_arrow"] != "" ? at : Path.GetDirectoryName(at);
+                bool all = dir.Equals(d.Root, StringComparison.OrdinalIgnoreCase); d.Dirs.TryGetValue(dir, out var old);
+                s.Run("สแกนซ้ำ " + dir, x => was.Linux != null ? Lin.Scan(was.Linux, dir, x) : all || Directory.Exists(dir) ? Disk.Scan(dir, x) : null, now =>
+                {
+                    if (d != was) return; if (all) d = now; else Disk.Merge(d, dir, now); if (top) { Show(); return; }
+                    Disk.Rebuild(d, tv.Table); tv.Changed(); Where(); where.Text += $"\n{dir}   {Util.Size(old)} → " + (now == null ? "ถูกลบแล้ว" : Util.Size(d.Dirs[dir]));
+                    var row = tv.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(r => (string)r["_path"] == at); if (row != null) { tv.Grid.SelectedItem = row; tv.Grid.ScrollIntoView(row); }
+                });
+            });
+            var again = UI.Btn("สแกนซ้ำ", Again, "Ghost"); again.ToolTip = "อ่านขนาดล่าสุดของโฟลเดอร์ที่เลือก ถ้าไม่ได้เลือกจะอ่านใหม่ทั้งหมด";
+            tv = new TableView("disk", "กดสแกนเพื่อดูว่าอะไรใช้พื้นที่มากที่สุด", UI.Btn("เปิดตำแหน่ง", () => { if (!(tv.Selected is DataRowView r)) return; if (d.Linux != null) Dlg.Row(r); else UI.Open(Path.GetDirectoryName((string)r["_path"])); }, "Ghost"), again, UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "disk-usage" };
             tv.OnToggle = r => Shell.Try(() => { Disk.Toggle(d, tv.Table, r.Row); tv.Changed(); }); tv.OnOpen = r => { if (!top && (string)r["_arrow"] != "") tv.OnToggle(r); else Dlg.Row(r); };
             var go = UI.Btn("สแกน", () => Shell.Try(() => { var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/" : t.Root + "\\" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; s.Run("สแกนพื้นที่ " + p, x => { if (t.Linux) return Lin.Scan(t, p, x); t.ConnectShare(); return Disk.Scan(p, x); }, r => { d = r; Show(); }); }));
             var seg = UI.Seg(new[] { "โฟลเดอร์", "ไฟล์ใหญ่ที่สุด" }, i => { top = i == 1; Show(); }); seg.Margin = new Thickness(0, 0, 12, 0); seg.VerticalAlignment = VerticalAlignment.Bottom; where.Margin = new Thickness(4, 8, 0, 0);

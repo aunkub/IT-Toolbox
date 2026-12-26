@@ -38,6 +38,12 @@ namespace ITToolbox
         public object ConvertBack(object v, Type t, object p, CultureInfo c) => null;
     }
 
+    /// <summary>คอลัมน์ "(MB)" เก็บค่าเป็น MB เพื่อเรียงและส่งออก แต่แสดงเป็น KB/MB/GB ตามขนาด</summary>
+    public class SizeConverter : IValueConverter
+    {
+        public object Convert(object v, Type t, object p, CultureInfo c) => v is double d ? Util.Size(d * Util.MB) : "";
+        public object ConvertBack(object v, Type t, object p, CultureInfo c) => null;
+    }
     public class IndentConverter : IValueConverter
     {
         public object Convert(object v, Type t, object p, CultureInfo c) => new Thickness(v is long d ? d * 20 : 0, 0, 0, 0);
@@ -133,8 +139,8 @@ namespace ITToolbox
             foreach (DataColumn c in r.Row.Table.Columns)
             {
                 if (c.ColumnName.StartsWith("_") || c.DataType == typeof(bool)) continue;
-                var v = r[c.ColumnName]; var str = v is DateTime d ? d.ToString("yyyy-MM-dd HH:mm:ss") : v is double n ? n.ToString("N2") : v.ToString(); if (str == "") continue;
-                var t = UI.Text(c.ColumnName, 12, UI.Br("Mute")); t.Margin = new Thickness(0, 10, 0, 3); s.Children.Add(t);
+                var v = r[c.ColumnName]; var str = v is DateTime d ? d.ToString("yyyy-MM-dd HH:mm:ss") : v is double n ? c.ColumnName.EndsWith(" (MB)") ? Util.Size(n * Util.MB) : n.ToString("N2") : v.ToString(); if (str == "") continue;
+                var t = UI.Text(c.ColumnName.Replace(" (MB)", ""), 12, UI.Br("Mute")); t.Margin = new Thickness(0, 10, 0, 3); s.Children.Add(t);
                 if (Link(str)) { var b = UI.Btn(c.ColumnName == "หน้าดาวน์โหลด" ? "เปิดหน้าดาวน์โหลด" : "เปิดเอกสารอ้างอิง", () => UI.Open(str), "Ghost"); b.HorizontalAlignment = HorizontalAlignment.Left; s.Children.Add(b); }
                 else s.Children.Add(Body(str));
             }
@@ -229,13 +235,13 @@ namespace ITToolbox
             else
             {
                 var st = new Style(typeof(TextBlock)); bool num = e.PropertyType == typeof(double) || e.PropertyType == typeof(long), wrap = Wraps.Contains(n);
-                b.Mode = BindingMode.OneWay; if (e.PropertyType == typeof(double)) b.StringFormat = "N2"; else if (e.PropertyType == typeof(DateTime)) b.StringFormat = "yyyy-MM-dd HH:mm";
+                b.Mode = BindingMode.OneWay; if (n.EndsWith(" (MB)")) b.Converter = new SizeConverter(); else if (e.PropertyType == typeof(double)) b.StringFormat = "N2"; else if (e.PropertyType == typeof(DateTime)) b.StringFormat = "yyyy-MM-dd HH:mm";
                 st.Setters.Add(new Setter(TextBlock.TextWrappingProperty, wrap ? TextWrapping.Wrap : TextWrapping.NoWrap)); st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
                 if (num) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right)); if (!num && !wrap && e.PropertyType == typeof(string)) st.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 20.0));
                 c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : 330; if (n == "เอกสารอ้างอิง") c.Width = 180;
             }
             if (Table.Columns.Contains("_arrow")) c.CanUserSort = false; // เรียงใหม่แล้วลูกจะหลุดจากแม่
-            c.Header = n; if (PickAll && n == "เลือก") { var all = new CheckBox { ToolTip = "เลือกทุกแถวที่แสดงอยู่ (หลังกรอง)" }; System.Windows.Automation.AutomationProperties.SetName(all, "เลือกทุกแถวที่แสดง"); void Pick(object x, RoutedEventArgs y) { foreach (var r in Table.DefaultView.Cast<DataRowView>().ToList()) r.Row[n] = all.IsChecked == true; } all.Checked += Pick; all.Unchecked += Pick; c.Header = all; } c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;
+            c.Header = n.Replace(" (MB)", ""); if (PickAll && n == "เลือก") { var all = new CheckBox { ToolTip = "เลือกทุกแถวที่แสดงอยู่ (หลังกรอง)" }; System.Windows.Automation.AutomationProperties.SetName(all, "เลือกทุกแถวที่แสดง"); void Pick(object x, RoutedEventArgs y) { foreach (var r in Table.DefaultView.Cast<DataRowView>().ToList()) r.Row[n] = all.IsChecked == true; } all.Checked += Pick; all.Unchecked += Pick; c.Header = all; } c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;
         }
         public List<DataRow> Checked() => Table == null || !Table.Columns.Contains("เลือก") ? new List<DataRow>() : Table.Rows.Cast<DataRow>().Where(r => r.RowState != DataRowState.Deleted && r["เลือก"] is bool b && b).ToList();
         public DataRowView Selected => Grid.SelectedItem as DataRowView;

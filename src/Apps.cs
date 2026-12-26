@@ -34,7 +34,7 @@ namespace ITToolbox
             var un = s(key, "UninstallString");
             // MSI บางตัวลงทะเบียนเป็น /I (เปิดหน้าแก้ไข) ต้องใช้ /X จึงจะถอน
             if (Regex.IsMatch(un, @"msiexec", RegexOptions.IgnoreCase)) { var g = Regex.Match(un, @"\{[0-9A-Fa-f\-]{36}\}"); if (g.Success) un = "msiexec.exe /X" + g.Value; }
-            list.Add(new App { Name = name, Version = s(key, "DisplayVersion"), Publisher = s(key, "Publisher"), Location = s(key, "InstallLocation").Trim(' ', '"'), Uninstall = un, Date = s(key, "InstallDate"), Icon = s(key, "DisplayIcon"), Key = key, User = user, SizeMb = Math.Round((uint)(d(key, "EstimatedSize") ?? 0) / 1024.0, 1) });
+            list.Add(new App { Name = name, Version = s(key, "DisplayVersion"), Publisher = s(key, "Publisher"), Location = s(key, "InstallLocation").Trim(' ', '"'), Uninstall = un, Date = s(key, "InstallDate"), Icon = s(key, "DisplayIcon"), Key = key, User = user, SizeMb = Math.Round((uint)(d(key, "EstimatedSize") ?? 0) / 1024.0, 4) });
         }
         public static DataTable Table(List<App> apps)
         {

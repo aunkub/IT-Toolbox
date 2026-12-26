@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace ITToolbox
 {
@@ -85,10 +86,28 @@ namespace ITToolbox
                 if (sw.ElapsedMilliseconds > 300) { x.Say($"สแกนแล้ว {r.Files:N0} ไฟล์ · {p}"); sw.Restart(); }
             }
             Trim(r);
-            foreach (var kv in r.Dirs.ToList()) // บวกขนาดของแต่ละโฟลเดอร์ขึ้นไปทุกชั้นจนถึง root
-                for (var p = kv.Key; !p.Equals(r.Root, StringComparison.OrdinalIgnoreCase) && (p = Path.GetDirectoryName(p)) != null;)
-                    r.Dirs[p] = (r.Dirs.TryGetValue(p, out var s) ? s : 0) + kv.Value;
+            foreach (var kv in r.Dirs.ToList()) Grow(r, kv.Key, kv.Value);
             return r;
+        }
+        /// <summary>บวกขนาดเข้าโฟลเดอร์แม่ทุกชั้นจนถึง root</summary>
+        static void Grow(DiskScan r, string p, long by)
+        {
+            while (!p.Equals(r.Root, StringComparison.OrdinalIgnoreCase) && (p = Path.GetDirectoryName(p)) != null) r.Dirs[p] = (r.Dirs.TryGetValue(p, out var s) ? s : 0) + by;
+        }
+        /// <summary>แทนผลเดิมของโฟลเดอร์เดียวด้วยผลสแกนใหม่ และปรับขนาดแม่ทุกชั้น; now = null ถ้าโฟลเดอร์ถูกลบไปแล้ว</summary>
+        public static void Merge(DiskScan r, string dir, DiskScan now)
+        {
+            bool In(string p) => p.Equals(dir, StringComparison.OrdinalIgnoreCase) || Inside(p, dir);
+            r.Dirs.TryGetValue(dir, out var old); foreach (var k in r.Dirs.Keys.Where(In).ToList()) r.Dirs.Remove(k); r.Top.RemoveAll(f => In(f.FullName));
+            if (now != null) { foreach (var kv in now.Dirs) r.Dirs[kv.Key] = kv.Value; r.Top.AddRange(now.Top); Trim(r); }
+            Grow(r, dir, (now == null ? 0 : now.Dirs[now.Root]) - old);
+        }
+        /// <summary>สร้างแถวใหม่จากผลสแกนล่าสุด โดยคงโฟลเดอร์ที่กางและรายการที่ติ๊กไว้</summary>
+        public static void Rebuild(DiskScan r, DataTable t)
+        {
+            HashSet<string> Paths(Func<DataRow, bool> f) => new HashSet<string>(t.Rows.Cast<DataRow>().Where(f).Select(i => (string)i["_path"]), r.Dirs.Comparer);
+            var open = Paths(i => (string)i["_arrow"] == "▼"); var tick = Paths(i => (bool)i["เลือก"]); var fresh = Children(r, r.Root); t.Rows.Clear(); foreach (DataRow i in fresh.Rows) t.ImportRow(i);
+            for (int i = 0; i < t.Rows.Count; i++) { var row = t.Rows[i]; var p = (string)row["_path"]; if (tick.Contains(p)) row["เลือก"] = true; if (open.Contains(p)) Toggle(r, t, row); }
         }
         static void Trim(DiskScan r) => r.Top = r.Top.OrderByDescending(OnDisk).Take(1000).ToList();
 
@@ -122,7 +141,7 @@ namespace ITToolbox
         {
             foreach (var (p, size) in gone)
             {
-                for (var a = Path.GetDirectoryName(p); a != null && r.Dirs.ContainsKey(a); a = a.Equals(r.Root, StringComparison.OrdinalIgnoreCase) ? null : Path.GetDirectoryName(a)) r.Dirs[a] -= size;
+                Grow(r, p, -size);
                 r.Top.RemoveAll(f => f.FullName.Equals(p, StringComparison.OrdinalIgnoreCase) || Inside(f.FullName, p));
                 for (int i = t.Rows.Count - 1; i >= 0; i--) { var q = (string)t.Rows[i]["_path"]; if (q.Equals(p, StringComparison.OrdinalIgnoreCase) || Inside(q, p)) t.Rows.RemoveAt(i); }
             }
@@ -232,6 +251,18 @@ namespace ITToolbox
             int e = SHFileOperation(ref o);
             if (e != 0 || o.Aborted != 0 || File.Exists(path) || Directory.Exists(path)) throw new IOException($"ลบไม่ได้ อาจถูกใช้งานอยู่หรือไม่มีสิทธิ์ (รหัส 0x{e:X})");
         }
+
+        /// <summary>โฟลเดอร์ OneDrive ของทุกคนที่ล็อกอินอยู่ (โปรแกรมอาจรันด้วยบัญชีผู้ดูแลคนละคนกับเจ้าของไฟล์)</summary>
+        public static List<string> OneDrives()
+        {
+            var r = new List<string>(); // shortcut: ไม่รวมคลัง SharePoint ที่ซิงก์ไว้นอกโฟลเดอร์ OneDrive, อ่านเพิ่มจาก ScopeIdToMountPointPathCache เมื่อมีคนใช้
+            foreach (var u in Registry.Users.GetSubKeyNames())
+                using (var k = Registry.Users.OpenSubKey(u + @"\Software\Microsoft\OneDrive\Accounts"))
+                    foreach (var a in k?.GetSubKeyNames() ?? new string[0]) using (var i = k.OpenSubKey(a)) if (i?.GetValue("UserFolder") is string f && f != "") r.Add(f.TrimEnd('\\'));
+            return r;
+        }
+        /// <summary>ลบแล้วกระทบไฟล์ใน OneDrive หรือไม่ (อยู่ข้างใน เป็นตัวโฟลเดอร์เอง หรือเป็นแม่ของมัน)</summary>
+        public static bool Synced(string path, List<string> drives) => drives.Any(o => path.Equals(o, StringComparison.OrdinalIgnoreCase) || Inside(path, o) || Inside(o, path));
 
         /// <summary>เครื่องนี้ส่งเข้าถังรีไซเคิล; เครื่องอื่นผ่าน network ลบถาวร</summary>
         public static void Delete(string path)
