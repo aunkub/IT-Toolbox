@@ -39,7 +39,7 @@ T 'drivers' {
 T 'driver without a backup' { $d = $U::Drivers($me) | Where-Object { $_.Maker -eq 'Microsoft' -and $_.InstanceId -like 'ROOT\*' } | Select-Object -First 1; try { $null = $U::RollbackDriver($d.InstanceId) } catch { $m = $_.Exception.InnerException.Message; if ($m -notmatch 'ไม่มีไดรเวอร์ก่อนหน้า') { throw $m }; return $d.Device }; throw 'should fail' }
 T 'driver: roll back' {
   $kit = "${env:ProgramFiles(x86)}\Windows Kits\10"; $dev = Get-ChildItem "$kit\Tools" -Recurse -Filter devcon.exe -ErrorAction SilentlyContinue | Where-Object FullName -match '\\x64\\' | Select-Object -Last 1; $cat = Get-ChildItem "$kit\bin" -Recurse -Filter inf2cat.exe -ErrorAction SilentlyContinue | Select-Object -Last 1
-  if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { return 'x64 only, covered on Server 2022' }
+  if (@(Get-CimInstance Win32_Processor)[0].Architecture -eq 12) { return 'x64 only, covered on Server 2022' }
   if (!$dev -or !$cat) { if ((Get-CimInstance Win32_OperatingSystem).BuildNumber -ne 20348) { return 'no WDK on this machine, covered on Server 2022' }; throw "no WDK here: devcon=$($dev.FullName) inf2cat=$($cat.FullName)" }
   $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ITTB Test' -CertStoreLocation Cert:\LocalMachine\My; foreach ($s in 'Root', 'TrustedPublisher') { $o = New-Object Security.Cryptography.X509Certificates.X509Store $s, LocalMachine; $o.Open('ReadWrite'); $o.Add($c); $o.Close() }
   foreach ($v in 1, 2) {
