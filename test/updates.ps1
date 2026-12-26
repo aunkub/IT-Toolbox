@@ -20,7 +20,7 @@ T 'details' { foreach ($i in @($list | Where-Object Via -eq wu | Select-Object -
 if ($winget) {
   T 'app: update and roll back' {
     $a = $list | Where-Object Id -eq $id; if (!$a) { throw '7-Zip not offered' }; if ($a.From -notlike "$old*") { throw "from $($a.From)" }; $r = $U::Install((Pick $a), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียด'] }
-    $new = Seven; if ($new -like "$old*") { throw 'not updated' }; $h = $U::History($me, $x).Select("[ช่องทาง]='แอป (winget)'")[0]; $m = $U::Undo($me, $h['_undo'], $x); $now = Seven; if ($now -ne $old) { throw "after rollback $now" }; "$old -> $new -> $now  $m"
+    $new = Seven; if ($new -like "$old*") { throw 'not updated' }; $h = $U::History($me, $x).Select("[ช่องทาง]='แอป (winget)'")[0]; $m = $U::Undo($me, $h['_undo'], $x); $now = Seven; if ($now -ne $old) { throw "after rollback $now" }; $again = [ITToolbox.Winget]::Upgrades($x) | Where-Object Id -eq $id; if (!$again) { throw 'not offered again after rollback' }; "$old -> $new -> $now  $m  offered again: $($again.From) -> $($again.To)"
   }
   T 'app: version that does not exist' { try { $null = [ITToolbox.Winget]::Rollback($id, '7-Zip', '23.01', '1.2.3', $x) } catch { $m = $_.Exception.InnerException.Message; if ($m -notmatch 'ไม่มี') { throw $m }; return $m }; throw 'should fail' }
 }

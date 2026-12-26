@@ -59,6 +59,10 @@ Step '13-schedule' {
   if (!(Get-Item "$env:ProgramData\ITToolbox\Reports\*cleanup*.html")) { throw 'task made no report' }
   Press 'รีเฟรช'; Start-Sleep 2
 }
+Step '14-switch-while-busy' { # สลับหัวข้อขณะยังตรวจอยู่: หัวข้อใหม่ต้องโหลดเองเมื่องานก่อนเสร็จ
+  Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Page 'ไดรเวอร์ในเครื่อง'; Idle 300; Start-Sleep 2; Idle 180
+  $h = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { $_.Current.Name } }; "      $($h -join ' | ')"; if ($h -notcontains 'อุปกรณ์') { throw 'drivers not loaded' }; Page 'มีอัปเดต'; Idle
+}
 Step '14-updates' { Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Idle 300 }
 foreach ($t in 'ประวัติและย้อนกลับ', 'ไดรเวอร์ในเครื่อง') { Step "14-$t" { Page $t; Idle 180 } }
 Stop-Process -Id $app.Id

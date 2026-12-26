@@ -260,12 +260,12 @@ namespace ITToolbox
             void Load() => Shell.Try(() =>
             {
                 var t = s.Target; int c = cur; if (at == null || at.Label != t.Label || at.Linux != t.Linux) Array.Clear(cache, 0, 3); tv.Title = $"{t.Label}-{(c == 0 ? "updates" : c == 1 ? "update-history" : "drivers")}";
-                void Done(DataTable r, string note, List<Upd> l) { at = t; cache[c] = r; notes[c] = note; if (c == 0) list = l; if (c == cur) Show(); }
+                void Done(DataTable r, string note, List<Upd> l) { at = t; cache[c] = r; notes[c] = note; if (c == 0) list = l; if (c == cur) Show(); else if (cache[cur] == null) Load(); }
                 if (c == 0) s.Run("ตรวจอัปเดตของ " + t.Label, x => Updates.Find(t, x), r => { int N(string n) => r.list.Count(u => u.Need == n); Done(Updates.Table(r.list), (r.list.Count > 0 ? $"จำเป็น {N(Upd.Must)} · แนะนำ {N(Upd.Should)} · เลือกได้ {N(Upd.IfNeeded)}" : "") + (r.note == "" ? "" : (r.list.Count > 0 ? "\n" : "") + r.note), r.list); });
                 else s.Run((c == 1 ? "อ่านประวัติอัปเดตของ " : "อ่านไดรเวอร์ของ ") + t.Label, x => c == 1 ? Updates.History(t, x) : Updates.DriverTable(t), r => Done(r, "", null));
             });
             void Show() { tv.Set(cache[cur], cur == 0 ? "ทุกอย่างเป็นเวอร์ชันล่าสุดแล้ว" : "ยังไม่มีประวัติ"); tv.Note = notes[cur]; }
-            void Pick(int i) { cur = i; info.Visibility = up.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; page.Visibility = i != 1 ? Visibility.Visible : Visibility.Collapsed; undo.Visibility = i != 0 ? Visibility.Visible : Visibility.Collapsed; if (cache[i] != null) Show(); else Load(); }
+            void Pick(int i) { cur = i; info.Visibility = up.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; page.Visibility = i != 1 ? Visibility.Visible : Visibility.Collapsed; undo.Visibility = i != 0 ? Visibility.Visible : Visibility.Collapsed; if (cache[i] != null) Show(); else if (s.Busy) { tv.Set(new DataTable(), "รองานก่อนหน้าเสร็จ แล้วจะอ่านให้เอง"); tv.Note = ""; } else Load(); }
             DataRowView Sel() => tv.Selected ?? throw new UserError("คลิกเลือกรายการในตารางก่อน");
             Upd U() => list[(int)(long)Sel()["_i"]];
             void Detail() => Shell.Try(() => { if (cur != 0) { Dlg.Row(Sel()); return; } var u = U(); var t = at; s.Run("อ่านรายละเอียดของ " + u.Name, x => Updates.Detail(t, u, x), r => Dlg.Row(r.DefaultView[0])); });

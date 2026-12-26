@@ -89,6 +89,7 @@ namespace ITToolbox
 
         /// <summary>รันงานเบื้องหลังทีละงาน พร้อมสถานะ ปุ่มยกเลิก และข้อความผิดพลาดที่อ่านรู้เรื่อง</summary>
         public void Status(string s) => _status.Text = s;
+        public bool Busy => _cts != null;
         public async void Run<T>(string what, Func<Ctx, T> work, Action<T> done, bool quiet = false)
         {
             if (_cts != null) { if (!quiet) Dlg.Info("มีงานกำลังทำอยู่", "รอให้งานปัจจุบันเสร็จ หรือกดยกเลิกที่มุมขวาล่าง", "sched"); return; }
