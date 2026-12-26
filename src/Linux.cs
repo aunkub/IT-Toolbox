@@ -65,7 +65,7 @@ echo @@ssh; echo ""$ITTB_SSH""; echo @@df; " + Df + @"; echo @@cpu; head -n1 /pr
         static DataTable Overview(Target t)
         {
             var p = Read(t, Basic + @"cd /sys/class/dmi/id 2>/dev/null && for f in sys_vendor product_name product_serial bios_version; do echo ""@@$f""; cat $f 2>/dev/null; done; cd /
-echo @@uname; uname -rm; echo @@lscpu; lscpu; echo @@virt; systemd-detect-virt; echo @@who; who | awk '{print $1}' | sort -u; echo @@tz; date '+%Z %z'; echo @@load; cat /proc/loadavg; echo @@born; stat -c %W /; stat -c %Y /etc/machine-id
+echo @@uname; uname -rm; echo @@lscpu; lscpu; echo @@virt; systemd-detect-virt; echo @@who; who | awk '{print $1}' | sort -u; echo @@tz; z=$(readlink -f /etc/localtime); case $z in */zoneinfo/*) z=${z#*zoneinfo/};; *) z=$(date +%Z);; esac; echo ""$z (UTC$(date +%:z))""; echo @@load; cat /proc/loadavg; echo @@born; stat -c %W /; stat -c %Y /etc/machine-id
 echo @@boot; [ -e /run/reboot-required ] && echo yes; needs-restarting -r >/dev/null 2>&1; [ $? = 1 ] && command -v needs-restarting >/dev/null && echo yes; echo @@root; id -u; true");
             string Cpu1(string k) => p["lscpu"].Where(l => l.TrimStart().StartsWith(k + ":")).Select(l => l.Substring(l.IndexOf(':') + 1).Trim()).FirstOrDefault() ?? "";
             double mt = Mem(p, "MemTotal"), mu = mt - Mem(p, "MemAvailable"), st = Mem(p, "SwapTotal"), su = st - Mem(p, "SwapFree"); var up = TimeSpan.FromSeconds(N(Words(p.One("up")).FirstOrDefault())); var r = Util.Tab("รายการ", "ค่า");
