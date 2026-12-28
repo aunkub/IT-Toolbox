@@ -159,6 +159,9 @@ namespace ITToolbox
         /// <summary>สรุปหนึ่งบรรทัดเหนือตาราง ติดไปกับรายงาน HTML ด้วย (Set ล้างค่าเดิม)</summary>
         public string Note { get => _note.Text; set { _note.Text = value; _note.Visibility = value == "" ? Visibility.Collapsed : Visibility.Visible; } }
 
+        string _also = ""; /// <summary>เงื่อนไขเพิ่มจากหน้าที่ใช้ตาราง เช่น แถบหัวข้อ; ใช้ร่วมกับช่องค้นหาและตัวกรอง และคงอยู่เมื่อโหลดใหม่</summary>
+        public string Also { set { _also = value; Filter(); } }
+
         public TableView(string art, string emptyText, params UIElement[] actions)
         {
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); RowDefinitions.Add(new RowDefinition());
@@ -191,7 +194,7 @@ namespace ITToolbox
                 var pick = UI.Combo(172, 0, new[] { c.ColumnName + ": ทั้งหมด" }.Concat(vals.Select(g => $"{g.Key} ({g.Count():N0})")).ToArray()); pick.Margin = new Thickness(10, 0, 0, 4); System.Windows.Automation.AutomationProperties.SetName(pick, "กรอง " + c.ColumnName);
                 pick.Tag = new Func<string>(() => pick.SelectedIndex <= 0 ? "" : $"[{c.ColumnName}] = '{vals[pick.SelectedIndex - 1].Key.Replace("'", "''")}'"); pick.SelectionChanged += (o, e) => Filter(); _filters.Children.Add(pick);
             }
-            Grid.ItemsSource = null; Grid.ItemsSource = t.DefaultView; _bar.Visibility = Grid.Visibility = has ? Visibility.Visible : Visibility.Collapsed; _empty.Visibility = has ? Visibility.Collapsed : Visibility.Visible; _emptyText.Text = none; Count();
+            Grid.ItemsSource = null; Grid.ItemsSource = t.DefaultView; _bar.Visibility = Grid.Visibility = has ? Visibility.Visible : Visibility.Collapsed; _empty.Visibility = has ? Visibility.Collapsed : Visibility.Visible; _emptyText.Text = none; Filter();
             if (has) Grid.ScrollIntoView(t.DefaultView[0]);
         }
         /// <summary>แสดงผลใหม่หลังแก้แถวในตารางเดิม โดยคงตำแหน่งที่ดูอยู่</summary>
@@ -202,7 +205,7 @@ namespace ITToolbox
             if (Table == null) return;
             var q = string.Concat(_find.Text.Trim().Select(c => "[]*%".IndexOf(c) >= 0 ? "[" + c + "]" : c == '\'' ? "''" : c.ToString()));
             var find = q == "" ? "" : "(" + string.Join(" OR ", Table.Columns.Cast<DataColumn>().Where(c => !c.ColumnName.StartsWith("_") && (c.DataType == typeof(string) || c.DataType == typeof(long))).Select(c => $"CONVERT([{c.ColumnName}], 'System.String') LIKE '%{q}%'")) + ")";
-            Table.DefaultView.RowFilter = string.Join(" AND ", _filters.Children.Cast<ComboBox>().Select(p => ((Func<string>)p.Tag)()).Concat(new[] { find }).Where(s => s != ""));
+            Table.DefaultView.RowFilter = string.Join(" AND ", _filters.Children.Cast<ComboBox>().Select(p => ((Func<string>)p.Tag)()).Concat(new[] { find, _also }).Where(s => s != ""));
             Count();
         }
         void Column(object o, DataGridAutoGeneratingColumnEventArgs e)
@@ -239,7 +242,7 @@ namespace ITToolbox
                 b.Mode = BindingMode.OneWay; if (n.EndsWith(" (MB)")) b.Converter = new SizeConverter(); else if (e.PropertyType == typeof(double)) b.StringFormat = "N2"; else if (e.PropertyType == typeof(DateTime)) b.StringFormat = "yyyy-MM-dd HH:mm";
                 st.Setters.Add(new Setter(TextBlock.TextWrappingProperty, wrap ? TextWrapping.Wrap : TextWrapping.NoWrap)); st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
                 if (num) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right)); if (!num && !wrap && e.PropertyType == typeof(string)) st.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 20.0));
-                c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : n == "รายละเอียดผล" ? 400 : 330; if (n == "รายละเอียดผล" && Table.Columns.IndexOf(n) == Table.Columns.Count - 1) { c.MaxWidth = double.PositiveInfinity; c.MinWidth = 240; c.Width = new DataGridLength(1, DataGridLengthUnitType.Star); } if (n == "เอกสารอ้างอิง") c.Width = 180;
+                c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : n == "รายละเอียดผล" ? 400 : 330; if (wrap && Table.Columns.Contains("หลังติดตั้ง")) c.Width = 290; if (n == "เอกสารอ้างอิง") c.Width = 180;
             }
             if (Table.Columns.Contains("_arrow")) c.CanUserSort = false; // เรียงใหม่แล้วลูกจะหลุดจากแม่
             c.Header = n.Replace(" (MB)", ""); if (PickAll && n == "เลือก") { var all = new CheckBox { ToolTip = "เลือกทุกแถวที่แสดงอยู่ (หลังกรอง)" }; System.Windows.Automation.AutomationProperties.SetName(all, "เลือกทุกแถวที่แสดง"); void Pick(object x, RoutedEventArgs y) { foreach (var r in Table.DefaultView.Cast<DataRowView>().ToList()) r.Row[n] = all.IsChecked == true; } all.Checked += Pick; all.Unchecked += Pick; c.Header = all; } c.IsReadOnly = true; c.MinWidth = 60; e.Column = c;

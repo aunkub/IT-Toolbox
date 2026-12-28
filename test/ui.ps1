@@ -95,6 +95,11 @@ Step '15-install' { # เครื่องที่ปิดอยู่ถู�
 Step '16-audit' { Page 'บันทึกการทำงาน'; Idle; if (!((Text) -like '*ไม่พบการแก้ไข*')) { throw 'chain' } # จอเล็กเห็นไม่ครบทุกแถว จึงค้นหาทีละคำ
   foreach ($q in 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', '192.0.2.1', 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { Get-Content "$env:ProgramData\ITToolbox\Audit\audit-*.log" -Encoding UTF8 | Write-Host; throw "no $q" } }; Fill 'ค้นหาในตาราง' ''
 }
+Step '16-audit-topic' { Page 'ส่งไฟล์'; $t = Text; if ($t -notcontains 'ส่งไฟล์' -or $t -contains 'ติดตั้งโปรแกรม' -or $t -contains 'สร้างงานตั้งเวลา') { throw "send only: $($t -join ' | ')" }; Shot '16-audit-send'; Press 'รีเฟรช'; Idle; if ((Text) -contains 'สร้างงานตั้งเวลา') { throw 'topic lost after refresh' }; Page 'ติดตั้งและถอน'; if ((Text) -notcontains 'ติดตั้งโปรแกรม') { throw 'no install' }; Page 'ทั้งหมด' }
+Step '16-audit-days' {
+  Choose 'ช่วงวันที่ดู' 'วันนี้'; Start-Sleep 1; if ((Text) -notcontains 'สำเร็จ') { throw 'today is empty' }; Choose 'ช่วงวันที่ดู' 'กำหนดเอง'; Start-Sleep 1; Fill 'ตั้งแต่วันที่' '2020-01-01'; Fill 'ถึงวันที่' '2020-01-31'; Press 'แสดง'; Start-Sleep 1; Shot '16-audit-custom'
+  if ((Text) -contains 'สำเร็จ') { throw 'old range is not empty' }; Choose 'ช่วงวันที่ดู' 'ทุกวัน'
+}
 Step '14-switch-while-busy' { # สลับหัวข้อขณะยังตรวจอยู่: หัวข้อใหม่ต้องโหลดเองเมื่องานก่อนเสร็จ
   Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Page 'ไดรเวอร์ในเครื่อง'; Idle 300; Start-Sleep 2; Idle 180
   $h = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { $_.Current.Name } }; "      $($h -join ' | ')"; if ($h -notcontains 'อุปกรณ์') { throw 'drivers not loaded' }; Page 'มีอัปเดต'; Idle

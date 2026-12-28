@@ -2,12 +2,6 @@
 param($Exe, $Ip, $User, [scriptblock]$Ask) # Ask: ถามเครื่อง Linux โดยตรงเพื่อเทียบผล
 Remove-Item "$env:ProgramData\ITToolbox\Ssh" -Recurse -Force -ErrorAction SilentlyContinue # ให้ถามลายนิ้วมือใหม่
 . "$PSScriptRoot\..\uia.ps1" $Exe
-$Combo = [Windows.Automation.ControlType]::ComboBox
-function Choose($name, $item) {
-  $i = $null # กันค่า $i ของผู้เรียก
-  $c = Find $name $Combo; if (!$c) { throw "no list $name" }; $x = $c.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern); $x.Expand()
-  for ($k = 0; $k -lt 10 -and !$i; $k++) { Start-Sleep 1; $i = $c.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like $item } }; if (!$i) { throw "no $item" }; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $x.Collapse()
-}
 
 Step 'linux-01-first-connect' { Choose 'ระบบ' 'Linux*'; Fill 'เครื่องเป้าหมาย' $Ip; Fill 'บัญชีผู้ดูแล (ถ้าต่างเครื่อง)' $User; Fill 'รหัสผ่าน' $env:PW; Press 'รีเฟรช'; Await 'เชื่อถือและเชื่อมต่อ' }
 Step 'linux-02-dashboard' { Press 'เชื่อถือและเชื่อมต่อ'; Start-Sleep 1; Idle }

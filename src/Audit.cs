@@ -56,10 +56,21 @@ namespace ITToolbox
             foreach (var f in Files()) if (DateTime.TryParseExact(Path.GetFileNameWithoutExtension(f).Substring(6), "yyyyMM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var m) && m.AddMonths(1) < DateTime.Now.AddDays(-keep)) File.Delete(f);
         }
 
+        /// <summary>หัวข้อสำหรับเลือกดู; งานอื่นอยู่ใน "ทั้งหมด" เท่านั้น</summary>
+        public static readonly string[] Topics = { "ทั้งหมด", "ติดตั้งและถอน", "อัปเดต", "ส่งไฟล์", "ลบและย้อนไฟล์", "งานตั้งเวลา" };
+        public static string Topic(string what)
+        {
+            bool Is(params string[] s) => s.Any(i => what.StartsWith(i, StringComparison.Ordinal));
+            return what.EndsWith("งานตั้งเวลา", StringComparison.Ordinal) ? Topics[5] : Is("ติดตั้ง", "ถอน", "ย้อนกลับโปรแกรม", "ลบสิ่งตกค้าง") ? Topics[1] : Is("อัปเดต", "ย้อนกลับ", "ย้อนไดรเวอร์") ? Topics[2] : Is("ส่งไฟล์") ? Topics[3] : Is("ลบ", "ล้าง", "ย้อนไฟล์") ? Topics[4] : "";
+        }
+
+        /// <summary>เงื่อนไขกรองตาราง ตั้งแต่ต้นวัน a ถึงสิ้นวัน b</summary>
+        public static string Between(DateTime a, DateTime b) { string F(DateTime d) => d.ToString("MM'/'dd'/'yyyy", CultureInfo.InvariantCulture); return $"[เมื่อ] >= #{F(a.Date)}# AND [เมื่อ] < #{F(b.Date.AddDays(1))}#"; }
+
         /// <summary>อ่านทั้งหมด ใหม่ไปเก่า; bad = จุดที่ลำดับขาด (ว่าง = ไม่พบการแก้ไข)</summary>
         public static (DataTable table, string bad) Read(Ctx x) => Alone(() =>
         {
-            var t = Util.Tab("เมื่อ:d", "ผู้ใช้", "จากเครื่อง", "ไปเครื่อง", "บัญชีที่ใช้", "ทำอะไร", "ผล", "รายละเอียด", "รายละเอียดผล"); string prev = null, bad = ""; int broken = 0;
+            var t = Util.Tab("เมื่อ:d", "ผู้ใช้", "จากเครื่อง", "ไปเครื่อง", "บัญชีที่ใช้", "ทำอะไร", "ผล", "รายละเอียด", "รายละเอียดผล", "_topic"); string prev = null, bad = ""; int broken = 0;
             foreach (var f in Files())
             {
                 x.Check(); int n = 0;
@@ -70,7 +81,7 @@ namespace ITToolbox
                     else
                     {
                         ok = c.Length == 10 && c[9] == Hash(prev + l.Substring(0, l.Length - c[9].Length - 1)); prev = c.Last();
-                        if (c.Length == 10) t.Rows.Add(DateTimeOffset.TryParse(c[0], CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? (object)d.LocalDateTime : DBNull.Value, c[1], c[2], c[3], c[4], c[5], c[7], c[6], c[8]);
+                        if (c.Length == 10) t.Rows.Add(DateTimeOffset.TryParse(c[0], CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? (object)d.LocalDateTime : DBNull.Value, c[1], c[2], c[3], c[4], c[5], c[7], c[6], c[8], Topic(c[5]));
                     }
                     if (!ok && broken++ == 0) bad = $"{Path.GetFileName(f)} บรรทัด {n}";
                 }

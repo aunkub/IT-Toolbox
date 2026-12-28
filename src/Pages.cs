@@ -393,8 +393,16 @@ namespace ITToolbox
                 if (less && !Dlg.Ask($"เก็บบันทึกแค่ {name}?", "เดือนที่เก่ากว่านี้จะถูกลบทันที กู้คืนไม่ได้\nถ้ากฎหมายหรือองค์กรกำหนดให้เก็บนานกว่านี้ ให้ส่งออกหรือสำเนาไว้ก่อน", "เปลี่ยน", "audit")) { keep.SelectedIndex = was; return; }
                 Audit.Keep = days; Audit.Add("เปลี่ยนระยะเก็บบันทึก", new Target(), $"{Audit.Keeps[was].name} → {name}", Audit.Ok); was = to; Load();
             });
+            int topic = 0; const string D = "yyyy-MM-dd"; var from = UI.Box(DateTime.Today.AddDays(-6).ToString(D, CultureInfo.InvariantCulture), 120, "ปปปป-ดด-วว"); var to = UI.Box(DateTime.Today.ToString(D, CultureInfo.InvariantCulture), 120, "ปปปป-ดด-วว"); var span = UI.Combo(150, 0, "ทุกวัน", "วันนี้", "7 วันล่าสุด", "30 วันล่าสุด", "กำหนดเอง"); var custom = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+            void Show() => Shell.Try(() =>
+            {
+                DateTime Day(TextBox b) => DateTime.TryParseExact(b.Text.Trim(), D, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new UserError("รูปแบบวันที่: ปปปป-ดด-วว (ค.ศ.) เช่น " + DateTime.Today.ToString(D, CultureInfo.InvariantCulture));
+                bool own = span.SelectedIndex == 4; custom.Visibility = own ? Visibility.Visible : Visibility.Collapsed; DateTime b2 = own ? Day(to) : DateTime.Today, a = own ? Day(from) : b2.AddDays(-new[] { 0, 0, 6, 29 }[span.SelectedIndex]); if (a > b2) throw new UserError("วันเริ่มต้องไม่หลังวันสิ้นสุด");
+                tv.Also = string.Join(" AND ", new[] { topic == 0 ? "" : $"[_topic] = '{Audit.Topics[topic]}'", span.SelectedIndex == 0 ? "" : Audit.Between(a, b2) }.Where(f => f != ""));
+            });
+            custom.Children.Add(UI.Field("ตั้งแต่วันที่", from)); custom.Children.Add(UI.Field("ถึงวันที่", to)); custom.Children.Add(UI.Btn("แสดง", Show, "Ghost")); span.SelectionChanged += (o, e) => Show(); var seg = UI.Seg(Audit.Topics, i => { topic = i; Show(); }); seg.Margin = new Thickness(0, 8, 0, 0);
             var says = UI.Text("ไม่บันทึกรหัสผ่านหรือเนื้อหาไฟล์", 12.5, UI.Br("Mute")); says.VerticalAlignment = VerticalAlignment.Bottom; says.Margin = new Thickness(6, 0, 0, 12);
-            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("เก็บย้อนหลัง", keep), UI.Btn("รีเฟรช", Load), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => UI.Open(Audit.Dir)), "Ghost"), says)), false), (TableCard(tv), true)); ui.Loaded += (o, e) => Load(); return ui;
+            var ui = UI.Rows((UI.Card(UI.Rows((UI.Bar(UI.Field("ช่วงวันที่ดู", span), custom, UI.Btn("รีเฟรช", Load), UI.Field("เก็บย้อนหลัง", keep), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => UI.Open(Audit.Dir)), "Ghost"), says), false), (seg, false))), false), (TableCard(tv), true)); ui.Loaded += (o, e) => Load(); return ui;
         }
 
         // ---------- อัปเดต ----------
