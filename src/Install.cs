@@ -181,6 +181,18 @@ namespace ITToolbox
         }
 
         // ---------- ย้อนกลับ ----------
+        const string Gone = " (ถอนออก)";
+        /// <summary>รายการที่ย้อนได้ตอนนี้: เครื่องและโปรแกรมละ 1 รายการ คือครั้งล่าสุด; ย้อนแล้วจึงเห็นครั้งก่อนหน้าที่ตรงกับเวอร์ชันที่กลับไป</summary>
+        public static List<Done> Latest(List<Done> newestFirst)
+        {
+            var r = new List<Done>();
+            foreach (var g in newestFirst.GroupBy(d => (d.Host.ToLowerInvariant(), d.Linux, Bare(d.Name))))
+            {
+                string now = null;
+                foreach (var d in g) { if (now != null && d.To != now) continue; if (d.Undone == "") { r.Add(d); break; } if (d.From == "" || d.Undone.EndsWith(Gone)) break; now = d.From; }
+            }
+            return r;
+        }
         /// <summary>บอกก่อนเริ่มว่าย้อนแล้วจะได้อะไร; ok = false คือย้อนไม่ได้</summary>
         public static (bool ok, string how) Plan(Done d, List<Done> all, bool only)
         {
@@ -189,15 +201,15 @@ namespace ITToolbox
         }
         public static string Undo(Target t, Done d, List<Done> all, bool only, Ctx x) => Logged("ย้อนกลับโปรแกรม", t, $"{d.Name} {d.To}{(d.From == "" || only ? "" : " → " + d.From)}", x, () =>
         {
-            var (ok, how) = Plan(d, all, only); if (!ok) throw new UserError(how); x.Check(); string Mark(string s) { d.Undone = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); Save(d); return s; }
+            var (ok, how) = Plan(d, all, only); if (!ok) throw new UserError(how); x.Check(); string Mark(string s, bool gone = false) { d.Undone = DateTime.Now.ToString("yyyy-MM-dd HH:mm") + (gone ? Gone : ""); Save(d); return s; }
             if (t.Linux && d.To != "") { LinUpdates.Versions(t, new[] { d.Name }, x).TryGetValue(d.Name, out var v); if (string.IsNullOrEmpty(v)) throw new UserError("โปรแกรมนี้ไม่อยู่ในเครื่องแล้ว"); if (v != d.To) throw new UserError($"ตอนนี้เป็นเวอร์ชัน {v} ไม่ใช่ {d.To} มีการเปลี่ยนหลังจากนั้นแล้ว จึงไม่ย้อนให้"); }
             if (t.Linux) return Mark(LinUpdates.Rollback(t, d.Stamp, new Ctx { Say = x.Say }));
             var old = d.From == "" || only ? null : Stored(all, d.Name, d.From); Parcel files = null;
             if (old != null) { var dir = PackDir(old.Pack); files = Parcel.Read(Path.Combine(dir, old.File.Split('\\')[0]), x); if (files.Id != old.Pack) throw new UserError("ตัวติดตั้งที่เก็บไว้ถูกแก้ไข จึงไม่ใช้\n" + dir); }
             var r = Remote.Do(t, new Order { Kind = "install", Key = d.Key, Version = d.To, File = old?.File ?? "", Args = old?.Args ?? "", Code = old?.Code ?? "" }, files, x);
-            if (r.Error != "" && r.Removed) Mark(""); if (r.Error != "") throw new UserError(r.Error + (r.Removed ? "\nตัวติดตั้งเดิมอยู่ที่ " + PackDir(old.Pack) : ""));
+            if (r.Error != "" && r.Removed) Mark("", true); if (r.Error != "") throw new UserError(r.Error + (r.Removed ? "\nตัวติดตั้งเดิมอยู่ที่ " + PackDir(old.Pack) : ""));
             if (old != null && !r.Changes.Any(c => c.To == d.From)) { Mark(""); throw new UserError($"ถอนแล้ว แต่เวอร์ชันหลังติดตั้งไม่ใช่ {d.From}: " + string.Join(", ", r.Changes.Select(c => $"{c.Name} {c.To}"))); }
-            return Mark(how + "แล้ว" + (r.Text == "" ? "" : "\n" + r.Text));
+            return Mark(how + "แล้ว" + (r.Text == "" ? "" : "\n" + r.Text), old == null);
         });
 
         static string Logged(string what, Target t, string detail, Ctx x, Func<string> work)
