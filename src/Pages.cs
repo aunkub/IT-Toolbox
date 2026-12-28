@@ -353,12 +353,16 @@ namespace ITToolbox
                     void Drop() { if (hasL) s.Run("ลบไฟล์ที่เตรียมไว้", x => Groups.Each(ok.Select(i => on[i]).ToList(), 8, m => { LinUpdates.Forget(m, r.c[on.IndexOf(m)].value.Plan); return 0; }, x), _ => { }); }
                     if (ok.Count == 0) { Dlg.Custom("ไม่มีเครื่องที่ต้องติดตั้ง", info, "ตกลง", "groups", null); return; } if (!Dlg.Custom($"ติดตั้งที่ {ok.Count} เครื่อง?", info, pilot && ok.Count > 1 ? "ลองเครื่องแรก" : "ติดตั้ง", "groups")) { Drop(); return; }
                     var got = new List<(string, Exception, string)>();
-                    void Go(List<int> part, List<int> rest) => s.Run("ติดตั้ง " + p.Label, x => Installer.All(part.Select(i => on[i]).ToList(), part.Select(i => r.c[i].value).ToList(), p, max, x), o =>
+                    void Go(List<int> part, List<int> rest)
+                    {
+                        foreach (var i in part) Mark(rows[i], "กำลังติดตั้ง", "", true); tv.Changed();
+                        s.Run("ติดตั้ง " + p.Label, x => { try { return Installer.All(part.Select(i => on[i]).ToList(), part.Select(i => r.c[i].value).ToList(), p, max, x); } catch (Exception e) { return part.Select(_ => (value: (string)null, error: e)).ToArray(); } }, o => // ผิดพลาดก่อนเริ่มเครื่องแรกก็ต้องแสดงผลในทุกแถว
                     {
                         for (int i = 0; i < part.Count; i++) { var (m, e) = o[i]; got.Add((on[part[i]].Label, e, m)); Mark(rows[part[i]], e == null ? "ติดตั้งแล้ว" : State(e), e?.Message ?? m, e != null); } tv.Changed();
                         if (rest.Count > 0) { ok = rest; if (Dlg.Ask(o[0].error == null ? "เครื่องแรกผ่าน" : "เครื่องแรกไม่สำเร็จ", $"{on[part[0]].Label}: {o[0].error?.Message ?? o[0].value}\n\nลองเปิดโปรแกรมที่เครื่องนั้นดูก่อนได้ หน้าต่างนี้รอได้\nอีก {rest.Count} เครื่อง: {Lines(rest.Select(i => on[i].Label), 12).Replace("\n", ", ")}", $"ทำอีก {rest.Count} เครื่อง", "groups", o[0].error != null)) { Go(rest, new List<int>()); return; } Drop(); }
                         Results("ติดตั้ง", got, "เครื่องที่ยังไม่สำเร็จถูกติ๊กไว้ให้แล้ว แก้สาเหตุแล้วกดติดตั้งโปรแกรมอีกครั้ง");
                     });
+                    }
                     bool one = pilot && ok.Count > 1; Go(one ? ok.Take(1).ToList() : ok, one ? ok.Skip(1).ToList() : new List<int>());
                 });
             });
@@ -372,7 +376,9 @@ namespace ITToolbox
                 if (pick.GroupBy(d => d.Host.ToLowerInvariant()).Any(g => g.Count() > 1)) throw new UserError("เลือกได้เครื่องละ 1 รายการต่อครั้ง"); var no = pick.FirstOrDefault(d => !Installer.Plan(d, hist, only).ok); if (no != null) throw new UserError($"{no.Host}: {no.Name}\n{Installer.Plan(no, hist, only).how}"); if (pick.Any(d => d.Linux) && lu.Text.Trim() == "") throw new UserError("ใส่บัญชีและรหัสผ่าน Linux ก่อน");
                 if (!Dlg.Ask($"ย้อนกลับ {pick.Count} เครื่อง?", Lines(pick.Select(d => $"• {d.Host}: {d.Name} {d.To}\n   {Installer.Plan(d, hist, only).how}")) + "\n\nโปรแกรมที่เปิดอยู่อาจถูกปิดทันที", "ยืนยันย้อนกลับ", "groups")) return;
                 var on = pick.Select(d => new Target { Host = d.Host, Linux = d.Linux, User = (d.Linux ? lu : wu).Text.Trim(), Pass = (d.Linux ? lp : wp).Password }).ToList();
-                s.Run("ย้อนกลับโปรแกรม", x => Groups.Each(on, 4, t => Installer.Undo(t, pick[on.IndexOf(t)], hist, only, x), x), r => Results("ย้อนกลับ", on.Select((t, i) => (t.Label, r[i].error, r[i].value)).ToList(), "แก้สาเหตุแล้วกดย้อนกลับอีกครั้ง"));
+                void Row(int i, string state, string detail) { foreach (var w in tv.Table.Rows.Cast<DataRow>().Where(w => { var t = At(w); return t.Linux == on[i].Linux && t.Host.Equals(on[i].Host, StringComparison.OrdinalIgnoreCase); })) Mark(w, state, detail, false); }
+                for (int i = 0; i < on.Count; i++) Row(i, "กำลังย้อนกลับ", ""); tv.Changed();
+                s.Run("ย้อนกลับโปรแกรม", x => Groups.Each(on, 4, t => Installer.Undo(t, pick[on.IndexOf(t)], hist, only, x), x), r => { for (int i = 0; i < on.Count; i++) Row(i, r[i].error == null ? "ย้อนกลับแล้ว" : State(r[i].error), r[i].error?.Message ?? r[i].value); tv.Changed(); Results("ย้อนกลับ", on.Select((t, i) => (t.Label, r[i].error, r[i].value)).ToList(), "แก้สาเหตุแล้วกดย้อนกลับอีกครั้ง"); });
             });
             tv = new TableView("groups", "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก", UI.Btn("นำออกจากกลุ่ม", Remove, "Ghost"), UI.Btn("ย้อนกลับ", Undo, "Ghost"), UI.Btn("ติดตั้งโปรแกรม", Install, "Ghost"), UI.Btn("ส่งไฟล์", Send)) { Title = "group-status", PickAll = true }; group.SelectionChanged += (o, e) => { if (group.SelectedIndex >= 0) Fill(); }; Names("");
             return UI.Rows((UI.Card(UI.Bar(UI.Field("กลุ่ม", group), UI.Btn("เพิ่มเครื่อง", AddTo, "Ghost"), UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ตรวจสถานะ", Check))), false), (TableCard(tv), true));

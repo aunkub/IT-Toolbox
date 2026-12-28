@@ -41,9 +41,9 @@ Step 'linux-25-send' {
   $t = Text; if ($t -notcontains 'ยังไม่ได้รับ 1 จาก 3 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content 'C:\ittb-in\ittb ส่ง.txt') -ne 'hello' -or (& $Ask 'cat /opt/ittb-in/*.txt') -notlike 'hello*') { throw 'not sent' }
 }
 Step 'linux-25-install' { # ติดตั้งจาก repository (linux-23 ถอนไปแล้ว) แล้วย้อนกลับจากหน้าเดียวกัน; เครื่องที่ปิดอยู่ยังถูกติ๊กค้างจากการส่งไฟล์
-  Tick '192.0.2.1'; Tick $Ip; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'หรือชื่อแพ็กเกจจาก repository (คั่นด้วยช่องว่าง)' 'ittb-demo'; Shot 'linux-25-install-ask'; Press 'ตรวจก่อนติดตั้ง'; Await 'ติดตั้ง'; Start-Sleep 1; Shot 'linux-25-install-check'; Press 'ติดตั้ง'; Start-Sleep 2; Idle 150; Start-Sleep 1; Shot 'linux-25-install-result'
+  Tick '192.0.2.1'; Tick $Ip; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'หรือชื่อแพ็กเกจจาก repository (คั่นด้วยช่องว่าง)' 'ittb-demo'; Shot 'linux-25-install-ask'; Press 'ตรวจก่อนติดตั้ง'; Await 'ติดตั้ง'; Start-Sleep 1; Shot 'linux-25-install-check'; Press 'ติดตั้ง'; Start-Sleep 1; Shot 'linux-25-install-run'; Idle 150; Start-Sleep 1; Shot 'linux-25-install-result'
   $t = Text; if ($t -notcontains 'ติดตั้งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((& $Ask 'cat /usr/share/ittb-demo/version') -notlike '2.0*') { throw 'not installed' }
-  Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ittb-demo'; Shot 'linux-25-undo'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; Gone '/usr/share/ittb-demo'
+  Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ittb-demo'; Shot 'linux-25-undo'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; Gone '/usr/share/ittb-demo'; $t = Text; if ($t -notcontains 'ย้อนกลับแล้ว') { throw "row: $($t -join ' | ')" }
 }
 Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; foreach ($q in 'ถอน ittb-demo', $Ip, 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { throw "no $q" } } }
 Stop-Process -Id $app.Id
