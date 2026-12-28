@@ -101,6 +101,34 @@ static class Check
         T("real package from the distribution", () => { var p = Sh("for p in login passwd perl-base openssl tzdata nano sudo; do { apt list --upgradable 2>/dev/null | grep -q \"^$p/\" || dnf -q repoquery --upgrades $p 2>/dev/null | grep -q .; } && echo $p && break; done; true"); if (p == "") return "nothing to update in this image"; Cycle(p); return p; });
         T("bad update requests", () => { Fails(() => LinUpdates.Prepare(t, new[] { "x; reboot" }, x), "ชื่อแพ็กเกจ"); Fails(() => LinUpdates.Prepare(t, new[] { "ittb-none" }, x), "อัปเดตชุดนี้ไม่ได้"); Fails(() => Updates.Undo(t, "../../etc", x), "รหัส"); return ""; });
         T("drivers", () => { try { return Show(Updates.DriverTable(t), 6); } catch (UserError e) { return e.Message; } });
+        _part = "install"; if (_want == "install") Ssh.Confirm = (h, f) => true;
+        Package Bring(string find) // ไฟล์ติดตั้งจริงจากเครื่องนั้น มาเป็นไฟล์ที่ผู้ใช้เลือก
+        {
+            var at = Sh($"ls {find} | grep -E '\\.(deb|rpm)$' | head -n 1"); var f = Path.Combine(Path.GetTempPath(), "ตัวติดตั้ง $(x) 1" + Path.GetExtension(at)); File.WriteAllBytes(f, Convert.FromBase64String(Sh("base64 -w0 " + at))); return new Package { Files = Parcel.Read(f, x), File = Path.GetFileName(f), Kind = Package.KindOf(f) };
+        }
+        string Has(string p) => Sh($"{{ dpkg-query -W -f '${{db:Status-Status}} ${{Version}}' {p} || rpm -q --qf 'installed %{{VERSION}}' {p}; }} 2>/dev/null; true").Replace("-1", "") is var o && o.StartsWith("installed ") ? o.Substring(10) : "";
+        System.Collections.Generic.List<Done> Mine() => Installer.History().Where(d => d.Host == t.Host).ToList(); int Stages() => int.Parse(Sh("ls -d /var/lib/ittoolbox/2* 2>/dev/null | wc -l"));
+        T("install a file that brings nothing new with it", () =>
+        {
+            Sh("rm -rf /var/lib/ittoolbox"); Eq(Has("ittb-child"), "", "not there yet"); Eq(Has("ittb-demo"), "1.0", "demo"); var p = Bring("/srv/child/*"); var k = Installer.Look(t, p, Mine(), x); Eq(k.Now, "", "now"); Eq(k.Back, "ได้", "back"); Eq(Has("ittb-child"), "", "the check installs nothing"); var r = Installer.Put(t, p, k, x);
+            Eq(Has("ittb-child"), "1.0", "installed"); var d = Mine()[0]; Eq(d.Name, "ittb-child", "name"); if (!d.To.StartsWith("1.0")) throw new Exception(d.To); var again = Installer.Look(t, p, Mine(), x); Eq(again.Skip, true, "same version is skipped"); Eq(Stages(), 1, "nothing kept for a skipped machine"); return r.Replace("\n", " / ");
+        });
+        T("roll back removes what was added", () => { var d = Mine()[0]; var r = Installer.Undo(t, d, Mine(), false, x); Eq(Has("ittb-child"), "", "gone"); Eq(Has("ittb-demo"), "1.0", "what it needed stays"); Fails(() => Installer.Undo(t, Mine()[0], Mine(), false, x), "ย้อนกลับแล้ว"); return r.Replace("\n", " / "); });
+        T("install a newer version from the repository, then go back", () =>
+        {
+            var p = new Package { Kind = "repo", Names = { "ittb-demo" } }; var k = Installer.Look(t, p, Mine(), x); Eq(k.Now.Replace("-1", ""), "1.0", "now"); var r = Installer.Put(t, p, k, x); Eq(Has("ittb-demo"), "2.0", "installed"); var d = Mine()[0]; Eq(Installer.Plan(d, Mine(), false).how.Replace("-1", ""), "กลับไป 1.0", "plan"); Installer.Undo(t, d, Mine(), false, x); Eq(Has("ittb-demo"), "1.0", "back"); return r.Replace("\n", " / ");
+        });
+        T("install an older file is refused", () => { var p = new Package { Kind = "repo", Names = { "ittb-demo" } }; Installer.Put(t, p, Installer.Look(t, p, Mine(), x), x); var old = Bring("/srv/repo/*1.0*"); try { Installer.Put(t, old, Installer.Look(t, old, Mine(), x), x); throw new Exception("went ahead"); } catch (UserError e) { Eq(Has("ittb-demo"), "2.0", "still the new one"); var s = e.Message.Split('\n')[0]; Installer.Undo(t, Mine()[0], Mine(), false, x); Eq(Has("ittb-demo"), "1.0", "back"); return s; } });
+        T("roll back is refused when something else needs it", () =>
+        {
+            Sh("apt-get -y purge ittb-demo 2>/dev/null || dnf -y remove ittb-demo; true"); var p = Bring("/srv/repo/*1.0*"); Installer.Put(t, p, Installer.Look(t, p, Mine(), x), x); Eq(Has("ittb-demo"), "1.0", "installed"); var d = Mine()[0]; Sh("dpkg -i /srv/child/child.deb || rpm -i /srv/child/child.rpm");
+            Fails(() => Installer.Undo(t, d, Mine(), false, x), "ittb-child"); Eq(Has("ittb-demo") + Has("ittb-child"), "1.01.0", "both stay"); Sh("dpkg -P ittb-child || rpm -e ittb-child"); return "";
+        });
+        T("wrong files are refused", () =>
+        {
+            var p = Bring("/srv/child/*"); bool deb = p.Kind == "deb"; var f = Path.Combine(Path.GetTempPath(), "x" + (deb ? ".rpm" : ".deb")); File.Copy(p.Files.Source, f, true); Package Of(string n) => new Package { Files = Parcel.Read(n, x), File = Path.GetFileName(n), Kind = Package.KindOf(n) }; int was = Stages(); Fails(() => Installer.Look(t, Of(f), Mine(), x), "ไม่ใช้ไฟล์");
+            var bad = Path.Combine(Path.GetTempPath(), "bad." + p.Kind); File.WriteAllText(bad, "no"); Fails(() => Installer.Look(t, Of(bad), Mine(), x), "ไม่ใช่ไฟล์ติดตั้ง"); Fails(() => Installer.Look(t, new Package { Kind = "repo", Names = { "no-such-package" } }, Mine(), x), "ไม่ได้"); Fails(() => Installer.Look(t, new Package { Kind = "repo", Names = { "$(id)" } }, Mine(), x), "ชื่อแพ็กเกจไม่ถูกต้อง"); Eq(Stages(), was, "nothing left"); return "";
+        });
         _part = "manage"; if (_want == "manage") Ssh.Confirm = (h, f) => true;
         void No(string p, string why) => Fails(() => LinManage.Delete(t, p, x), why); bool There(string p) => Sh($"[ -e {Ssh.Arg(p)} ] || [ -L {Ssh.Arg(p)} ] && echo y || echo n") == "y";
         T("system folders cannot be deleted", () =>

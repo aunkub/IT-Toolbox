@@ -44,8 +44,8 @@ LangString NeedNet ${LANG_THAI} "ต้องมี .NET Framework 4.7.2 ขึ�
 LangString NeedNet ${LANG_ENGLISH} ".NET Framework 4.7.2 or later is required (included in Windows 11 and Server 2022/2025)."
 LangString InUse ${LANG_THAI} "IT Toolbox กำลังเปิดอยู่ กรุณาปิดโปรแกรมก่อน"
 LangString InUse ${LANG_ENGLISH} "IT Toolbox is running. Please close it first."
-LangString DelData ${LANG_THAI} "ลบรายงาน บันทึกการทำงาน กลุ่มเครื่อง และไฟล์สำรอง registry ใน $APPDATA\ITToolbox ด้วยหรือไม่?"
-LangString DelData ${LANG_ENGLISH} "Also delete reports, the activity log, machine groups and registry backups in $APPDATA\ITToolbox?"
+LangString DelData ${LANG_THAI} "ลบรายงาน บันทึกการทำงาน กลุ่มเครื่อง ตัวติดตั้งที่เก็บไว้ และไฟล์สำรอง registry ใน $APPDATA\ITToolbox ด้วยหรือไม่?"
+LangString DelData ${LANG_ENGLISH} "Also delete reports, the activity log, machine groups, stored installers and registry backups in $APPDATA\ITToolbox?"
 
 Function RunApp
   Exec '"$INSTDIR\ITToolbox.exe"'

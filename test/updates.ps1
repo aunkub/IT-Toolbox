@@ -19,7 +19,7 @@ T 'find updates' {
 T 'details' { foreach ($i in @($list | Where-Object Via -eq wu | Select-Object -First 1) + @($list | Where-Object Id -eq $id)) { $r = $U::Detail($me, $i, $x).Rows[0]; foreach ($c in $r.Table.Columns) { $v = "$($r[$c])"; if ($v) { "`n      $c = $($v.Substring(0, [Math]::Min(220, $v.Length)) -replace "`n", ' / ')" } } } }
 if ($winget) {
   T 'app: update and roll back' {
-    $a = $list | Where-Object Id -eq $id; if (!$a) { throw '7-Zip not offered' }; if ($a.From -notlike "$old*") { throw "from $($a.From)" }; $r = $U::Install((Pick $a), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }
+    $a = $list | Where-Object Id -eq $id; if (!$a) { throw '7-Zip not offered' }; if ($a.From -notlike "$old*") { throw "from $($a.From)" }; $r = $U::Install($me, (Pick $a), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }
     if ($a.Log -notmatch 'winget upgrade --id 7zip' -or $a.Log -notmatch 'WinGet-.*\.log') { throw "log: $($a.Log)" }; Write-Host "      log has $($a.Log.Split([char]10).Count) lines"; $new = Seven; if ($new -like "$old*") { throw 'not updated' }; $h = $U::History($me, $x).Select("[ช่องทาง]='แอป (winget)'")[0]; $m = $U::Undo($me, $h['_undo'], $x); $now = Seven; if ($now -ne $old) { throw "after rollback $now" }; $again = [ITToolbox.Winget]::Upgrades($x) | Where-Object Id -eq $id; if (!$again) { throw 'not offered again after rollback' }; "$old -> $new -> $now  $m  offered again: $($again.From) -> $($again.To)"
   }
   T 'app: version that does not exist' { try { $null = [ITToolbox.Winget]::Rollback($id, '7-Zip', '23.01', '1.2.3', $x) } catch { $m = $_.Exception.InnerException.Message; if ($m -notmatch 'ไม่มี') { throw $m }; return $m }; throw 'should fail' }
@@ -28,7 +28,7 @@ function Defender { $m = Get-MpComputerStatus; "      Defender: signature $($m.A
 Defender
 T 'Windows Update: install one' {
   $s = $list | Where-Object { $_.Via -eq 'wu' -and $_.SizeMb -lt 120 -and $_.Name -match 'Defender|Malicious' } | Sort-Object SizeMb | Select-Object -First 1; if (!$s) { return 'nothing small enough on this machine' }
-  $r = $U::Install((Pick $s), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; $left = @($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name); if ($left) { throw 'still offered' }; "$($s.Name)  $($r['รายละเอียดผล'])"
+  $r = $U::Install($me, (Pick $s), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; $left = @($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name); if ($left) { throw 'still offered' }; "$($s.Name)  $($r['รายละเอียดผล'])"
 }
 if ($bad) { # หาว่าใครทำให้ไม่สำเร็จ: Defender อัปเดตตัวเองพร้อมกัน หรือตัวติดตั้งพัง
   Defender; foreach ($q in @{ LogName = 'Microsoft-Windows-Windows Defender/Operational' }, @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient' }) { Get-WinEvent -FilterHashtable $q -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { "      $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $(($_.Message -replace '\s+', ' ') -replace '^(.{400}).*', '$1')" } }
@@ -36,7 +36,7 @@ if ($bad) { # หาว่าใครทำให้ไม่สำเร็จ
 }
 T 'Windows Update: new Windows version' {
   "$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion)"; $f = @($list | Where-Object Feature); if (!$f) { return 'none offered to this machine' }
-  $r = $U::Install((Pick $f[0]), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; "$($f[0].Name)  $($f[0].From) -> $($f[0].To)  $($r['รายละเอียดผล'])"
+  $r = $U::Install($me, (Pick $f[0]), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; "$($f[0].Name)  $($f[0].From) -> $($f[0].To)  $($r['รายละเอียดผล'])"
 }
 T 'history' { $h = $U::History($me, $x); $k = $h.Select("[_undo] LIKE 'kb%'"); $k | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง'])" }; foreach ($q in Get-HotFix | Where-Object { $_.HotFixID -and $_.Description -ne 'Update' }) { if (!($h.Select("[เปลี่ยนแปลง]='$($q.HotFixID)'"))) { "`n      not removable or not listed: $($q.HotFixID) $($q.Description)" } }; "`n      $($h.Rows.Count) rows" }
 T 'drivers' {

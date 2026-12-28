@@ -88,7 +88,7 @@ jobs:
 
   remote: # container = เครื่องผู้ดูแล, runner = เครื่องปลายทาง
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: powershell
@@ -101,7 +101,15 @@ jobs:
           New-Item -ItemType Directory -Force dist, C:\lab, C:\w | Out-Null; fsutil file createnew C:\lab\a.bin 1000
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 installer\setup.nsi
           if ($LASTEXITCODE) { exit 1 }
-          Copy-Item src\bin\Release\net472\ITToolbox.exe, test\remote.ps1 C:\w
+          Copy-Item src\bin\Release\net472\ITToolbox.exe, test\remote.ps1, test\install.ps1 C:\w
+          New-Item -ItemType Directory -Force C:\w\pkg | Out-Null; $up = [guid]::NewGuid(); Set-Content C:\w\pkg\a.txt x # ตัวติดตั้งทดสอบ: .msi สองเวอร์ชันที่อัปเกรดกันได้, .exe สองเวอร์ชัน, จบด้วยรหัส 5, และไม่ติดตั้งอะไร
+          foreach ($v in 1, 2) {
+            Set-Content C:\lab\app$v.wxs "<Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'><Product Id='*' Name='ITTB App' Language='1033' Version='$v.0.0' Manufacturer='ITTB' UpgradeCode='$up'><Package InstallScope='perMachine' Compressed='yes' /><MajorUpgrade DowngradeErrorMessage='newer version is installed' /><MediaTemplate EmbedCab='yes' /><Directory Id='TARGETDIR' Name='SourceDir'><Directory Id='ProgramFilesFolder'><Directory Id='D' Name='ITTB App'><Component Id='C' Guid='$([guid]::NewGuid())'><File Source='C:\w\pkg\a.txt' /></Component></Directory></Directory></Directory><Feature Id='F'><ComponentRef Id='C' /></Feature></Product></Wix>"
+            & "$env:WIX\bin\candle.exe" -nologo -out C:\lab\app$v.wixobj C:\lab\app$v.wxs; & "$env:WIX\bin\light.exe" -nologo -sval -out C:\w\pkg\app$v.msi C:\lab\app$v.wixobj
+          }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"; foreach ($a in @('exe1', '1.0.0'), @('exe2', '2.0.0'), @('exebad', '1.0.0', '/DCODE=5'), @('exenone', '1.0.0', '/DNOTHING')) { & $nsis /V2 "/DV=$($a[1])" "/DOUT=C:\w\pkg\$($a[0]).exe" $a[2..9] test\app.nsi }
+          Copy-Item "$env:ProgramFiles\dotnet\dotnet.exe" C:\w\pkg\signed.exe; Set-Content C:\lab\t.iss "[Setup]`nAppName=ITTB Inno`nAppVersion=1`nDefaultDirName={autopf}\ITTB Inno`nOutputDir=C:\w\pkg`nOutputBaseFilename=inno"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q C:\lab\t.iss; Get-ChildItem C:\w\pkg | Format-Table Name, Length; Get-ChildItem C:\lab -Exclude a.bin | Remove-Item; exit 0
       - name: remote
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -128,6 +136,8 @@ jobs:
           "--- after install"; docker run --rm $img powershell -Command "try { $probe } catch { `$_.Exception.Message }"
           docker run --rm -e PW -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\remote.ps1 -Computer $ip -User "$env:COMPUTERNAME\labadmin"
           $code = $LASTEXITCODE
+          docker run --rm -e PW -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\install.ps1 -Computer $ip -User "$env:COMPUTERNAME\labadmin"; $code += $LASTEXITCODE
+          if ($k = Get-ScheduledTask -TaskPath \ITToolbox\ -ErrorAction SilentlyContinue) { throw "tasks left: $($k.TaskName)" }
           Start-Process "$env:ProgramFiles\ITToolbox\uninstall.exe" /S -Wait; Start-Sleep 8
           if (Get-NetFirewallRule -DisplayName 'IT Toolbox remote' -ErrorAction SilentlyContinue) { throw 'firewall rules left behind' }
           if ($code) { throw "$code remote checks failed" }

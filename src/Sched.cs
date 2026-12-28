@@ -56,6 +56,18 @@ namespace ITToolbox
             }
             return t;
         }
+        /// <summary>งานของ SYSTEM ที่ไม่มีกำหนดเวลา เริ่มทันที และทำต่อแม้ใช้แบตเตอรี่</summary>
+        public static void RunNow(string name, string exe, string args)
+        {
+            dynamic svc = Root(), d = svc.NewTask(0); d.RegistrationInfo.Description = "สร้างโดย IT Toolbox"; d.Settings.DisallowStartIfOnBatteries = false; d.Settings.StopIfGoingOnBatteries = false; d.Principal.RunLevel = 1;
+            dynamic a = d.Actions.Create(0); a.Path = exe; a.Arguments = args; a.WorkingDirectory = Path.GetDirectoryName(exe); dynamic f = Dir(svc, true); f.RegisterTaskDefinition(name, d, 6, "SYSTEM", null, 5); f.GetTask(name).Run(null);
+        }
+        /// <summary>ลบงานของ RunNow และโฟลเดอร์งานถ้าไม่มีงานอื่นของโปรแกรมนี้เหลือ</summary>
+        public static void Forget(string name)
+        {
+            try { dynamic svc = Root(), f = Dir(svc, false); if (f == null) return; f.DeleteTask(name, 0); if ((int)f.GetTasks(1).Count == 0) svc.GetFolder("\\").DeleteFolder(Folder, 0); }
+            catch (Exception e) when (e is COMException || e is IOException) { }
+        }
         public static void Run(string n) => Dir(Root(), false)?.GetTask(n).Run(null);
         public static void Toggle(string n) { dynamic t = Dir(Root(), false)?.GetTask(n); if (t != null) t.Enabled = !(bool)t.Enabled; }
         public static void Delete(string n) => Dir(Root(), false)?.DeleteTask(n, 0);

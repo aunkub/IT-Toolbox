@@ -97,6 +97,10 @@ namespace ITToolbox
             if (stop != null) throw new UserError("เป็นโฟลเดอร์หรือไฟล์ของระบบ ไม่ส่งให้: " + stop);
             if (t.Linux) ToLinux(t, dest, over, x, sent); else ToWindows(t, dest, over, x, sent); return $"{Label} ตรงกับต้นฉบับทุกไฟล์" + (Links > 0 ? $" · ข้ามลิงก์ {Links}" : "");
         }
+        /// <summary>ส่งเข้าโฟลเดอร์ทำงานของโปรแกรมเอง ซึ่ง Send ไม่ยอมให้ผู้ใช้เลือก</summary>
+        internal void Put(Target t, string dest, Ctx x, Action<long> sent = null) { if (t.Linux) ToLinux(t, dest, false, x, sent); else ToWindows(t, dest, false, x, sent); }
+        /// <summary>รหัสของเนื้อหาทั้งชุด: ไฟล์เดียวคือ SHA-256 ของไฟล์</summary>
+        public string Id => Dirs.Count == 0 ? Files[0].sha : Hash(new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(Files.Select(f => f.rel + "\n" + f.sha + "\n")))));
         /// <summary>ส่งแล้วลงบันทึกรายเครื่อง; TakenError ยังไม่มีอะไรถูกเขียน จึงไม่ลงบันทึก</summary>
         public string Deliver(Target t, string dest, bool over, Ctx x, Action<long> sent = null)
         {

@@ -40,13 +40,18 @@ Step 'linux-22-clean' { & $Ask 'echo x > /tmp/ui-old'; Page 'ล้างไฟ�
 Step 'linux-23-purge' { & $Ask 'dpkg -i /srv/child/child.deb || rpm -i /srv/child/child.rpm'; Page 'ถอนโปรแกรม'; Press 'รีเฟรช'; Idle; Fill 'ค้นหาในตาราง' 'ittb-demo'; Start-Sleep 1; Shot 'linux-23-list'; Tick 'ittb-demo'; Press 'ถอนการติดตั้ง'; Await 'ยืนยันถอน'; Shot 'linux-23-ask'; Press 'ยืนยันถอน'; Await 'ตกลง'; Shot 'linux-23-done'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/usr/share/ittb-demo'; Gone '/opt/ittb' }
 function Text { foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } } }
 Step 'linux-24-group' { # กลุ่มเดียวมี Windows, Linux และเครื่องที่ปิดอยู่
-  Page 'กลุ่มและส่งไฟล์'; foreach ($i in @('Windows', "$env:COMPUTERNAME, 192.0.2.1"), @('Linux*', $Ip)) { Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ผสม'; Choose 'ระบบของเครื่องที่เพิ่ม' $i[0]; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' $i[1]; Press 'เพิ่ม'; Start-Sleep 1 }
+  Page 'กลุ่มเครื่อง'; foreach ($i in @('Windows', "$env:COMPUTERNAME, 192.0.2.1"), @('Linux*', $Ip)) { Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ผสม'; Choose 'ระบบของเครื่องที่เพิ่ม' $i[0]; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' $i[1]; Press 'เพิ่ม'; Start-Sleep 1 }
   Fill 'บัญชี Linux' $User; Fill 'รหัสผ่าน Linux' $env:PW; Press 'ตรวจสถานะ'; Start-Sleep 1; Idle; $n = @(Text | Where-Object { $_ -eq 'ออนไลน์' }).Count; if ($n -ne 2) { throw "$n online: $((Text) -join ' | ')" }
 }
 Step 'linux-25-send' {
   $f = "$env:TEMP\ittb ส่ง.txt"; Set-Content $f 'hello'; (Find 'เลือกทุกแถวที่แสดง' ([Windows.Automation.ControlType]::CheckBox)).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Press 'ส่งไฟล์'; Start-Sleep 2; Fill 'ไฟล์หรือโฟลเดอร์ที่จะส่ง' $f; Fill 'วางในโฟลเดอร์นี้บน Windows' 'C:\ittb-in'; Fill 'วางในโฟลเดอร์นี้บน Linux' '/opt/ittb-in'; Shot 'linux-25-ask'; Press 'เริ่มส่ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot 'linux-25-result'
   $t = Text; if ($t -notcontains 'ยังไม่ได้รับ 1 จาก 3 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content 'C:\ittb-in\ittb ส่ง.txt') -ne 'hello' -or (& $Ask 'cat /opt/ittb-in/*.txt') -notlike 'hello*') { throw 'not sent' }
 }
-Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; foreach ($q in 'ถอน ittb-demo', $Ip, 'ส่งไฟล์') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { throw "no $q" } } }
+Step 'linux-25-install' { # ติดตั้งจาก repository (linux-23 ถอนไปแล้ว) แล้วย้อนกลับจากหน้าเดียวกัน; เครื่องที่ปิดอยู่ยังถูกติ๊กค้างจากการส่งไฟล์
+  Tick '192.0.2.1'; Tick $Ip; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'หรือชื่อแพ็กเกจจาก repository (คั่นด้วยช่องว่าง)' 'ittb-demo'; Shot 'linux-25-install-ask'; Press 'ตรวจก่อนติดตั้ง'; Start-Sleep 2; Idle 150; Start-Sleep 1; Shot 'linux-25-install-check'; Press 'ติดตั้ง'; Start-Sleep 2; Idle 150; Start-Sleep 1; Shot 'linux-25-install-result'
+  $t = Text; if ($t -notcontains 'ติดตั้งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((& $Ask 'cat /usr/share/ittb-demo/version') -notlike '2.0*') { throw 'not installed' }
+  Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ittb-demo'; Shot 'linux-25-undo'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; Gone '/usr/share/ittb-demo'
+}
+Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; foreach ($q in 'ถอน ittb-demo', $Ip, 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { throw "no $q" } } }
 Stop-Process -Id $app.Id
 if ($bad) { throw "failed: $($bad -join ', ')" }

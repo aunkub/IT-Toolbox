@@ -1,0 +1,43 @@
+﻿# รันใน container ต่อจาก remote.ps1: ติดตั้ง อัปเดต ย้อนกลับ และ Windows Update ที่เครื่อง host
+param([string]$Computer, [string]$User)
+$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $bad = 0
+$null = [Reflection.Assembly]::LoadFrom('C:\w\ITToolbox.exe'); $Ins = [ITToolbox.Installer]; $x = New-Object ITToolbox.Ctx
+function At($h) { $o = New-Object ITToolbox.Target; $o.Host = $h; $o.User = $User; $o.Pass = $env:PW; $o }
+$t = At $Computer
+function T($n, [scriptblock]$do) { $c = [Diagnostics.Stopwatch]::StartNew(); try { "ok    $n  $(& $do)  [$([int]$c.Elapsed.TotalSeconds) s]" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)`n$($e.StackTrace)" } }
+function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return }; throw "should fail: $part" }
+function Eq($a, $b, $what) { if ("$a" -ne "$b") { throw "$what`: got '$a', want '$b'" } }
+function Ver($name) { @([ITToolbox.Apps]::List($t) | Where-Object Name -eq $name | ForEach-Object Version) -join ',' }
+function Pkg($f, $a = '') { [ITToolbox.Package]::Read("C:\w\pkg\$f", $false, $a, $x) }
+function Look($p) { $Ins::Look($t, $p, $Ins::History(), $x) }
+function Go($p, $on = @($t), $limit = 0) { $c = New-Object 'Collections.Generic.List[ITToolbox.Installer+Check]'; foreach ($o in $on) { $c.Add((New-Object 'ITToolbox.Installer+Check')) }; $r = $Ins::All([ITToolbox.Target[]]@($on), $c, $p, $limit, $x); if (@($on).Count -eq 1 -and $r[0].Item2) { throw $r[0].Item2 }; $r }
+function Back($name, $only = $false) { $h = $Ins::History(); $d = $h | Where-Object { $_.Name -eq $name -and !$_.Undone } | Select-Object -First 1; if (!$d) { throw "no $name in history" }; $Ins::Undo($t, $d, $h, $only, $x) }
+
+T 'msi: look then install' { $p = Pkg 'app1.msi'; Eq $p.Product 'ITTB App' 'product'; Eq $p.Version '1.0.0' 'version'; if ($p.Signer -notlike 'ไม่มีลายเซ็น*') { throw $p.Signer }; $k = Look $p; Eq $k.Back 'ถอนออก' 'back'; Eq (Ver 'ITTB App') '' 'looking installs nothing'; $r = Go $p; Eq (Ver 'ITTB App') '1.0.0' 'version'; $r[0].Item1 }
+T 'msi: same version is skipped' { $k = Look (Pkg 'app1.msi'); Eq $k.Skip $true 'skip'; $k.After }
+T 'msi: upgrade' { $p = Pkg 'app2.msi'; $k = Look $p; Eq $k.Now '1.0.0' 'now'; Eq $k.Back 'ถอนแล้วลง 1.0.0 คืน' 'back'; $r = Go $p; Eq (Ver 'ITTB App') '2.0.0' 'version'; $r[0].Item1 }
+T 'msi: older one is refused by the installer' { Fails 'ตัวติดตั้งแจ้งรหัส 1603' { Go (Pkg 'app1.msi') }; Eq (Ver 'ITTB App') '2.0.0' 'version' }
+T 'msi: roll back to the old version' { $r = Back 'ITTB App'; Eq (Ver 'ITTB App') '1.0.0' 'version'; $r }
+T 'msi: roll back the first install' { $r = Back 'ITTB App'; Eq (Ver 'ITTB App') '' 'version'; Fails 'no ITTB App' { Back 'ITTB App' }; $r }
+T 'exe: quiet command is known' { Eq ([ITToolbox.Package]::Guess('C:\w\pkg\exe1.exe')) '/S' 'nsis'; if (Test-Path C:\w\pkg\inno.exe) { Eq ([ITToolbox.Package]::Guess('C:\w\pkg\inno.exe')) '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' 'inno' } else { throw 'no inno file' }; Fails 'คำสั่งติดตั้งแบบเงียบ' { Pkg 'exe1.exe' } }
+T 'exe: install, upgrade, roll back, remove' {
+  $null = Go (Pkg 'exe1.exe' '/S'); Eq (Ver 'ITTB Exe') '1.0.0' 'first'; $p = Pkg 'exe2.exe' '/S'; $k = Look $p; Eq $k.Now '1.0.0' 'now'; $r = Go $p; Eq (Ver 'ITTB Exe') '2.0.0' 'second'
+  $first = $Ins::History() | Where-Object { $_.Name -eq 'ITTB Exe' -and $_.To -eq '1.0.0' }; Fails 'ไม่ใช่ 1.0.0' { $Ins::Undo($t, $first, $Ins::History(), $false, $x) }; $b = Back 'ITTB Exe'; Eq (Ver 'ITTB Exe') '1.0.0' 'back'; $null = Go $p; $only = Back 'ITTB Exe' $true; Eq (Ver 'ITTB Exe') '' 'only remove'; "$($r[0].Item1) / $b / $only"
+}
+T 'exe: failures are told apart' { Fails 'ตัวติดตั้งแจ้งรหัส 5' { Go (Pkg 'exebad.exe' '/S') }; Fails 'ไม่มีโปรแกรมใดเพิ่ม' { Go (Pkg 'exenone.exe' '/S') } }
+T 'no old installer: only removing is offered' { $null = Go (Pkg 'exe1.exe' '/S'); $null = Go (Pkg 'exe2.exe' '/S'); Remove-Item "$env:ProgramData\ITToolbox\Packages\files\*" -Recurse; Fails 'ทำได้เฉพาะถอนออก' { Back 'ITTB Exe' }; Eq (Ver 'ITTB Exe') '2.0.0' 'untouched'; $r = Back 'ITTB Exe' $true; Eq (Ver 'ITTB Exe') '' 'removed'; $r }
+T 'folder with companion files' { $p = [ITToolbox.Package]::Read('C:\w\pkg\app1.msi', $true, '', $x); if ($p.Files.Files.Count -lt 5) { throw "$($p.Files.Files.Count) files" }; $null = Go $p; Eq (Ver 'ITTB App') '1.0.0' 'version'; Back 'ITTB App' }
+T 'stops after too many failures' { $on = 1..8 | ForEach-Object { At "192.0.2.$_" }; $r = Go (Pkg 'exe1.exe' '/S') $on 1; $not = @($r | Where-Object { $_.Item2.Message -like 'ยังไม่ได้ทำ*' }).Count; if ($not -lt 3 -or $not -gt 7) { throw "$not not started" }; "$not of 8 not started" }
+T 'signatures' {
+  $p = [ITToolbox.Package]::Read('C:\w\pkg\signed.exe', $false, '/x', $x); if (!$p.Trusted -or $p.Signer -notlike '*Microsoft*') { throw $p.Signer }
+  $b = [IO.File]::ReadAllBytes('C:\w\pkg\signed.exe'); $b[$b.Length / 2] = $b[$b.Length / 2] -bxor 255; [IO.File]::WriteAllBytes('C:\w\changed.exe', $b); Fails 'ถูกแก้ไขหลังจาก' { [ITToolbox.Package]::Read('C:\w\changed.exe', $false, '/x', $x) }; $p.Signer
+}
+T 'every step is in the log' { $a = [ITToolbox.Audit]::Read($x); Eq $a.Item2 '' 'chain'; $r = @($a.Item1.Rows | Where-Object { $_['ทำอะไร'] -in 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม' }); if ($r.Count -lt 15) { throw "$($r.Count) rows" }; if (Get-ChildItem "$env:ProgramData\ITToolbox" -Recurse -File | Where-Object Length -lt 1MB | Select-String -SimpleMatch $env:PW -List) { throw 'password on disk' }; "$($r.Count) rows" }
+T 'windows update: find, install, history' {
+  $f = [ITToolbox.Updates]::Find($t, $x); $l = @($f.Item1); $s = $l | Where-Object Name -like '*Security Intelligence*' | Select-Object -First 1; $n = "$($l.Count) offered; $($f.Item2)"
+  if ($s) { $p = New-Object 'Collections.Generic.List[ITToolbox.Upd]'; $p.Add($s); $r = [ITToolbox.Updates]::Install($t, $p, $x).Rows[0]; $n += "; $($r['ผล']) $($r['รายการ']) $($r['รายละเอียดผล'])"; if ($r['ผล'] -ne 'สำเร็จ') { throw $n } } else { $n += '; no definition update to install' }
+  $h = [ITToolbox.Updates]::History($t, $x); if (!$h.Rows.Count -or !$h.Rows[0]['เมื่อ'].Year) { throw 'no history' }; "$n; $($h.Rows.Count) in history"
+}
+T 'windows update: a refused rollback says why' { Fails 'DISM' { [ITToolbox.Updates]::Undo($t, "kb`tPackage_for_ittb~0~amd64~~1.0", $x) } }
+T 'nothing left on the other machine' { $d = "$($t.Root)\ProgramData\ITToolbox\Deploy"; if ($l = Get-ChildItem $d) { throw "left: $l" }; $a = (Get-Acl (Split-Path $d)).Access | ForEach-Object { $_.IdentityReference.Value }; if (@($a | Where-Object { $_ -notmatch 'SYSTEM|Administrators' }).Count) { throw "$a" }; "$a" }
+exit $bad

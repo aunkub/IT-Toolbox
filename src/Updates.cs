@@ -15,7 +15,7 @@ namespace ITToolbox
     /// <summary>อัปเดตหนึ่งรายการ: ไดรเวอร์ ระบบ หรือแอป</summary>
     public class Upd
     {
-        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Log = "", Via; public double SizeMb; public bool Feature; public object Tag;
+        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Log = "", Via, Uid = ""; public double SizeMb; public bool Feature; [System.Runtime.Serialization.IgnoreDataMember] public object Tag;
         public const string Must = "จำเป็น", Should = "แนะนำ", IfNeeded = "เลือกได้";
     }
 
@@ -35,12 +35,12 @@ namespace ITToolbox
 
         public static (List<Upd> list, string note) Find(Target t, Ctx x)
         {
-            if (t.Linux) return LinUpdates.Find(t, x); Local(t); var list = new List<Upd>(); var notes = new List<string>();
+            if (t.Linux) return LinUpdates.Find(t, x); if (!t.IsLocal) { var r = Remote.Ok(Remote.Do(t, new Order { Kind = "find" }, null, x)); return (r.Updates, r.Text); } var list = new List<Upd>(); var notes = new List<string>();
             try { list.AddRange(WindowsUpdate(x)); } catch (UserError e) { notes.Add(e.Message); }
-            try { list.AddRange(Winget.Upgrades(x)); } catch (UserError e) { notes.Add(e.Message); }
+            if (System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem) notes.Add("แอป (winget) ตรวจได้เฉพาะเมื่อเปิด IT Toolbox ที่เครื่องนั้น"); // winget ติดตั้งรายผู้ใช้
+            else try { list.AddRange(Winget.Upgrades(x)); } catch (UserError e) { notes.Add(e.Message); }
             return (list, string.Join("\n\n", notes));
         }
-        static void Local(Target t) { if (!t.IsLocal) throw new UserError("Windows ไม่ให้สั่งติดตั้งอัปเดตข้ามเครื่อง\nเปิด IT Toolbox ที่เครื่องนั้นแล้วใช้หน้านี้ได้เลย (หัวข้อ \"ไดรเวอร์ในเครื่อง\" ดูข้ามเครื่องได้)"); }
         static readonly string[] Order = { Upd.Must, Upd.Should, Upd.IfNeeded };
         public static DataTable Table(List<Upd> list)
         {
@@ -56,15 +56,22 @@ namespace ITToolbox
             r.Rows.Add(u.Name, u.What, u.About, u.From == "" ? u.To : $"{u.From}  →  {u.To}", $"{u.Need}: {u.Why}", u.Reboot, u.Undo, log, u.Url); return r;
         }
         /// <summary>อัปเดตหลายรายการของ Windows คืนผลรายตัว; ส่วน Linux ใช้ LinUpdates.Prepare/Apply เพราะต้องคำนวณแพ็กเกจที่พ่วงมาด้วย</summary>
-        public static DataTable Install(List<Upd> pick, Ctx x)
+        public static DataTable Install(Target t, List<Upd> pick, Ctx x)
         {
-            var r = Util.Tab("ผล", "รายการ", "รายละเอียดผล", "_log");
+            var r = Util.Tab("ผล", "รายการ", "รายละเอียดผล", "_log"); if (!t.IsLocal) return Remote.Fill(r, Remote.Ok(Remote.Do(t, new Order { Kind = "update", Ids = pick.Select(u => u.Uid).ToList() }, null, x)).Rows);
             foreach (var u in pick.OrderBy(u => u.Via == "winget" ? 0 : u.Feature ? 2 : 1)) // ข้ามรุ่นต้องเป็นตัวสุดท้ายก่อนรีสตาร์ต
             {
                 x.Check(); x.Say("อัปเดต " + u.Name);
                 try { r.Rows.Add("สำเร็จ", u.Name, u.Via == "winget" ? Winget.Upgrade(u, x) : InstallWu(u, x), u.Log); } catch (Exception e) when (e is UserError || e is COMException) { r.Rows.Add("ไม่สำเร็จ", u.Name, e is COMException c ? WuError(c) : e.Message, u.Log); }
             }
             return r;
+        }
+
+        /// <summary>เครื่องอื่นสั่งมา: ค้นใหม่ แล้วติดตั้งตามรหัสที่เลือกไว้</summary>
+        public static DataTable InstallIds(List<string> ids, Ctx x)
+        {
+            var pick = WindowsUpdate(x).Where(u => ids.Contains(u.Uid)).ToList(); var r = Install(new Target(), pick, x);
+            if (pick.Count < ids.Count) r.Rows.Add("ไม่สำเร็จ", $"อีก {ids.Count - pick.Count} รายการ", "Windows Update ไม่เสนอรายการนี้แล้ว กดตรวจสอบใหม่", ""); return r;
         }
 
         // ---------- Windows Update ----------
@@ -85,7 +92,7 @@ namespace ITToolbox
                     bool sec = sev != "" || cats.Any(c => c.StartsWith("Security") || c.StartsWith("Critical")), def = cats.Contains("Definition Updates"); var (kind, what) = Lookup(title); bool early = title.Contains("Preview"); int boot = (int)u.InstallationBehavior.RebootBehavior;
                     var o = new Upd
                     {
-                        Kind = drv ? "ไดรเวอร์" : kind == "แอป" ? "แอป" : "ระบบ", Name = title, Via = "wu", Tag = u, SizeMb = (decimal)u.MaxDownloadSize == (decimal)u.MinDownloadSize ? (double)(decimal)u.MaxDownloadSize / Util.MB : 0, /* ค่าสูงสุดรวมไฟล์ที่เครื่องนี้ไม่ได้โหลด (Defender ขึ้น 1.49 GB) จึงแสดงเฉพาะขนาดที่แน่นอน */ About = u.Description ?? "", What = what, Need = drv || early ? Upd.IfNeeded : sec || def ? Upd.Must : Upd.Should, Id = kbs.Count > 0 ? "KB" + kbs[0] : "",
+                        Kind = drv ? "ไดรเวอร์" : kind == "แอป" ? "แอป" : "ระบบ", Name = title, Via = "wu", Uid = (string)u.Identity.UpdateID, Tag = u, SizeMb = (decimal)u.MaxDownloadSize == (decimal)u.MinDownloadSize ? (double)(decimal)u.MaxDownloadSize / Util.MB : 0, /* ค่าสูงสุดรวมไฟล์ที่เครื่องนี้ไม่ได้โหลด (Defender ขึ้น 1.49 GB) จึงแสดงเฉพาะขนาดที่แน่นอน */ About = u.Description ?? "", What = what, Need = drv || early ? Upd.IfNeeded : sec || def ? Upd.Must : Upd.Should, Id = kbs.Count > 0 ? "KB" + kbs[0] : "",
                         To = kbs.Count > 0 ? "KB" + kbs[0] : Regex.Match(title, @"\d+(\.\d+)+").Value, Why = drv ? "ถ้าอุปกรณ์ทำงานปกติ ไม่ต้องรีบอัปเดต" : early ? "รุ่นทดลองของอัปเดตเดือนถัดไป รอรุ่นจริงได้" : sec ? "แก้ช่องโหว่ความปลอดภัย" + (sev != "" ? $" ระดับ {sev}" : "") : def ? "ใช้ตรวจจับภัยคุกคามใหม่" : "แก้ข้อผิดพลาดหรือเพิ่มความสามารถ",
                         Reboot = boot == 0 ? "ไม่ต้อง" : boot == 1 ? "ต้องรีสตาร์ต" : "อาจต้องรีสตาร์ต", Undo = drv ? "ได้ ที่หัวข้อ \"ไดรเวอร์ในเครื่อง\"" : def ? "ไม่ได้" : "ถอนออกได้ที่หัวข้อ \"ประวัติและย้อนกลับ\" ถ้า Windows อนุญาต",
                         Url = urls.Concat(new[] { (string)(u.SupportUrl ?? "") }).FirstOrDefault(l => l.StartsWith("http")) ?? ""
@@ -117,7 +124,7 @@ namespace ITToolbox
         public static DataTable HistoryTable() => Util.Tab("เมื่อ:d", "ช่องทาง", "รายการ", "เปลี่ยนแปลง", "ผล", "ย้อนกลับได้", "หมายเหตุ", "_undo");
         public static DataTable History(Target t, Ctx x)
         {
-            if (t.Linux) return LinUpdates.History(t, x); Local(t); var r = HistoryTable(); x.Say("อ่านประวัติอัปเดต");
+            if (t.Linux) return LinUpdates.History(t, x); var r = HistoryTable(); if (!t.IsLocal) { Remote.Fill(r, Remote.Ok(Remote.Do(t, new Order { Kind = "history" }, null, x)).Rows).DefaultView.Sort = "[เมื่อ] DESC"; foreach (var a in r.Select("_undo LIKE 'app*'")) { a["ย้อนกลับได้"] = "ไม่"; a["หมายเหตุ"] = "ย้อนได้เมื่อเปิด IT Toolbox ที่เครื่องนั้น"; a["_undo"] = ""; } return r; } x.Say("อ่านประวัติอัปเดต");
             foreach (var h in Winget.Records()) r.Rows.Add(h.time, "แอป (winget)", h.name, $"{h.from} → {h.to}", "สำเร็จ", h.last ? "ใช่" : "ไม่", h.last ? $"ติดตั้งเวอร์ชัน {h.from} ทับ" : "มีการเปลี่ยนเวอร์ชันหลังจากนี้แล้ว", h.last ? "app\t" + h.id + "\t" + h.name + "\t" + h.to + "\t" + h.from : "");
             foreach (var p in Dism(x)) r.Rows.Add(Util.Db(p.time), "Windows (DISM)", p.name, p.kb, p.state == "Installed" ? "สำเร็จ" : "รอรีสตาร์ต", p.state == "Installed" ? "อาจได้" : "ไม่", p.state == "Installed" ? "ถอนอัปเดตออก ต้องรีสตาร์ต; Windows อาจปฏิเสธถ้าเป็นส่วนถาวร" : "รีสตาร์ตเครื่องก่อน", p.state == "Installed" ? "kb\t" + p.id : "");
             try
@@ -130,7 +137,7 @@ namespace ITToolbox
         }
         public static string Undo(Target t, string undo, Ctx x)
         {
-            if (t.Linux) return LinUpdates.Rollback(t, undo, x); var p = undo.Split('\t');
+            if (t.Linux) return LinUpdates.Rollback(t, undo, x); if (!t.IsLocal) return Remote.Ok(Remote.Do(t, new Order { Kind = "undo", Undo = undo }, null, x)).Text; var p = undo.Split('\t');
             if (p[0] == "app") return Winget.Rollback(p[1], p[2], p[3], p[4], x);
             var (code, o) = Tool("dism.exe", "/online /english /remove-package /norestart /quiet /packagename:" + p[1], x); if (code == 0 || code == 3010) return "ถอนอัปเดตแล้ว" + (code == 3010 ? " ต้องรีสตาร์ตเครื่องจึงจะเสร็จ" : "");
             throw new UserError((uint)code == 0x800F0825 ? "Windows กำหนดให้อัปเดตนี้เป็นส่วนถาวร ถอนไม่ได้" : $"DISM ถอนไม่สำเร็จ (0x{code:X8})\n" + string.Join("\n", o.Skip(Math.Max(0, o.Count - 5))));

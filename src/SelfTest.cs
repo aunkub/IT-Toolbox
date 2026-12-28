@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.IO;
@@ -62,6 +62,23 @@ namespace ITToolbox
             {
                 Directory.CreateDirectory(Path.Combine(dir, "root", "a", "b")); string R(string s) => Path.Combine(dir, "root", s); var old = DateTime.Now.AddDays(-10);
                 File.WriteAllBytes(R("big.bin"), new byte[3 << 20]); File.WriteAllBytes(R(@"a\mid.log"), new byte[1 << 20]); File.WriteAllBytes(R(@"a\b\old.tmp"), new byte[1000]); File.SetCreationTime(R(@"a\b\old.tmp"), old); File.SetLastWriteTime(R(@"a\b\old.tmp"), old);
+                T("ติดตั้ง", "เทียบโปรแกรมก่อนและหลัง", () =>
+                {
+                    App A(string key, string name, string ver) => new App { Key = key, Name = name, Version = ver }; Eq(Installer.Bare("7-Zip 23.01 (x64)"), Installer.Bare("7-Zip 24.08 (x64)"), "ชื่อที่ต่างกันแค่เวอร์ชัน"); Is(Installer.Bare("SQL Server 2019") != Installer.Bare("SQL Server 2022"), "ปีเป็นส่วนของชื่อ");
+                    var b = new List<App> { A(@"HKLM\{1}", "App 1.0", "1.0"), A(@"HKLM\same", "Same", "5"), A(@"HKLM\ed", "Editor", "1") }; var d = Installer.Diff(b, new List<App> { A(@"HKLM\{2}", "App 2.0", "2.0"), A(@"hklm\SAME", "Same", "5"), A(@"HKLM\ed", "Editor", "2"), A(@"HKLM\vc", "Visual C++ Redistributable", "14") });
+                    Eq(string.Join(",", d.Select(c => $"{c.Name}:{c.From}>{c.To}")), "App 2.0:1.0>2.0,Editor:1>2,Visual C++ Redistributable:>14", "รายการที่เปลี่ยน"); d.Reverse(); Eq(Installer.Main(d, new Package { Product = "App 2.0" }).Name, "App 2.0", "ตรงชื่อ"); Eq(Installer.Main(d, new Package { Code = "{2}" }).Name, "App 2.0", "ตรงรหัส .msi"); Eq(Installer.Main(d, new Package()).Name, "Editor", "ข้ามตัวประกอบ"); return "จับคู่เวอร์ชันเดิมกับใหม่ถูกต้อง";
+                });
+                T("ติดตั้ง", "ประวัติและแผนย้อนกลับ", () =>
+                {
+                    Installer.TestDir = Path.Combine(dir, "pack"); try
+                    {
+                        Done D(string from, string to, string pack) { var i = new Done { Host = "pc1", Name = "App " + to, From = from, To = to, Pack = pack, Quiet = true, When = DateTime.Now.AddMinutes(to == "1.0" ? -1 : 0) }; Installer.Save(i); return i; }
+                        Directory.CreateDirectory(Path.Combine(Installer.TestDir, "files", "p1")); D("", "1.0", "p1"); var n = D("1.0", "2.0", "p2"); var h = Installer.History(); Eq(h.Count, 2, "จำนวน"); Eq(h[0].Id, n.Id, "ใหม่สุดก่อน"); Eq(Installer.Plan(n, h, false), (true, "ถอนแล้วลง 1.0 คืน"), "มีไฟล์เดิม"); Eq(Installer.Plan(n, h, true).how, "ถอนออก", "เลือกถอนออก"); Eq(Installer.Plan(h[1], h, false).how, "ถอนออก", "ติดตั้งครั้งแรก");
+                        Directory.Delete(Path.Combine(Installer.TestDir, "files", "p1")); Is(!Installer.Plan(n, h, false).ok, "ไม่มีไฟล์เดิมต้องลงคืนไม่ได้"); n.Undone = "x"; Installer.Save(n); Is(!Installer.Plan(Installer.History()[0], h, true).ok, "ย้อนซ้ำไม่ได้"); File.WriteAllText(Path.Combine(Installer.TestDir, "log", "cut.xml"), "<Done"); Eq(Installer.History().Count, 2, "ไฟล์ที่เขียนไม่จบ"); return "บอกก่อนย้อนได้ถูกต้อง";
+                    }
+                    finally { Installer.TestDir = null; }
+                });
+                T("ติดตั้ง", "คำสั่งเงียบของ .exe", () => { var f = Path.Combine(dir, "s.exe"); string G(string t) { File.WriteAllText(f, "MZ....." + t); return Package.Guess(f); } Eq(G("Nullsoft.NSIS.exehead"), "/S", "NSIS"); Is(G("JR.Inno.Setup").StartsWith("/VERYSILENT"), "Inno"); Eq(G("other"), "", "ไม่รู้จัก"); try { Package.Read(f, false, "", x); } catch (UserError) { return "ตัวที่ไม่รู้จักต้องระบุเอง"; } throw new Exception("ต้องไม่รับ .exe ที่ไม่มีคำสั่งเงียบ"); });
                 T("พื้นที่ดิสก์", "รวมขนาดและเรียงใหญ่ไปเล็ก", () => { var d = Disk.Scan(R(""), x); Eq(d.Dirs[d.Root], (4L << 20) + 1000, "ขนาดรวม"); var c = Disk.Children(d, d.Root); Eq((string)c.DefaultView[0]["ชื่อ"], "big.bin", "อันดับ 1"); Eq(d.Top[0].Name, "big.bin", "ไฟล์ใหญ่สุด"); return "4 MB 3 ไฟล์ ถูกต้อง"; });
                 T("พื้นที่ดิสก์", "กางโฟลเดอร์แบบ Tree และปรับขนาดหลังลบ", () =>
                 {

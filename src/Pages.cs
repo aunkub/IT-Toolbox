@@ -28,7 +28,7 @@ namespace ITToolbox
             P("inventory", "เครื่อง", "Inventory", "Inventory", "ฮาร์ดแวร์ ซอฟต์แวร์ และทรัพยากรของเครื่องเป้าหมาย", "#6D28D9", "#1C1C4E", true, Inventory),
             P("firewall", "เครื่อง", "Firewall", "Firewall", "สถานะการป้องกัน และกฎที่เปิดใช้อยู่", "#C2410C", "#3A1630", true, Firewall),
             P("logs", "เครื่อง", "วิเคราะห์ Log", "วิเคราะห์ Log", "รวมเหตุการณ์ผิดปกติ พร้อมความหมายและแนวทางแก้ไข", "#B7791F", "#2B2140", true, LogPage),
-            P("groups", "เครื่อง", "กลุ่มและส่งไฟล์", "กลุ่มเครื่องและส่งไฟล์", "ดูสถานะทั้งกลุ่ม แล้วส่งไฟล์ไปหลายเครื่องพร้อมกัน", "#0E7490", "#132A55", false, GroupPage),
+            P("groups", "เครื่อง", "กลุ่มเครื่อง", "กลุ่มเครื่อง", "ดูสถานะ ส่งไฟล์ และติดตั้งโปรแกรมหลายเครื่องพร้อมกัน", "#0E7490", "#132A55", false, GroupPage),
             P("updates", "ดูแลรักษา", "อัปเดตและไดรเวอร์", "อัปเดตและไดรเวอร์", "ดูว่าอะไรควรอัปเดต อัปเดตได้ทันที และย้อนกลับได้", "#15803D", "#0B2E33", true, UpdatePage),
             P("apps", "ดูแลรักษา", "ถอนโปรแกรม", "ถอนโปรแกรม", "ถอนการติดตั้ง แล้วเก็บกวาดสิ่งที่ตกค้าง", "#7C3AED", "#2A1548", true, AppPage),
             P("disk", "ดูแลรักษา", "พื้นที่ดิสก์", "พื้นที่ดิสก์", "ไฟล์และโฟลเดอร์ เรียงจากใหญ่ไปเล็ก", "#0369A1", "#11284F", true, DiskPage),
@@ -321,7 +321,60 @@ namespace ITToolbox
                 var res = Util.Tab("เครื่อง", "ผล", "รายละเอียดผล"); foreach (var r in every) res.Rows.Add(r["เครื่อง"], (string)r["สถานะ"] == "ส่งแล้ว" ? Audit.Ok : r["สถานะ"], r["รายละเอียดผล"]); int bad = res.Select($"[ผล]<>'{Audit.Ok}'").Length;
                 var v = new TableView("groups", "") { Title = "send-result", Height = 300 }; v.Set(res); if (bad > 0) v.Note = "เครื่องที่ยังไม่ได้รับถูกติ๊กไว้ให้แล้ว กดส่งไฟล์อีกครั้งเพื่อส่งซ้ำเฉพาะเครื่องเหล่านี้"; Dlg.Custom(bad == 0 ? $"ส่งครบ {res.Rows.Count} เครื่อง" : $"ยังไม่ได้รับ {bad} จาก {res.Rows.Count} เครื่อง", v, "ตกลง", bad == 0 ? "groups" : "n-bad", null);
             });
-            tv = new TableView("groups", "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก", UI.Btn("นำออกจากกลุ่ม", Remove, "Ghost"), UI.Btn("ส่งไฟล์", Send)) { Title = "group-status", PickAll = true }; group.SelectionChanged += (o, e) => { if (group.SelectedIndex >= 0) Fill(); }; Names("");
+            // ---------- ติดตั้งและย้อนกลับ ----------
+            void Mark(DataRow r, string state, string detail, bool again) { r["เลือก"] = again; r["สถานะ"] = state; r["รายละเอียดผล"] = detail; }
+            string State(Exception e) => e == null ? Audit.Ok : e is OperationCanceledException ? Audit.Stop : Audit.Fail;
+            void Results(string title, List<(string host, Exception error, string text)> all, string note)
+            {
+                var res = Util.Tab("เครื่อง", "ผล", "รายละเอียดผล"); foreach (var i in all) res.Rows.Add(i.host, State(i.error), i.error?.Message ?? i.text); int bad = all.Count(i => i.error != null);
+                var v = new TableView("groups", "") { Title = "install-result", Height = 300 }; v.Set(res); if (bad > 0) v.Note = note; Dlg.Custom(bad == 0 ? $"{title}ครบ {all.Count} เครื่อง" : $"{title}ไม่สำเร็จ {bad} จาก {all.Count} เครื่อง", v, "ตกลง", bad == 0 ? "groups" : "n-bad", null);
+            }
+            string pkg = "", args = "", names = ""; int stop = 1;
+            void Install() => Shell.Try(() =>
+            {
+                var rows = tv.Checked(); if (rows.Count == 0) throw new UserError("ติ๊กเลือกเครื่องที่จะติดตั้งก่อน"); var on = rows.Select(At).ToList(); bool hasL = on.Any(t => t.Linux), all = !on.Any(t => !t.Linux); if (hasL && !all) throw new UserError("ตัวติดตั้งของ Windows และ Linux เป็นคนละไฟล์ ติ๊กทีละระบบ"); if (hasL && lu.Text.Trim() == "") throw new UserError("ใส่บัญชีและรหัสผ่าน Linux ก่อน");
+                var f = UI.Box(pkg, 560, hasL ? @"C:\งาน\app.deb หรือ app.rpm" : @"C:\งาน\setup.msi หรือ setup.exe"); var a = UI.Box(args, 560, "ไม่บังคับสำหรับ .msi เช่น ALLUSERS=1"); var n = UI.Box(names, 560, "เช่น htop nginx"); var dir = UI.Check("ส่งทั้งโฟลเดอร์ของไฟล์นี้ (เมื่อตัวติดตั้งมีไฟล์ประกอบ)"); var b = new StackPanel(); var tip = UI.Text("", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 10, 0, 0);
+                void Known() { try { var p = f.Text.Trim().Trim('"'); if (!File.Exists(p) || Package.KindOf(p) != "exe") return; var g = Package.Guess(p); if (g != "") a.Text = g; tip.Text = g != "" ? "ใส่คำสั่งเงียบให้แล้วตามชนิดของตัวติดตั้ง ตรวจกับเว็บผู้พัฒนาอีกครั้ง" : "ไม่รู้จักตัวติดตั้งแบบนี้ ให้หาคำสั่งติดตั้งแบบเงียบจากเว็บผู้พัฒนา"; } catch (Exception e) when (e is UserError || e is IOException || e is UnauthorizedAccessException) { } } // ข้อความผิดพลาดแสดงตอนกดถัดไป
+                f.LostFocus += (o, e) => { if (f.Text.Trim() != pkg) Known(); };
+                b.Children.Add(UI.Bar(UI.Field("ไฟล์ติดตั้ง", f), UI.Btn("เลือกไฟล์", () => { var d = new Microsoft.Win32.OpenFileDialog { Filter = hasL ? "Linux (*.deb;*.rpm)|*.deb;*.rpm" : "Windows (*.msi;*.exe)|*.msi;*.exe" }; if (d.ShowDialog() == true) { f.Text = d.FileName; a.Text = ""; Known(); } }, "Ghost")));
+                if (hasL) b.Children.Add(UI.Bar(UI.Field("หรือชื่อแพ็กเกจจาก repository (คั่นด้วยช่องว่าง)", n))); else { b.Children.Add(UI.Bar(UI.Field("คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)", a))); b.Children.Add(dir); } b.Children.Add(tip);
+                var try1 = UI.Check($"ลองกับ {on[0].Label} เครื่องเดียวก่อน แล้วถามก่อนทำที่เหลือ", true); var limits = new[] { 1, 3, 5, 0 }; var lim = UI.Combo(170, stop, "ไม่สำเร็จ 1 เครื่อง", "ไม่สำเร็จ 3 เครื่อง", "ไม่สำเร็จ 5 เครื่อง", "ไม่หยุดเอง"); if (on.Count > 1) b.Children.Add(UI.Bar(UI.Field("หยุดเมื่อ", lim), try1));
+                var who = UI.Text($"ติดตั้งที่: {Lines(on.Select(t => t.Label), 12).Replace("\n", ", ")}", 13); who.Margin = new Thickness(0, 10, 0, 0); b.Children.Add(who);
+                bool go = Dlg.Custom($"ติดตั้งโปรแกรมที่ {on.Count} เครื่อง", b, "ตรวจก่อนติดตั้ง", "groups"); pkg = f.Text.Trim(); args = a.Text.Trim(); names = n.Text.Trim(); stop = lim.SelectedIndex; if (!go) return; if (hasL && pkg != "" && names != "") throw new UserError("เลือกอย่างเดียว: ไฟล์ติดตั้ง หรือชื่อแพ็กเกจ"); bool whole = dir.IsChecked == true, pilot = on.Count > 1 && try1.IsChecked == true; int max = limits[stop];
+                s.Run("ตรวจก่อนติดตั้ง", x =>
+                {
+                    var p = hasL && names != "" ? new Package { Kind = "repo", Names = names.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).ToList(), Signer = "ระบบของเครื่องปลายทางตรวจลายเซ็นของ repository ให้", Trusted = true } : Package.Read(pkg, whole, args, x); var old = Installer.History(); return (p, c: Groups.Each(on, 8, t => Installer.Look(t, p, old, x), x));
+                }, r =>
+                {
+                    var p = r.p; var t = Util.Tab("เครื่อง", "สถานะ", "เวอร์ชันเดิม", "หลังติดตั้ง", "ย้อนกลับ", "รายละเอียดผล"); var ok = new List<int>();
+                    for (int i = 0; i < on.Count; i++) { var (c, e) = r.c[i]; bool can = e == null && !c.Skip; if (can) ok.Add(i); t.Rows.Add(on[i].Label, e != null ? "ทำไม่ได้" : c.Skip ? "ข้าม" : "พร้อม", c?.Now ?? "", c?.After ?? "", c?.Back ?? "", e?.Message ?? ""); Mark(rows[i], e != null ? "ทำไม่ได้" : c.Skip ? "ข้าม" : "พร้อม", e?.Message ?? c.After, can || e != null); }
+                    tv.Changed(); var info = new StackPanel(); info.Children.Add(UI.Text($"{p.Label}{(p.Files == null ? "" : " · " + Util.Size(p.Files.Bytes))}", 14, null, true)); info.Children.Add(UI.Text(p.Signer, 13, p.Trusted ? UI.Br("Ink") : new SolidColorBrush(Iso.C("#FBBF24")))); if (p.Files != null) info.Children.Add(UI.Text("SHA-256 " + p.Files.Id, 12, UI.Br("Mute")));
+                    var v = new TableView("groups", "") { Title = "install-check", Height = 260 }; v.Set(t); info.Children.Add(v); info.Children.Add(UI.Text("ติดตั้งแบบเงียบ ไม่รีสตาร์ตเครื่องให้ และย้อนกลับไม่คืนข้อมูลที่เวอร์ชันใหม่แปลงไปแล้ว", 12.5, UI.Br("Mute")));
+                    void Drop() { if (hasL) s.Run("ลบไฟล์ที่เตรียมไว้", x => Groups.Each(ok.Select(i => on[i]).ToList(), 8, m => { LinUpdates.Forget(m, r.c[on.IndexOf(m)].value.Plan); return 0; }, x), _ => { }); }
+                    if (ok.Count == 0) { Dlg.Custom("ไม่มีเครื่องที่ต้องติดตั้ง", info, "ตกลง", "groups", null); return; } if (!Dlg.Custom($"ติดตั้งที่ {ok.Count} เครื่อง?", info, pilot && ok.Count > 1 ? "ลองเครื่องแรก" : "ติดตั้ง", "groups")) { Drop(); return; }
+                    var got = new List<(string, Exception, string)>();
+                    void Go(List<int> part, List<int> rest) => s.Run("ติดตั้ง " + p.Label, x => Installer.All(part.Select(i => on[i]).ToList(), part.Select(i => r.c[i].value).ToList(), p, max, x), o =>
+                    {
+                        for (int i = 0; i < part.Count; i++) { var (m, e) = o[i]; got.Add((on[part[i]].Label, e, m)); Mark(rows[part[i]], e == null ? "ติดตั้งแล้ว" : State(e), e?.Message ?? m, e != null); } tv.Changed();
+                        if (rest.Count > 0) { ok = rest; if (Dlg.Ask(o[0].error == null ? "เครื่องแรกผ่าน" : "เครื่องแรกไม่สำเร็จ", $"{on[part[0]].Label}: {o[0].error?.Message ?? o[0].value}\n\nลองเปิดโปรแกรมที่เครื่องนั้นดูก่อนได้ หน้าต่างนี้รอได้\nอีก {rest.Count} เครื่อง: {Lines(rest.Select(i => on[i].Label), 12).Replace("\n", ", ")}", $"ทำอีก {rest.Count} เครื่อง", "groups", o[0].error != null)) { Go(rest, new List<int>()); return; } Drop(); }
+                        Results("ติดตั้ง", got, "เครื่องที่ยังไม่สำเร็จถูกติ๊กไว้ให้แล้ว แก้สาเหตุแล้วกดติดตั้งโปรแกรมอีกครั้ง");
+                    });
+                    bool one = pilot && ok.Count > 1; Go(one ? ok.Take(1).ToList() : ok, one ? ok.Skip(1).ToList() : new List<int>());
+                });
+            });
+            void Undo() => Shell.Try(() =>
+            {
+                var hist = Installer.History(); var mine = hist.Where(d => shown.Any(m => m.Linux == d.Linux && m.Host.Equals(d.Host, StringComparison.OrdinalIgnoreCase))).ToList(); if (mine.Count == 0) throw new UserError("ยังไม่เคยติดตั้งโปรแกรมที่เครื่องในกลุ่มนี้จาก IT Toolbox เครื่องนี้");
+                var v = new TableView("groups", "") { Title = "install-history", Height = 300, PickAll = true }; var way = UI.Combo(250, 0, "กลับเป็นเวอร์ชันเดิม", "ถอนออกอย่างเดียว (Windows)");
+                void Fill2() { var t = Util.Tab("เลือก:b", "เมื่อ:d", "เครื่อง", "โปรแกรม", "เวอร์ชัน", "ย้อนแล้วได้", "_i:i"); for (int i = 0; i < mine.Count; i++) { var d = mine[i]; t.Rows.Add(false, d.When, d.Host, d.Name, d.From == "" ? d.To : $"{d.From} → {d.To}", d.Undone != "" ? "ย้อนกลับแล้ว " + d.Undone : Installer.Plan(d, hist, way.SelectedIndex == 1).how, i); } v.Set(t); } Fill2(); way.SelectionChanged += (o, e) => Fill2();
+                var b = new StackPanel(); b.Children.Add(UI.Bar(UI.Field("วิธีย้อน", way), UI.Btn("เปิดที่เก็บตัวติดตั้ง", () => Shell.Try(() => UI.Open(Installer.Folder)), "Ghost"))); b.Children.Add(v); b.Children.Add(UI.Text("คืนเฉพาะตัวโปรแกรม ไม่คืนข้อมูลที่เวอร์ชันใหม่แปลงไปแล้ว", 12.5, UI.Br("Mute")));
+                if (!Dlg.Custom("ย้อนกลับโปรแกรมที่ติดตั้งไป", b, "ย้อนกลับที่เลือก", "groups")) return; bool only = way.SelectedIndex == 1; var pick = v.Checked().Select(r => mine[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) throw new UserError("ติ๊กเลือกรายการที่จะย้อนก่อน");
+                if (pick.GroupBy(d => d.Host.ToLowerInvariant()).Any(g => g.Count() > 1)) throw new UserError("เลือกได้เครื่องละ 1 รายการต่อครั้ง"); var no = pick.FirstOrDefault(d => !Installer.Plan(d, hist, only).ok); if (no != null) throw new UserError($"{no.Host}: {no.Name}\n{Installer.Plan(no, hist, only).how}"); if (pick.Any(d => d.Linux) && lu.Text.Trim() == "") throw new UserError("ใส่บัญชีและรหัสผ่าน Linux ก่อน");
+                if (!Dlg.Ask($"ย้อนกลับ {pick.Count} เครื่อง?", Lines(pick.Select(d => $"• {d.Host}: {d.Name} {d.To}\n   {Installer.Plan(d, hist, only).how}")) + "\n\nโปรแกรมที่เปิดอยู่อาจถูกปิดทันที", "ยืนยันย้อนกลับ", "groups")) return;
+                var on = pick.Select(d => new Target { Host = d.Host, Linux = d.Linux, User = (d.Linux ? lu : wu).Text.Trim(), Pass = (d.Linux ? lp : wp).Password }).ToList();
+                s.Run("ย้อนกลับโปรแกรม", x => Groups.Each(on, 4, t => Installer.Undo(t, pick[on.IndexOf(t)], hist, only, x), x), r => Results("ย้อนกลับ", on.Select((t, i) => (t.Label, r[i].error, r[i].value)).ToList(), "แก้สาเหตุแล้วกดย้อนกลับอีกครั้ง"));
+            });
+            tv = new TableView("groups", "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก", UI.Btn("นำออกจากกลุ่ม", Remove, "Ghost"), UI.Btn("ย้อนกลับ", Undo, "Ghost"), UI.Btn("ติดตั้งโปรแกรม", Install, "Ghost"), UI.Btn("ส่งไฟล์", Send)) { Title = "group-status", PickAll = true }; group.SelectionChanged += (o, e) => { if (group.SelectedIndex >= 0) Fill(); }; Names("");
             return UI.Rows((UI.Card(UI.Bar(UI.Field("กลุ่ม", group), UI.Btn("เพิ่มเครื่อง", AddTo, "Ghost"), UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ตรวจสถานะ", Check))), false), (TableCard(tv), true));
         }
 
@@ -379,7 +432,7 @@ namespace ITToolbox
                 else s.Run("ตรวจว่าย้อนกลับได้หรือไม่", x => { foreach (var u in pick.Where(u => u.Via == "winget")) { x.Say("ตรวจ " + u.Name); Winget.CanUndo(u, x); } return 0; }, _ =>
                 {
                     if (!Dlg.Ask($"อัปเดต {pick.Count} รายการ?", Lines(pick.Select(u => $"• {u.Name}" + (u.From != "" ? $"  {u.From} → {u.To}" : "") + $"\n   ย้อนกลับ: {u.Undo}")) + "\n\nบันทึกงานและปิดแอปที่จะอัปเดตก่อน โปรแกรมจะไม่รีสตาร์ตเครื่องเอง", "อัปเดต", "updates", false)) return;
-                    s.Run("อัปเดต", x => Updates.Install(pick, x), r => { int bad = r.Select("[ผล]<>'สำเร็จ'").Length; TableView v = null; void Log(DataRowView i) => Dlg.Info((string)i["รายการ"], (string)i["รายละเอียดผล"] + "\n\n" + ((string)i["_log"] == "" ? "รายการนี้ไม่มี log เพิ่มเติม" : (string)i["_log"]), "logs"); v = new TableView("updates", "", UI.Btn("ดู log", () => Log(v.Selected ?? v.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(i => (string)i["ผล"] != "สำเร็จ") ?? v.Table.DefaultView[0]), "Ghost")) { Title = "update-result", Height = 300, OnOpen = Log }; v.Set(r); Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); }, log: t, detail: string.Join(", ", pick.Select(u => $"{u.Name} {u.From} → {u.To}")), bad: r => string.Join(", ", r.Select("[ผล]<>'สำเร็จ'").Select(i => $"{i["รายการ"]}: {i["รายละเอียดผล"]}")));
+                    s.Run("อัปเดต", x => Updates.Install(t, pick, x), r => { int bad = r.Select("[ผล]<>'สำเร็จ'").Length; TableView v = null; void Log(DataRowView i) => Dlg.Info((string)i["รายการ"], (string)i["รายละเอียดผล"] + "\n\n" + ((string)i["_log"] == "" ? "รายการนี้ไม่มี log เพิ่มเติม" : (string)i["_log"]), "logs"); v = new TableView("updates", "", UI.Btn("ดู log", () => Log(v.Selected ?? v.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(i => (string)i["ผล"] != "สำเร็จ") ?? v.Table.DefaultView[0]), "Ghost")) { Title = "update-result", Height = 300, OnOpen = Log }; v.Set(r); Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); }, log: t, detail: string.Join(", ", pick.Select(u => $"{u.Name} {u.From} → {u.To}")), bad: r => string.Join(", ", r.Select("[ผล]<>'สำเร็จ'").Select(i => $"{i["รายการ"]}: {i["รายละเอียดผล"]}")));
                 });
             });
             void Undo() => Shell.Try(() =>

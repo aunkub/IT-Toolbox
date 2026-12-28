@@ -87,13 +87,7 @@ namespace ITToolbox
         public static string RemoteUninstall(Target t, App a, Ctx x)
         {
             string log = @"Windows\Temp\ittb-" + Guid.NewGuid().ToString("N") + ".log", cmd = Silent(a, @"C:\" + log); if (cmd == "") throw new UserError($"{a.Name} ไม่มีคำสั่งถอนแบบเงียบ ต้องถอนที่เครื่อง {t.Label}");
-            if (!Remains(t, a)) throw new UserError($"{a.Name} ไม่อยู่ใน {t.Label} แล้ว กดรีเฟรช"); uint pid;
-            try
-            {
-                var s = Wmi.Scope(t, "cimv2"); s.Connect(); using (var c = new System.Management.ManagementClass(s, new System.Management.ManagementPath("Win32_Process"), null)) using (var p = c.GetMethodParameters("Create"))
-                { p["CommandLine"] = cmd; using (var r = c.InvokeMethod("Create", p, null)) { var e = Convert.ToUInt32(r["ReturnValue"]); if (e != 0) throw new UserError($"{t.Label} ไม่ยอมรันตัวถอน (รหัส {e}{(e == 2 || e == 3 ? " ไม่มีสิทธิ์" : e == 9 ? " ไม่พบไฟล์ตัวถอน" : "")})\n{cmd}"); pid = Convert.ToUInt32(r["ProcessId"]); } }
-            }
-            catch (Exception e) when (!(e is UserError)) { throw new UserError(Wmi.Explain(t, e)); }
+            if (!Remains(t, a)) throw new UserError($"{a.Name} ไม่อยู่ใน {t.Label} แล้ว กดรีเฟรช"); var pid = Wmi.Start(t, cmd);
             var sw = Stopwatch.StartNew(); bool Runs() => Wmi.Q(t, "SELECT ProcessId FROM Win32_Process WHERE ProcessId=" + pid).Count > 0;
             while (Runs()) { x.Say($"{t.Label} กำลังถอน {a.Name} · {sw.Elapsed.TotalSeconds:N0} วินาที"); if (sw.Elapsed.TotalMinutes > 20) throw new UserError($"ตัวถอนของ {a.Name} ยังไม่จบใน 20 นาที อาจรอคำตอบอยู่ที่เครื่อง {t.Label}"); if (x.Ct.WaitHandle.WaitOne(1500)) x.Check(); }
             bool still = Remains(t, a); for (int i = 0; i < 20 && still; i++) { if (x.Ct.WaitHandle.WaitOne(1500)) x.Check(); still = Remains(t, a); } // ตัวถอนบางตัวจบก่อน แล้วทำงานต่อในอีก process
@@ -101,7 +95,7 @@ namespace ITToolbox
             return code == 3010 || code == 1641 ? "ต้องรีสตาร์ตเครื่องนั้นเพื่อลบไฟล์ที่ใช้งานอยู่ให้หมด (โปรแกรมไม่รีสตาร์ตให้)" : "";
         }
         /// <summary>อ่านผลจาก log ของ Windows Installer แล้วลบทิ้ง; อ่านไม่ได้ (ปิดพอร์ต 445) ก็ยังตรวจผลจาก registry ได้</summary>
-        static (int code, string why) MsiLog(Target t, string log)
+        internal static (int code, string why) MsiLog(Target t, string log)
         {
             try
             {

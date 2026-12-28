@@ -57,15 +57,16 @@ e=$(rm -rf --one-file-system -- ""./$b"" 2>&1 | tail -n 3); if [ -e ""./$b"" ] |
         // ---------- ถอนแพ็กเกจ ----------
         /// <summary>แพ็กเกจที่ถอนแล้วเข้าเครื่องไม่ได้ เปิดเครื่องไม่ขึ้น หรือถอน/ติดตั้งอะไรต่อไม่ได้</summary>
         public static bool IsVital(string name) => Regex.IsMatch(name.Split(':')[0], @"^(openssh.*|ssh|dropbear.*|tinysshd|sudo.*|systemd.*|udev|init|dbus.*|linux-(image|modules|generic|virtual|lowlatency|server|kvm|aws|azure|gcp|oracle|raspi|base).*|kernel.*|grub.*|shim.*|efibootmgr|initramfs-tools.*|dracut.*|login|passwd|util-linux.*|shadow-utils|libpam.*|pam|libc6|glibc.*|bash|dash|coreutils.*|apt|dpkg|dnf.*|yum|rpm.*|libdnf.*|network-manager|NetworkManager.*|netplan.*|ifupdown.*|filesystem|base-files|base-passwd|setup|(centos|rocky|redhat|almalinux|oraclelinux|fedora)-release.*)$");
-        const string Dnf = "--setopt=clean_requirements_on_remove=False"; // ให้เหมือน apt: ไม่ถอนของที่ไม่มีใครใช้แล้วพ่วงไปเอง
+        internal const string Dnf = "--setopt=clean_requirements_on_remove=False"; // ให้เหมือน apt: ไม่ถอนของที่ไม่มีใครใช้แล้วพ่วงไปเอง
 
         /// <summary>จำลองการถอน คืนชื่อทุกแพ็กเกจที่จะหายไป ยังไม่เปลี่ยนอะไร</summary>
-        public static List<string> PurgePlan(Target t, string name, Ctx x)
+        public static List<string> PurgePlan(Target t, string name, Ctx x) => PurgePlan(t, new[] { name }, x);
+        public static List<string> PurgePlan(Target t, IList<string> names, Ctx x)
         {
-            var n = LinUpdates.Names(new[] { name }); var p = new Lin.Parts(Ssh.Run(t, $@"if command -v apt-get >/dev/null; then o=$(apt-get -s purge {n} 2>&1); r=$?; echo @@gone; echo ""$o"" | sed -nE 's/^(Purg|Remv) ([^ ]+).*/\2/p' | sort -u; [ $r = 0 ] || {{ echo @@fail; echo ""$o"" | tail -n 8; }}
+            var name = string.Join(", ", names); var n = LinUpdates.Names(names); var p = new Lin.Parts(Ssh.Run(t, $@"if command -v apt-get >/dev/null; then o=$(apt-get -s purge {n} 2>&1); r=$?; echo @@gone; echo ""$o"" | sed -nE 's/^(Purg|Remv) ([^ ]+).*/\2/p' | sort -u; [ $r = 0 ] || {{ echo @@fail; echo ""$o"" | tail -n 8; }}
 echo @@vital; dpkg-query -W -f '${{binary:Package}}\t${{Essential}}\t${{Protected}}\t${{Priority}}\n' | awk -F'\t' '$2==""yes"" || $3==""yes"" || $4==""required"" {{print $1}}'
 else o=$(dnf remove --assumeno {Dnf} {n} 2>&1); echo @@gone; echo ""$o"" | awk '/^Removing/{{on=1; next}} /^Transaction Summary/{{on=0}} on && /^ [^ ]/{{print $1}}' | sort -u; echo @@fail; echo ""$o"" | grep -A 12 '^Error' | head -n 12; fi; true", x, 300, true));
-            var gone = p["gone"]; var vital = new HashSet<string>(p["vital"].Select(v => v.Split(':')[0])); var stop = gone.Concat(new[] { name }).Where(g => IsVital(g) || vital.Contains(g.Split(':')[0])).Distinct().ToList();
+            var gone = p["gone"]; var vital = new HashSet<string>(p["vital"].Select(v => v.Split(':')[0])); var stop = gone.Concat(names).Where(g => IsVital(g) || vital.Contains(g.Split(':')[0])).Distinct().ToList();
             if (stop.Count > 0) throw new UserError($"ไม่ถอนให้ เพราะ {string.Join(", ", stop.Take(8))} จำเป็นต่อระบบ" + (stop.Contains(name) ? "" : $"\nและจะหายไปด้วยถ้าถอน {name}") + "\nถอนแล้วอาจเข้าเครื่องไม่ได้หรือเปิดเครื่องไม่ขึ้น");
             if (gone.Count == 0 || p["fail"].Any(l => !l.StartsWith("Error: Operation aborted"))) throw new UserError($"เครื่องปลายทางถอน {name} ไม่ได้\n" + string.Join("\n", p["fail"])); return gone;
         }

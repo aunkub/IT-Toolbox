@@ -75,7 +75,7 @@ Step '13-schedule' {
 }
 function Text { foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } } }
 Step '15-group' {
-  Page 'กลุ่มและส่งไฟล์'; Shot '15-group-empty'; Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ทดสอบ'; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' "$env:COMPUTERNAME, 192.0.2.1"; Shot '15-group-add'; Press 'เพิ่ม'; Start-Sleep 1
+  Page 'กลุ่มเครื่อง'; Shot '15-group-empty'; Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ทดสอบ'; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' "$env:COMPUTERNAME, 192.0.2.1"; Shot '15-group-add'; Press 'เพิ่ม'; Start-Sleep 1
   Press 'ตรวจสถานะ'; Idle; $t = Text; if ($t -notcontains 'ออนไลน์' -or $t -notcontains 'ติดต่อไม่ได้') { throw "status: $($t -join ' | ')" }
 }
 Step '15-send' {
@@ -86,8 +86,14 @@ Step '15-send-overwrite' { # เครื่องที่ส่งไม่ส
   Set-Content C:\lab\send.txt 'two'; Tick '192.0.2.1'; Tick $env:COMPUTERNAME; Press 'ส่งไฟล์'; Start-Sleep 2; Press 'เริ่มส่ง'; Start-Sleep 3; Shot '15-send-taken'; if ((Get-Content C:\lab-in\send.txt) -ne 'one') { throw 'did not ask' }
   Press 'เขียนทับ'; Start-Sleep 2; Idle; Start-Sleep 1; $t = Text; if ($t -notcontains 'ส่งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content C:\lab-in\send.txt) -ne 'two') { throw 'not replaced' }
 }
+Step '15-install' { # เครื่องที่ปิดอยู่ถูกกันออกก่อนเริ่ม อีกเครื่องติดตั้งและย้อนกลับจริง
+  $exe = 'C:\lab\ittb-app.exe'; & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V1 /DV=1.0.0 "/DOUT=$exe" test\app.nsi | Out-Null; Tick $env:COMPUTERNAME; Tick '192.0.2.1'; Shot '15-install-page'; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'ไฟล์ติดตั้ง' $exe; Fill 'คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)' '/S'; Shot '15-install-ask'
+  Press 'ตรวจก่อนติดตั้ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot '15-install-check'; Press 'ติดตั้ง'; Start-Sleep 2; Idle 150; Start-Sleep 1; Shot '15-install-result'; $t = Text; if ($t -notcontains 'ติดตั้งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'
+  $k = 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\ITTBExe'; if ((Get-ItemProperty $k).DisplayVersion -ne '1.0.0') { throw 'not installed' }
+  Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ITTB Exe'; Shot '15-undo-list'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Shot '15-undo-ask'; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if (Test-Path $k) { throw 'still installed' }
+}
 Step '16-audit' { Page 'บันทึกการทำงาน'; Idle; if (!((Text) -like '*ไม่พบการแก้ไข*')) { throw 'chain' } # จอเล็กเห็นไม่ครบทุกแถว จึงค้นหาทีละคำ
-  foreach ($q in 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', '192.0.2.1', 'ส่งไฟล์') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { Get-Content "$env:ProgramData\ITToolbox\Audit\audit-*.log" -Encoding UTF8 | Write-Host; throw "no $q" } }; Fill 'ค้นหาในตาราง' ''
+  foreach ($q in 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', '192.0.2.1', 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { Get-Content "$env:ProgramData\ITToolbox\Audit\audit-*.log" -Encoding UTF8 | Write-Host; throw "no $q" } }; Fill 'ค้นหาในตาราง' ''
 }
 Step '14-switch-while-busy' { # สลับหัวข้อขณะยังตรวจอยู่: หัวข้อใหม่ต้องโหลดเองเมื่องานก่อนเสร็จ
   Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Page 'ไดรเวอร์ในเครื่อง'; Idle 300; Start-Sleep 2; Idle 180

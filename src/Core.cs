@@ -98,6 +98,19 @@ namespace ITToolbox
             catch (Exception e) when (!(e is UserError)) { throw new UserError(Explain(t, e)); }
         }
 
+        /// <summary>เริ่มโปรแกรมที่เครื่องนั้น (ไม่มีหน้าต่าง) คืนเลข process</summary>
+        public static uint Start(Target t, string cmd)
+        {
+            try
+            {
+                var s = Scope(t, "cimv2"); s.Connect(); using (var c = new ManagementClass(s, new ManagementPath("Win32_Process"), null)) using (var p = c.GetMethodParameters("Create"))
+                {
+                    p["CommandLine"] = cmd; using (var r = c.InvokeMethod("Create", p, null)) { var e = Convert.ToUInt32(r["ReturnValue"]); if (e != 0) throw new UserError($"{t.Label} ไม่ยอมรันคำสั่ง (รหัส {e}{(e == 2 || e == 3 ? " ไม่มีสิทธิ์" : e == 9 ? " ไม่พบไฟล์" : "")})\n{cmd}"); return Convert.ToUInt32(r["ProcessId"]); }
+                }
+            }
+            catch (Exception e) when (!(e is UserError)) { throw new UserError(Explain(t, e)); }
+        }
+
         public const string NoAnswer = "RPC unavailable";
         public const string HowToOpen = "เครื่องปิดอยู่ ไม่ใช่ Windows หรือ Firewall ยังไม่เปิด\nถ้าเป็น Windows: รันตัวติดตั้ง IT Toolbox ที่เครื่องนั้น ติ๊ก \"ให้เครื่องอื่นดูข้อมูลเครื่องนี้ได้\" (Allow other PCs to inspect this PC) และตั้งเครือข่ายเป็น Private หรือ Domain";
         public static string Explain(Target t, Exception e)
@@ -189,7 +202,12 @@ namespace ITToolbox
         /// <summary>โฟลเดอร์รายงาน/สำรอง: เฉพาะ Administrators+SYSTEM เพราะงานตามเวลารันด้วยสิทธิ์ SYSTEM</summary>
         public static string DataDir(string sub)
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ITToolbox");
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ITToolbox"); Lock(root);
+            return Directory.CreateDirectory(Path.Combine(root, sub)).FullName;
+        }
+        /// <summary>สร้างหรือตั้งสิทธิ์โฟลเดอร์หลักใหม่ทุกครั้ง: ผู้ใช้ทั่วไปอาจสร้างดักไว้ก่อนใน ProgramData; root เป็น path ของเครื่องอื่นได้</summary>
+        public static void Lock(string root)
+        {
             var acl = new DirectorySecurity();
             acl.SetAccessRuleProtection(true, false);
             var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
@@ -202,7 +220,6 @@ namespace ITToolbox
                 Directory.SetAccessControl(root, acl);
             }
             else Directory.CreateDirectory(root, acl);
-            return Directory.CreateDirectory(Path.Combine(root, sub)).FullName;
         }
 
         static string Cell(object v) => v is DateTime d ? d.ToString("yyyy-MM-dd HH:mm:ss") : v is double n ? n.ToString("0.##") : v?.ToString() ?? "";
