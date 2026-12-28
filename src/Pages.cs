@@ -37,7 +37,12 @@ namespace ITToolbox
             P("sched", "ดูแลรักษา", "ตั้งเวลา", "ตั้งเวลาอัตโนมัติ", "ทำงานผ่าน Windows Task Scheduler แม้ไม่ได้เปิดโปรแกรม", "#6D28D9", "#2B1450", false, SchedPage),
             P("audit", "ดูแลรักษา", "บันทึกการทำงาน", "บันทึกการทำงาน", "ใครทำอะไรกับเครื่องใด เมื่อไร และผลเป็นอย่างไร", "#1D4ED8", "#101F45", false, AuditPage),
         };
-        static Grid TableCard(TableView t) => UI.Card(t, 0);
+        static Grid TableCard(TableView t)
+        {
+            var g = UI.Card(t, 0); var hid = new List<UIElement>();
+            t.Widen(on => { if (on) hid = (g.Parent as Grid)?.Children.Cast<UIElement>().Where(c => c != g && c.Visibility == Visibility.Visible).ToList() ?? hid; foreach (var c in hid) c.Visibility = on ? Visibility.Collapsed : Visibility.Visible; (Window.GetWindow(g) as Shell)?.Widen(on); });
+            return g;
+        }
         static string Lines(IEnumerable<string> l, int n = 14) { var a = l.ToList(); return string.Join("\n", a.Take(n)) + (a.Count > n ? $"\n... อีก {a.Count - n}" : ""); }
 
         // ---------- แดชบอร์ด ----------
@@ -264,7 +269,7 @@ namespace ITToolbox
         // ---------- กลุ่มเครื่องและส่งไฟล์ ----------
         static UIElement GroupPage(Shell s)
         {
-            var all = Groups.Load(); var shown = new List<Member>(); TableView tv = null; var group = UI.Combo(180, -1); PasswordBox Pw() => new PasswordBox { Width = 120, Height = 37 };
+            var all = Groups.Load(); var shown = new List<Member>(); TableView tv = null; var group = UI.Combo(160, -1); PasswordBox Pw() => new PasswordBox { Width = 110, Height = 37 };
             TextBox wu = UI.Box("", 150, @"DOMAIN\admin"), lu = UI.Box("", 130, "root หรือผู้ใช้ sudo"); PasswordBox wp = Pw(), lp = Pw(); string from = "", win = @"C:\Deploy", lin = "/opt/deploy";
             Target At(DataRow r) { var m = shown[(int)(long)r["_i"]]; return new Target { Host = m.Host, Linux = m.Linux, User = (m.Linux ? lu : wu).Text.Trim(), Pass = (m.Linux ? lp : wp).Password }; }
             void Fill()
@@ -419,7 +424,7 @@ namespace ITToolbox
             {
                 var t = s.Target; int c = cur; if (at == null || at.Label != t.Label || at.Linux != t.Linux) Array.Clear(cache, 0, 3); tv.Title = $"{t.Label}-{(c == 0 ? "updates" : c == 1 ? "update-history" : "drivers")}";
                 void Done(DataTable r, string note, List<Upd> l) { at = t; s.Shown("updates", t); cache[c] = r; notes[c] = note; if (c == 0) list = l; if (c == cur) Show(); else if (cache[cur] == null) Load(); }
-                if (c == 0) s.Run("ตรวจอัปเดตของ " + t.Label, x => Updates.Find(t, x), r => { int N(string n) => r.list.Count(u => u.Need == n); Done(Updates.Table(r.list), (r.list.Count > 0 ? $"จำเป็น {N(Upd.Must)} · แนะนำ {N(Upd.Should)} · เลือกได้ {N(Upd.IfNeeded)}" : "") + (r.note == "" ? "" : (r.list.Count > 0 ? "\n" : "") + r.note), r.list); });
+                if (c == 0) s.Run("ตรวจอัปเดตของ " + t.Label, x => Updates.Find(t, x), r => { int N(string n) => r.list.Count(u => u.Need == n); Done(Updates.Table(r.list), (r.list.Count > 0 ? $"จำเป็น {N(Upd.Must)} · แนะนำ {N(Upd.Should)} · เลือกได้ {N(Upd.IfNeeded)}" : "") + (r.note == "" ? "" : (r.list.Count > 0 ? " · " : "") + r.note), r.list); });
                 else s.Run((c == 1 ? "อ่านประวัติอัปเดตของ " : "อ่านไดรเวอร์ของ ") + t.Label, x => c == 1 ? Updates.History(t, x) : Updates.DriverTable(t), r => Done(r, "", null));
             });
             void Show() { tv.Set(cache[cur], cur == 0 ? "ทุกอย่างเป็นเวอร์ชันล่าสุดแล้ว" : "ยังไม่มีประวัติ"); tv.Note = notes[cur]; }

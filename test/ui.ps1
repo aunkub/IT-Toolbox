@@ -96,6 +96,7 @@ Step '16-audit' { Page 'บันทึกการทำงาน'; Idle; if (!
   foreach ($q in 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', '192.0.2.1', 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { Get-Content "$env:ProgramData\ITToolbox\Audit\audit-*.log" -Encoding UTF8 | Write-Host; throw "no $q" } }; Fill 'ค้นหาในตาราง' ''
 }
 Step '16-audit-topic' { Page 'ส่งไฟล์'; $t = Text; if ($t -notcontains 'ส่งไฟล์' -or $t -contains 'ติดตั้งโปรแกรม' -or $t -contains 'สร้างงานตั้งเวลา') { throw "send only: $($t -join ' | ')" }; Shot '16-audit-send'; Press 'รีเฟรช'; Idle; if ((Text) -contains 'สร้างงานตั้งเวลา') { throw 'topic lost after refresh' }; Page 'ติดตั้งและถอน'; if ((Text) -notcontains 'ติดตั้งโปรแกรม') { throw 'no install' }; Page 'ทั้งหมด' }
+Step '16-audit-wide' { Press 'ขยายตาราง'; Start-Sleep 1; Shot '16-audit-wide'; $t = Text; if ($t -contains 'เก็บย้อนหลัง' -or $t -notcontains 'สำเร็จ') { throw "wide: $($t -join ' | ')" }; Press 'ย่อตาราง'; Start-Sleep 1; if ((Text) -notcontains 'เก็บย้อนหลัง') { throw 'not back' } }
 Step '16-audit-days' {
   Choose 'ช่วงวันที่ดู' 'วันนี้'; Start-Sleep 1; if ((Text) -notcontains 'สำเร็จ') { throw 'today is empty' }; Choose 'ช่วงวันที่ดู' 'กำหนดเอง'; Start-Sleep 1; Fill 'ตั้งแต่วันที่' '2020-01-01'; Fill 'ถึงวันที่' '2020-01-31'; Press 'แสดง'; Start-Sleep 1; Shot '16-audit-custom'
   if ((Text) -contains 'สำเร็จ') { throw 'old range is not empty' }; Choose 'ช่วงวันที่ดู' 'ทุกวัน'

@@ -151,7 +151,7 @@ namespace ITToolbox
     /// <summary>ตารางมาตรฐานของทุกหน้า: ค้นหา เรียง ส่งออก และภาพประกอบเมื่อยังไม่มีข้อมูล</summary>
     public class TableView : Grid
     {
-        public readonly DataGrid Grid; readonly TextBlock _count, _note = UI.Text("", 13.5, new SolidColorBrush(Iso.Cyan), true); readonly WrapPanel _filters = new WrapPanel(); readonly TextBox _find; readonly StackPanel _empty; readonly TextBlock _emptyText;
+        public readonly DataGrid Grid; readonly TextBlock _count, _note = UI.Text("", 13.5, new SolidColorBrush(Iso.Cyan), true); readonly WrapPanel _filters = new WrapPanel(); readonly TextBox _find; readonly StackPanel _empty, _right = new StackPanel { Orientation = Orientation.Horizontal }; readonly TextBlock _emptyText; Action<bool> _widen;
         readonly DockPanel _bar = new DockPanel { Margin = new Thickness(12, 10, 12, 8) };
         public DataTable Table; public string Title = "report"; public Action<DataRowView> OnOpen = Dlg.Row, OnToggle; public bool PickAll;
         static readonly HashSet<string> Pills = new HashSet<string> { "สถานะ", "ระดับ", "ผล", "การเปลี่ยนแปลง", "ผลเทียบ", "การทำงาน", "ความจำเป็น" }
@@ -165,10 +165,10 @@ namespace ITToolbox
         public TableView(string art, string emptyText, params UIElement[] actions)
         {
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); RowDefinitions.Add(new RowDefinition());
-            _find = UI.Box("", 210, "ค้นหาในตาราง"); _find.TextChanged += (o, e) => Filter(); System.Windows.Automation.AutomationProperties.SetName(_find, "ค้นหาในตาราง");
+            _find = UI.Box("", 210, "ค้นหาในตาราง"); _find.TextChanged += (o, e) => Filter(); _find.Margin = new Thickness(0, 0, 0, 4); System.Windows.Automation.AutomationProperties.SetName(_find, "ค้นหาในตาราง");
             _count = UI.Text("", 12.5, UI.Br("Mute")); _count.Margin = new Thickness(12, 0, 12, 0);
-            var left = new WrapPanel(); left.Children.Add(_find); left.Children.Add(_filters); left.Children.Add(_count);
-            var right = new StackPanel { Orientation = Orientation.Horizontal }; foreach (var a in actions) right.Children.Add(a);
+            var left = new WrapPanel(); left.Children.Add(_find); left.Children.Add(_count); left.Children.Add(_filters);
+            var right = _right; foreach (var a in actions) right.Children.Add(a);
             right.VerticalAlignment = VerticalAlignment.Top; right.Children.Add(UI.Copy(() => Table == null ? "" : Util.Tsv(Table))); var ex = UI.Btn("ส่งออก", Export, "Ghost"); ex.ToolTip = "ส่งออกเฉพาะแถวที่แสดงอยู่ (หลังกรอง)"; ex.Margin = new Thickness(0); right.Children.Add(ex);
             DockPanel.SetDock(right, Dock.Right); _bar.Children.Add(right); _bar.Children.Add(left); _note.Margin = new Thickness(16, 0, 12, 10); Note = ""; var head = new StackPanel(); head.Children.Add(_bar); head.Children.Add(_note); Children.Add(head);
 
@@ -183,6 +183,14 @@ namespace ITToolbox
             _empty = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false, MaxWidth = 460 }; _empty.Children.Add(UI.Art(art, 150)); _empty.Children.Add(_emptyText);
             SetRowSpan(_empty, 2); Children.Add(_empty); _bar.Visibility = Grid.Visibility = Visibility.Collapsed;
         }
+        /// <summary>เพิ่มปุ่มขยายตาราง; to(true) = ซ่อนส่วนอื่นของหน้า</summary>
+        public void Widen(Action<bool> to)
+        {
+            var b = UI.Btn("", () => _widen(!_wide), "Ghost"); b.Content = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,5 V0 H5 M9,0 H14 V5 M14,9 V14 H9 M5,14 H0 V9"), Stroke = UI.Br("Ink"), StrokeThickness = 1.8, Width = 15, Height = 15 }; b.Margin = new Thickness(10, 0, 0, 0); b.Padding = new Thickness(11, 9, 11, 9); _right.Children.Add(b);
+            _widen = on => { _wide = on; b.ToolTip = on ? "กลับขนาดปกติ (Esc)" : "ขยายตาราง ซ่อนส่วนบนของหน้า"; System.Windows.Automation.AutomationProperties.SetName(b, on ? "ย่อตาราง" : "ขยายตาราง"); to(on); };
+            b.ToolTip = "ขยายตาราง ซ่อนส่วนบนของหน้า"; System.Windows.Automation.AutomationProperties.SetName(b, "ขยายตาราง"); PreviewKeyDown += (o, e) => { if (_wide && e.Key == Key.Escape) { e.Handled = true; _widen(false); } };
+        }
+        bool _wide;
         static bool InRow(object src) { for (var d = src as DependencyObject; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (d is DataGridRow) return true; else if (d is CheckBox) return false; return false; }
 
         public void Set(DataTable t, string none = "ไม่พบข้อมูล")
@@ -191,10 +199,10 @@ namespace ITToolbox
             foreach (var c in t.Columns.Cast<DataColumn>().Where(c => Picks.Contains(c.ColumnName)))
             {
                 var vals = t.Rows.Cast<DataRow>().GroupBy(r => r[c].ToString()).Where(g => g.Key != "").OrderByDescending(g => g.Count()).ToList(); if (vals.Count < 2 || vals.Count > 15) continue;
-                var pick = UI.Combo(172, 0, new[] { c.ColumnName + ": ทั้งหมด" }.Concat(vals.Select(g => $"{g.Key} ({g.Count():N0})")).ToArray()); pick.Margin = new Thickness(10, 0, 0, 4); System.Windows.Automation.AutomationProperties.SetName(pick, "กรอง " + c.ColumnName);
+                var pick = UI.Combo(172, 0, new[] { c.ColumnName + ": ทั้งหมด" }.Concat(vals.Select(g => $"{g.Key} ({g.Count():N0})")).ToArray()); pick.Margin = new Thickness(0, 0, 10, 4); System.Windows.Automation.AutomationProperties.SetName(pick, "กรอง " + c.ColumnName);
                 pick.Tag = new Func<string>(() => pick.SelectedIndex <= 0 ? "" : $"[{c.ColumnName}] = '{vals[pick.SelectedIndex - 1].Key.Replace("'", "''")}'"); pick.SelectionChanged += (o, e) => Filter(); _filters.Children.Add(pick);
             }
-            Grid.ItemsSource = null; Grid.ItemsSource = t.DefaultView; _bar.Visibility = Grid.Visibility = has ? Visibility.Visible : Visibility.Collapsed; _empty.Visibility = has ? Visibility.Collapsed : Visibility.Visible; _emptyText.Text = none; Filter();
+            Grid.ItemsSource = null; Grid.ItemsSource = t.DefaultView; _bar.Visibility = Grid.Visibility = has ? Visibility.Visible : Visibility.Collapsed; _empty.Visibility = has ? Visibility.Collapsed : Visibility.Visible; _emptyText.Text = none; Filter(); if (!has && _wide) _widen(false); // ปุ่มย่อซ่อนอยู่กับแถบเครื่องมือ
             if (has) Grid.ScrollIntoView(t.DefaultView[0]);
         }
         /// <summary>แสดงผลใหม่หลังแก้แถวในตารางเดิม โดยคงตำแหน่งที่ดูอยู่</summary>
@@ -241,7 +249,10 @@ namespace ITToolbox
                 var st = new Style(typeof(TextBlock)); bool num = e.PropertyType == typeof(double) || e.PropertyType == typeof(long), wrap = Wraps.Contains(n);
                 b.Mode = BindingMode.OneWay; if (n.EndsWith(" (MB)")) b.Converter = new SizeConverter(); else if (e.PropertyType == typeof(double)) b.StringFormat = "N2"; else if (e.PropertyType == typeof(DateTime)) b.StringFormat = "yyyy-MM-dd HH:mm";
                 st.Setters.Add(new Setter(TextBlock.TextWrappingProperty, wrap ? TextWrapping.Wrap : TextWrapping.NoWrap)); st.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
-                if (num) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right)); if (!num && !wrap && e.PropertyType == typeof(string)) st.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 20.0));
+                if (num) st.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right)); if (!num && !wrap && e.PropertyType == typeof(string)) {
+                    st.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 20.0)); st.Setters.Add(new Setter(ToolTipProperty, new Binding("Text") { RelativeSource = RelativeSource.Self })); // ชี้ที่ข้อความที่ถูกตัดเพื่ออ่านเต็ม
+                    st.Setters.Add(new EventSetter(ToolTipOpeningEvent, new ToolTipEventHandler((x, y) => { var a = (TextBlock)x; var all = new TextBlock { Text = a.Text, FontSize = a.FontSize, FontFamily = a.FontFamily }; all.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); y.Handled = all.DesiredSize.Width <= ((a.Parent as DataGridCell)?.ActualWidth ?? 0) - 23 && all.DesiredSize.Height <= 24; })));
+                }
                 c = new DataGridTextColumn { Binding = b, ElementStyle = st, SortMemberPath = n, MaxWidth = wrap ? 400 : n == "ค่า" ? 760 : 380 }; if (wrap) c.Width = n == "ความหมาย" ? 285 : n == "รายละเอียดผล" ? 400 : 330; if (wrap && Table.Columns.Contains("หลังติดตั้ง")) c.Width = 290; if (n == "เอกสารอ้างอิง") c.Width = 180;
             }
             if (Table.Columns.Contains("_arrow")) c.CanUserSort = false; // เรียงใหม่แล้วลูกจะหลุดจากแม่

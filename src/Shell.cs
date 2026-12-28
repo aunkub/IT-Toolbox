@@ -15,7 +15,7 @@ using System.Windows.Threading;
 namespace ITToolbox
 {
 
-    public class PageDef { public string Id, Group, Name, Title, Sub; public Color C1, C2; public bool Remote; public Func<Shell, UIElement> Build; public UIElement View; public Target At; }
+    public class PageDef { public string Id, Group, Name, Title, Sub; public Color C1, C2; public bool Remote, Wide; public Func<Shell, UIElement> Build; public UIElement View; public Target At; }
 
     public class Shell : Window
     {
@@ -23,6 +23,7 @@ namespace ITToolbox
         readonly ContentControl _view = new ContentControl { Focusable = false }; readonly Border _hero = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1) };
         readonly TextBlock _title = UI.Text("", 25, Brushes.White, true), _sub = UI.Text("", 13.5, new SolidColorBrush(Iso.C("#D4E3FF"))), _status = UI.Text("พร้อมใช้งาน", 12.5, UI.Br("Mute"));
         readonly Image _art = new Image { Height = 156, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        readonly WrapPanel _txt = new WrapPanel { VerticalAlignment = VerticalAlignment.Center }; readonly StackPanel _names = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; readonly Grid _heroBox = new Grid();
         readonly StackPanel _targetBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0) };
         public readonly TextBox Host = UI.Box("", 175, "เครื่องนี้"), User = UI.Box("", 160, @"DOMAIN\admin"); public readonly PasswordBox Pass = new PasswordBox { Width = 135, Height = 37 }; public readonly ComboBox Os = UI.Combo(130, 0, "Windows", "Linux (SSH)"); static readonly object Asking = new object();
         readonly Border _run = new Border { Width = 170, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Field"), Visibility = Visibility.Hidden, ClipToBounds = true, Margin = new Thickness(14, 0, 14, 0) };
@@ -48,13 +49,13 @@ namespace ITToolbox
             _art.Margin = new Thickness(0, 0, 26, 0);
             _targetBar.Children.Add(UI.Field("ระบบ", Os)); _targetBar.Children.Add(UI.Field("เครื่องเป้าหมาย", Host)); _targetBar.Children.Add(UI.Field("บัญชีผู้ดูแล (ถ้าต่างเครื่อง)", User)); _targetBar.Children.Add(UI.Field("รหัสผ่าน", Pass));
             foreach (StackPanel f in _targetBar.Children) ((TextBlock)f.Children[0]).Foreground = _sub.Foreground; // บนพื้นสี สีเทาอ่านไม่ออก
-            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 20, 4) }; _sub.Margin = new Thickness(0, 4, 0, 0); txt.Children.Add(_title); txt.Children.Add(_sub); txt.Children.Add(_targetBar);
-            var hg = new Grid(); hg.Children.Add(_art); hg.Children.Add(txt); _hero.Child = hg; _hero.BorderBrush = UI.Br("CardEdge");
-            var heroBox = new Grid { Height = 174 }; heroBox.Children.Add(new Border { CornerRadius = new CornerRadius(18), Background = Brushes.Black, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 8, Direction = 270, Opacity = .6, Color = Iso.C("#02050D") } }); heroBox.Children.Add(_hero);
+            _names.Children.Add(_title); _names.Children.Add(_sub); _txt.Children.Add(_names); _txt.Children.Add(_targetBar); SizeChanged += (o, e) => Fit();
+            var hg = new Grid(); hg.Children.Add(_art); hg.Children.Add(_txt); _hero.Child = hg; _hero.BorderBrush = UI.Br("CardEdge");
+            _heroBox.Children.Add(new Border { CornerRadius = new CornerRadius(18), Background = Brushes.Black, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 8, Direction = 270, Opacity = .6, Color = Iso.C("#02050D") } }); _heroBox.Children.Add(_hero);
 
             var foot = new DockPanel { LastChildFill = true, Margin = new Thickness(6, 0, 6, 0), Height = 28 }; DockPanel.SetDock(_cancel, Dock.Right); DockPanel.SetDock(_run, Dock.Right); foot.Children.Add(_cancel); foot.Children.Add(_run); _status.TextTrimming = TextTrimming.CharacterEllipsis; _status.TextWrapping = TextWrapping.NoWrap; foot.Children.Add(_status);
             var bar = new Border { Width = 60, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Accent"), HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() }; _run.Child = bar;
-            var main = UI.Rows((heroBox, false), (_stale, false), (_view, true), (foot, false)); main.Margin = new Thickness(20, 18, 22, 10); Grid.SetColumn(main, 1); root.Children.Add(main); Content = root;
+            var main = UI.Rows((_heroBox, false), (_stale, false), (_view, true), (foot, false)); main.Margin = new Thickness(20, 18, 22, 10); Grid.SetColumn(main, 1); root.Children.Add(main); Content = root;
             Loaded += (o, e) => { ((TranslateTransform)bar.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-60, 170, TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever }); Go("home"); };
             Closing += (o, e) => { if (_cts == null) return; e.Cancel = true; if (_closing || !Dlg.Ask("มีงานกำลังทำอยู่", "ปิดโปรแกรมตอนนี้ งานจะหยุดกลางคัน", "ปิดโปรแกรม", "sched")) return;
                 // รอให้งานหยุด ลบไฟล์ชั่วคราว และลงบันทึกก่อน แต่ไม่เกิน 15 วินาที
@@ -84,10 +85,20 @@ namespace ITToolbox
             if (Current == id) return; Current = id; var p = _pages[id]; _nav[id].IsChecked = true;
             _title.Text = p.Title; _sub.Text = p.Sub; _art.Source = Iso.Image(id); _targetBar.Visibility = p.Remote ? Visibility.Visible : Visibility.Collapsed;
             _hero.Background = new LinearGradientBrush(p.C1, p.C2, 18);
-            if (p.View == null) p.View = p.Build(this);
+            if (p.View == null) p.View = p.Build(this); Fit();
             _view.Content = p.View; Stale();
             _view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
             _art.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)));
+        }
+
+        /// <summary>ซ่อนส่วนหัวของหน้านี้ ให้ตารางใช้พื้นที่ทั้งหมด</summary>
+        public void Widen(bool on) { _pages[Current].Wide = on; Fit(); }
+        /// <summary>หน้าต่างเตี้ย (จอเล็ก หรือขยายตัวอักษรของ Windows): ส่วนหัวเหลือบรรทัดเดียว ให้พื้นที่กับตาราง</summary>
+        void Fit()
+        {
+            if (Current == null) return; var p = _pages[Current]; bool low = ActualHeight < 760; _heroBox.Visibility = p.Wide ? Visibility.Collapsed : Visibility.Visible; _heroBox.Height = low ? double.NaN : 174;
+            _art.Visibility = low ? Visibility.Collapsed : Visibility.Visible; _title.FontSize = low ? 20 : 25; _sub.Margin = new Thickness(0, low ? 0 : 4, 0, 0); _sub.Visibility = low && p.Remote ? Visibility.Collapsed : Visibility.Visible;
+            _txt.Orientation = low ? Orientation.Horizontal : Orientation.Vertical; _txt.Margin = low ? new Thickness(22, 8, 10, 10) : new Thickness(28, 0, 20, 4); _names.Margin = new Thickness(0, 0, low ? 24 : 0, 0); _targetBar.Margin = new Thickness(0, low ? 0 : 9, 0, 0);
         }
 
         /// <summary>หน้าแจ้งว่าตารางที่แสดงอยู่เป็นของเครื่องใด (null = มาจากไฟล์)</summary>
