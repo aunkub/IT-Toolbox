@@ -116,6 +116,7 @@ echo @@miss; while read -r p v w; do save ""$p"" ""$v"" >/dev/null 2>&1 </dev/nu
 else
 printf '%s\n' ""dnf -y {dnf} {n}"" > $D/cmd
 dnf -y {dnf} --downloadonly --setopt=destdir=$D/new {n} > $D/sim 2>&1 || {{ echo @@fail; tail -n 12 $D/sim; exit 0; }}
+if grep -q '^Downgrading:' $D/sim; then echo @@fail; echo ""เครื่องนี้มีเวอร์ชันใหม่กว่าอยู่แล้ว""; exit 0; fi # apt ไม่ยอมเองอยู่แล้ว
 rpm -qp --qf '%{{NAME}} %{{ARCH}} %{{EVR}}\n' $D/new/*.rpm 2>/dev/null | while read -r p a w; do v=$(rpm -q --qf '%{{EVR}}\n' ""$p.$a"" 2>/dev/null | tail -n 1); case ""$v$p"" in *'not installed'*|kernel*) v=;; esac; case ""$p"" in kernel*) v=;; esac; if [ -n ""$v"" ]; then echo ""$p $v $w""; else echo ""$p"" >> $D/added; fi; done | sed 's/(none)://g' > $D/info
 # dnf จดไฟล์ที่ดาวน์โหลดไว้ และลบทิ้งเมื่อติดตั้งครั้งถัดไปสำเร็จ จึงต้องย้ายออกมา
 echo @@miss; while read -r p v w; do r=${{v#*:}}; dnf -y reinstall --downloadonly --setopt=destdir=$D/dl ""$p-$v"" >/dev/null 2>&1 </dev/null; mv $D/dl/*.rpm $D/old/ 2>/dev/null; ls $D/old/$p-$r.*.rpm >/dev/null 2>&1 || echo ""$p $v""; done < $D/info
