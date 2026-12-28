@@ -414,10 +414,10 @@ namespace ITToolbox
             void Del()
             {
                 var pick = tv.Checked().Select(r => Items(at)[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ตรวจสอบก่อน แล้วติ๊กรายการที่ต้องการลบ", "clean"); return; }
-                if (!Dlg.Ask($"ลบไฟล์ขยะบน {at.Label}?", string.Join("\n", pick.Select(p => "• " + p.Name + (at.Linux ? "\n   " + p.Note : ""))) + $"\n\nลบถาวรเฉพาะไฟล์ที่เก่ากว่า {atDays} วัน ไฟล์ที่ใช้งานอยู่จะถูกข้าม", "ลบ", "clean")) return;
+                if (!Dlg.Ask($"ลบไฟล์ขยะบน {at.Label}?", string.Join("\n", pick.Select(p => "• " + p.Name + "\n   " + p.Note)) + $"\n\nลบถาวรเฉพาะไฟล์ที่เก่ากว่า {atDays} วัน ไฟล์ที่ใช้งานอยู่จะถูกข้าม", "ลบ", "clean")) return;
                 s.Run("ล้างไฟล์ขยะ", x => { long b = 0; int f = 0, l = 0; foreach (var p in pick) { var r = One(at, p, atDays, true, x); b += r.bytes; f += r.files; l += r.locked; } return (b, f, l); }, r => { Dlg.Info("ล้างไฟล์ขยะแล้ว", $"คืนพื้นที่ {Util.Size(r.b)} จาก {r.f:N0} ไฟล์\nข้ามไฟล์ที่ใช้งานอยู่ {r.l:N0} ไฟล์", "clean"); Check(); });
             }
-            tv = new TableView("clean", "กดตรวจสอบเพื่อดูขนาดไฟล์ขยะ", UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "junk" };
+            tv = new TableView("clean", "กดตรวจสอบเพื่อดูขนาดไฟล์ขยะ", UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "junk", PickAll = true };
             return UI.Rows((UI.Card(UI.Bar(UI.Field("เก่ากว่า (วัน)", days), UI.Btn("ตรวจสอบ", Check), total)), false), (TableCard(tv), true));
         }
 

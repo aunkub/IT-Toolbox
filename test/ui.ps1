@@ -51,6 +51,13 @@ Step '10-disk-onedrive' { # ต้องเตือนก่อนลบไฟ�
   finally { Remove-Item $k -Recurse }
 }
 Step '11-clean' { Page 'ล้างไฟล์ขยะ'; Press 'ตรวจสอบ'; Idle 180 }
+Step '11-clean-all' { # เลือกทั้งหมด: กล่องยืนยันต้องมีคำเตือนของถังรีไซเคิล แล้วยกเลิก ไม่ลบจริง
+  $p = (Find 'เลือกทุกแถวที่แสดง' ([Windows.Automation.ControlType]::CheckBox)).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern); $p.Toggle(); Start-Sleep 1
+  $k = @(Wins | ForEach-Object { $_.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::DataItem))) } | ForEach-Object { $_.FindFirst($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox))) } | Where-Object { $_ } | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }); "      rows on screen: $k"; if ($k.Count -lt 3 -or $k -ne 'On') { throw 'a row is not ticked' }
+  Shot '11-clean-all-picked'; Press 'ลบที่เลือก'; Start-Sleep 2
+  $t = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Edit)) | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }; Shot '11-clean-all-ask'; Press 'ยกเลิก'; Start-Sleep 1; $p.Toggle()
+  if ("$t" -notmatch 'กู้คืนไม่ได้หลังลบ' -or "$t" -notmatch 'Crash dump') { throw "not all picked: $t" }
+}
 Step '12-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' 'C:\lab'; Press 'ค้นหา'; Idle }
 Step '12-changes-restore' {
   $f = 'C:\lab\doc.txt'; Set-Content $f 'good'; $null = Invoke-CimMethod Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = 'C:\'; Context = 'ClientAccessible' }; Start-Sleep 1; Set-Content $f 'broken'
