@@ -292,7 +292,7 @@ namespace ITToolbox
                     if (tv.Table != t) return; // เปลี่ยนกลุ่มไประหว่างรอ
                     for (int i = 0; i < rows.Count; i++)
                     {
-                        var (h, e) = r[i]; var w = rows[i]; w["สถานะ"] = e == null ? "ออนไลน์" : e is OperationCanceledException ? Audit.Stop : "ติดต่อไม่ได้"; w["รายละเอียดผล"] = e?.Message ?? ""; if (e != null) continue;
+                        var (h, e) = r[i]; var w = rows[i]; w["สถานะ"] = e == null ? "ออนไลน์" : e is OperationCanceledException ? Audit.Stop : e.Message.Contains("ปฏิเสธสิทธิ์") || e.Message.Contains("ไม่รับชื่อผู้ใช้") ? "บัญชีไม่ผ่าน" : "ติดต่อไม่ได้"; w["รายละเอียดผล"] = e?.Message ?? ""; if (e != null) continue;
                         var d = h.Disks.OrderByDescending(k => k.used / k.total).FirstOrDefault(); w["ชื่อเครื่อง"] = h.Name; w["ระบบ"] = h.Os.Replace("Microsoft ", ""); w["CPU (%)"] = Math.Round(h.Cpu, 1); w["หน่วยความจำ (%)"] = Math.Round(h.MemUsed * 100 / Math.Max(1, h.MemTotal), 1); w["ดิสก์ที่เต็มสุด"] = d.total > 0 ? $"{d.drive} {d.used * 100 / d.total:N0}%" : ""; w["เปิดมาแล้ว"] = $"{(int)h.Up.TotalDays} วัน {h.Up.Hours} ชม.";
                     }
                     int ok = r.Count(i => i.error == null); tv.Changed(); tv.Note = $"ออนไลน์ {ok} จาก {rows.Count} เครื่อง" + (rows.Select((w, i) => !on[i].Linux && (r[i].error?.Message.StartsWith("ติดต่อไม่ได้") ?? false)).Any(b => b) ? "\n" + Wmi.HowToOpen.Split('\n')[1] : "");

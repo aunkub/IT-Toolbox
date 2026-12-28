@@ -40,7 +40,7 @@ Step 'linux-23-purge' { & $Ask 'dpkg -i /srv/child/child.deb || rpm -i /srv/chil
 function Text { foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } } }
 Step 'linux-24-group' { # กลุ่มเดียวมี Windows, Linux และเครื่องที่ปิดอยู่
   Page 'กลุ่มเครื่อง'; foreach ($i in @('Windows', "$env:COMPUTERNAME, 192.0.2.1"), @('Linux*', $Ip)) { Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ผสม'; Choose 'ระบบของเครื่องที่เพิ่ม' $i[0]; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' $i[1]; Press 'เพิ่ม'; Start-Sleep 1 }
-  Fill 'บัญชี Linux' $User; Fill 'รหัสผ่าน Linux' $env:PW; Press 'ตรวจสถานะ'; Start-Sleep 1; Idle; $n = @(Text | Where-Object { $_ -eq 'ออนไลน์' }).Count; if ($n -ne 2) { throw "$n online: $((Text) -join ' | ')" }
+  Fill 'บัญชี Linux' $User; Fill 'รหัสผ่าน Linux' 'wrong'; Press 'ตรวจสถานะ'; Start-Sleep 1; Idle; if ((Text) -notcontains 'บัญชีไม่ผ่าน') { throw "wrong password: $((Text) -join ' | ')" }; Fill 'รหัสผ่าน Linux' $env:PW; Press 'ตรวจสถานะ'; Start-Sleep 1; Idle; $n = @(Text | Where-Object { $_ -eq 'ออนไลน์' }).Count; if ($n -ne 2) { throw "$n online: $((Text) -join ' | ')" }
 }
 Step 'linux-25-send' {
   $f = "$env:TEMP\ittb ส่ง.txt"; Set-Content $f 'hello'; (Find 'เลือกทุกแถวที่แสดง' ([Windows.Automation.ControlType]::CheckBox)).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Press 'ส่งไฟล์'; Start-Sleep 2; Fill 'ไฟล์หรือโฟลเดอร์ที่จะส่ง' $f; Fill 'วางในโฟลเดอร์นี้บน Windows' 'C:\ittb-in'; Fill 'วางในโฟลเดอร์นี้บน Linux' '/opt/ittb-in'; Shot 'linux-25-ask'; Press 'เริ่มส่ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot 'linux-25-result'
