@@ -32,7 +32,7 @@ T 'send asks before it overwrites' {
 T 'send refuses' { Fails 'ของระบบ' { $p.Send($t, 'C:\Windows\Temp', $true, $x, $null) }; Fails 'เป็นลิงก์' { $p.Send($t, 'C:\lab-link\x', $true, $x, $null) }; Fails 'ไดรฟ์ Q:' { $p.Send($t, 'Q:\x', $true, $x, $null) } }
 T 'machine that is off is known quickly' { $o = New-Object ITToolbox.Target; $o.Host = '192.0.2.1'; $c = [Diagnostics.Stopwatch]::StartNew(); Fails 'ติดต่อไม่ได้' { $p.Send($o, 'C:\x', $true, $x, $null) }; if ($c.Elapsed.TotalSeconds -gt 10) { throw "$($c.Elapsed)" }; "$($c.ElapsedMilliseconds) ms" }
 function App($n) { $a = [ITToolbox.Apps]::List($t) | Where-Object Name -eq $n; if (!$a) { throw "no $n" }; $a }
-foreach ($n in 'ITTB Msi', 'ITTB Quiet') { T "uninstall $n" { $a = App $n; $r = [ITToolbox.Apps]::RemoteUninstall($t, $a, $x); if ([ITToolbox.Apps]::List($t) | Where-Object Name -eq $n) { throw 'still installed' }; $r } }
+foreach ($q in 'ITTB Msi', 'ITTB Quiet') { T "uninstall $q" { $a = App $q; $r = [ITToolbox.Apps]::RemoteUninstall($t, $a, $x); if ([ITToolbox.Apps]::List($t) | Where-Object Name -eq $q) { throw 'still installed' }; $r } }
 T 'uninstall that the installer refuses' { $a = App 'ITTB Stuck'; Fails '1603' { [ITToolbox.Apps]::RemoteUninstall($t, $a, $x) }; $null = App 'ITTB Stuck' }
 T 'uninstall without a quiet command' { Fails 'ไม่มีคำสั่งถอนแบบเงียบ' { [ITToolbox.Apps]::RemoteUninstall($t, (App 'ITTB Loud'), $x) } }
 T 'nothing left behind' { if (Get-ChildItem "$($t.Root)\Windows\Temp" -Filter ittb-*) { throw 'log files left' } }

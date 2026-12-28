@@ -37,7 +37,7 @@ namespace ITToolbox
         {
             if (t.IsLocal) return; if (t.Linux) port = t.Name != t.Host && int.TryParse(t.Host.Split(':')[1], out var p) ? p : 22;
             var s = (string)Net.TestPorts(t.Name, new List<int> { port }, 3000, false, new Ctx()).Rows[0]["สถานะ"];
-            if (s != "Open") throw new UserError($"ติดต่อไม่ได้ (พอร์ต {port}): " + (t.Linux ? "เครื่องปิดอยู่ ไม่มี openssh-server หรือ Firewall ยังไม่เปิด" : Wmi.HowToOpen));
+            if (s != "Open") throw new UserError($"ติดต่อไม่ได้ (พอร์ต {port}): เครื่องปิดอยู่หรือ Firewall ยังไม่เปิด");
         }
 
         /// <summary>ทำพร้อมกันหลายเครื่อง เครื่องที่ไม่สำเร็จไม่ทำให้เครื่องอื่นหยุด; error = null คือสำเร็จ</summary>
@@ -62,7 +62,7 @@ namespace ITToolbox
     class Watched : FileStream
     {
         readonly Ctx _x; readonly Action<int> _read;
-        public Watched(string f, Ctx x, Action<int> read = null, FileOptions o = FileOptions.SequentialScan) : base(f, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, o) { _x = x; _read = read; }
+        public Watched(string f, Ctx x, Action<int> read = null) : base(f, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan) { _x = x; _read = read; }
         public override int Read(byte[] b, int at, int n) { _x.Check(); int got = base.Read(b, at, n); _read?.Invoke(got); return got; }
     }
 
@@ -116,6 +116,21 @@ namespace ITToolbox
 
         // ---------- Windows (SMB) ----------
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetDiskFreeSpaceEx(string dir, out ulong free, IntPtr total, IntPtr all);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(Microsoft.Win32.SafeHandles.SafeFileHandle h, IntPtr b, int n, out int got, IntPtr o);
+        /// <summary>อ่านจากดิสก์ของปลายทางจริง ไม่ใช่ cache ของเครื่องนี้ (FILE_FLAG_NO_BUFFERING บังคับให้ buffer ตรงขอบ sector ซึ่ง FileStream ทำให้ไม่ได้)</summary>
+        static string DiskHash(string f, Ctx x)
+        {
+            const int N = 1 << 20; var raw = Marshal.AllocHGlobal(N + 4096); var at = new IntPtr((raw.ToInt64() + 4095) & ~4095L); var b = new byte[N];
+            try
+            {
+                using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, (FileOptions)0x20000000)) using (var h = SHA256.Create())
+                {
+                    int got; do { x.Check(); if (!ReadFile(s.SafeFileHandle, at, N, out got, IntPtr.Zero)) throw new IOException(new System.ComponentModel.Win32Exception().Message); Marshal.Copy(at, b, 0, got); h.TransformBlock(b, 0, got, null, 0); } while (got == N);
+                    h.TransformFinalBlock(b, 0, 0); return BitConverter.ToString(h.Hash).Replace("-", "").ToLowerInvariant();
+                }
+            }
+            finally { Marshal.FreeHGlobal(raw); }
+        }
         void ToWindows(Target t, string dest, bool over, Ctx x, Action<long> sent)
         {
             Groups.Reach(t, 445); t.ConnectShare(); string root = t.IsLocal ? dest.Substring(0, 2) : $@"\\{t.Host}\{dest[0]}$", to = root + dest.Substring(2);
@@ -123,7 +138,7 @@ namespace ITToolbox
             {
                 if (!Directory.Exists(root + "\\")) throw new UserError($"เข้าไดรฟ์ {dest[0]}: ของ {t.Label} ไม่ได้ ไม่มีไดรฟ์นี้ หรือบัญชีไม่ใช่ Administrator ของเครื่องนั้น");
                 // ผู้ใช้ทั่วไปของเครื่องนั้นอาจวางลิงก์ดักไว้ ให้ไฟล์ไปลงที่อื่นด้วยสิทธิ์ผู้ดูแล
-                void Real(string dir) { for (var d = dir; d.Length > root.Length; d = Path.GetDirectoryName(d)) if (Directory.Exists(d) && Disk.IsLink(new DirectoryInfo(d))) throw new UserError("ปลายทางเป็นลิงก์ไปที่อื่น ไม่ส่งให้: " + d); }
+                void Real(string dir) { for (var d = dir; d.Length > root.Length + 1; d = Path.GetDirectoryName(d)) if (Directory.Exists(d) && Disk.IsLink(new DirectoryInfo(d))) throw new UserError("ปลายทางเป็นลิงก์ไปที่อื่น ไม่ส่งให้: " + d); }
                 foreach (var d in Files.Select(f => Path.GetDirectoryName(to + "\\" + f.rel)).Concat(Dirs.Select(d => to + "\\" + d)).Distinct()) Real(d);
                 var folder = Files.FirstOrDefault(f => Directory.Exists(to + "\\" + f.rel)).rel ?? Dirs.FirstOrDefault(d => File.Exists(to + "\\" + d)); if (folder != null) throw new UserError("ชื่อซ้ำกับของเดิมที่เป็นคนละชนิด (ไฟล์กับโฟลเดอร์): " + folder);
                 var old = Files.Where(f => File.Exists(to + "\\" + f.rel)).Select(f => f.rel).ToList(); if (old.Count > 0 && !over) throw new TakenError(Few(old));
@@ -135,8 +150,7 @@ namespace ITToolbox
                     try
                     {
                         using (var i = new Watched(f.full, x, n => sent?.Invoke(n))) using (var o = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { i.CopyTo(o, 1 << 20); o.Flush(true); }
-                        // 0x20000000 = FILE_FLAG_NO_BUFFERING: อ่านจากเครื่องปลายทางจริง ไม่ใช่ cache ของเครื่องนี้
-                        using (var s = new Watched(tmp, x, null, t.IsLocal ? FileOptions.SequentialScan : (FileOptions)0x20000000)) if (Hash(s) != f.sha) throw new UserError("ไฟล์ที่ปลายทางไม่ตรงกับต้นฉบับ: " + f.rel);
+                        if (DiskHash(tmp, x) != f.sha) throw new UserError("ไฟล์ที่ปลายทางไม่ตรงกับต้นฉบับ: " + f.rel);
                         File.SetLastWriteTimeUtc(tmp, f.when); if (File.Exists(end)) { if (!over) throw new TakenError(f.rel); File.Replace(tmp, end, null, true); } else File.Move(tmp, end);
                     }
                     finally { if (File.Exists(tmp)) File.Delete(tmp); }

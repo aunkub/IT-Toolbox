@@ -62,8 +62,8 @@ namespace ITToolbox
             var tiles = new UniformGrid { Columns = 4, Margin = new Thickness(-7, -6, -7, 0), VerticalAlignment = VerticalAlignment.Top };
             foreach (var p in All.Skip(1))
             {
-                var g = new DockPanel(); var i = UI.Art(p.Id, 58); i.Width = 78; i.Margin = new Thickness(0, 0, 12, 0); g.Children.Add(i); var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var l = UI.Text(p.Name, 14.5, null, true); l.TextWrapping = TextWrapping.NoWrap; t.Children.Add(new Viewbox { Child = l, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left }); g.Children.Add(t);
-                var b = new Button { Style = (Style)UI.Theme["Tile"], Content = g, Margin = new Thickness(7, 6, 7, 6), HorizontalContentAlignment = HorizontalAlignment.Left, Height = 77 }; System.Windows.Automation.AutomationProperties.SetName(b, p.Name); b.Click += (o, e) => s.Go(p.Id); tiles.Children.Add(b);
+                var g = new DockPanel(); var i = UI.Art(p.Id, 42); i.Width = 62; i.Margin = new Thickness(0, 0, 12, 0); g.Children.Add(i); var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var l = UI.Text(p.Name, 14.5, null, true); l.TextWrapping = TextWrapping.NoWrap; t.Children.Add(new Viewbox { Child = l, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left }); g.Children.Add(t);
+                var b = new Button { Style = (Style)UI.Theme["Tile"], Content = g, Margin = new Thickness(7, 5, 7, 5), HorizontalContentAlignment = HorizontalAlignment.Left, Height = 60 }; System.Windows.Automation.AutomationProperties.SetName(b, p.Name); b.Click += (o, e) => s.Go(p.Id); tiles.Children.Add(b);
             }
             tiles.SizeChanged += (o, e) => tiles.Columns = tiles.ActualWidth < 1000 ? 3 : 4;
             Load();
@@ -269,13 +269,13 @@ namespace ITToolbox
             Target At(DataRow r) { var m = shown[(int)(long)r["_i"]]; return new Target { Host = m.Host, Linux = m.Linux, User = (m.Linux ? lu : wu).Text.Trim(), Pass = (m.Linux ? lp : wp).Password }; }
             void Fill()
             {
-                shown = all.Where(m => m.Group == group.SelectedItem as string).ToList(); var t = Util.Tab("เลือก:b", "เครื่อง", "สถานะ", "ชื่อเครื่อง", "ระบบ", "CPU (%):n", "หน่วยความจำ (%):n", "ดิสก์ที่เต็มสุด", "เปิดมาแล้ว", "รายละเอียดผล", "_i:i");
-                for (int i = 0; i < shown.Count; i++) t.Rows.Add(false, shown[i].Host, "", "", shown[i].Linux ? "Linux" : "Windows", DBNull.Value, DBNull.Value, "", "", "", i); tv.Set(t, "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก");
+                shown = all.Where(m => m.Group == group.SelectedItem as string).ToList(); var t = Util.Tab("เลือก:b", "เครื่อง", "สถานะ", "รายละเอียดผล", "ชื่อเครื่อง", "ระบบ", "CPU (%):n", "หน่วยความจำ (%):n", "ดิสก์ที่เต็มสุด", "เปิดมาแล้ว", "_i:i");
+                for (int i = 0; i < shown.Count; i++) t.Rows.Add(false, shown[i].Host, "", "", "", shown[i].Linux ? "Linux" : "Windows", DBNull.Value, DBNull.Value, "", "", i); tv.Set(t, "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก");
             }
             void Names(string pick) { var n = all.Select(m => m.Group).Distinct().OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ToList(); group.ItemsSource = n; group.SelectedIndex = Math.Max(n.IndexOf(pick), n.Count > 0 ? 0 : -1); Fill(); }
             void AddTo() => Shell.Try(() =>
             {
-                var name = UI.Box(group.SelectedItem as string ?? "", 260, "เช่น บัญชี หรือ Server"); var os = UI.Combo(150, 0, "Windows", "Linux (SSH)"); var hosts = new TextBox { Width = 790, Height = 120, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, Tag = "192.168.1.10, 192.168.1.20, PC-ACC01" };
+                var name = UI.Box(group.SelectedItem as string ?? "", 260, "เช่น บัญชี หรือ Server"); var os = UI.Combo(150, 0, "Windows", "Linux (SSH)"); var hosts = new TextBox { Width = 790, Height = 84, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, Tag = "192.168.1.10, 192.168.1.20, PC-ACC01" };
                 var b = new StackPanel(); b.Children.Add(UI.Bar(UI.Field("ชื่อกลุ่ม", name), UI.Field("ระบบของเครื่องที่เพิ่ม", os))); b.Children.Add(UI.Bar(UI.Field("ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)", hosts))); b.Children.Add(UI.Text("กลุ่มเดียวมีทั้ง Windows และ Linux ได้ โดยเพิ่มทีละระบบ · ไม่เก็บบัญชีหรือรหัสผ่าน", 12.5, UI.Br("Mute")));
                 if (!Dlg.Custom("เพิ่มเครื่องเข้ากลุ่ม", b, "เพิ่ม", "groups")) return; int n = Groups.Add(all, name.Text, os.SelectedIndex == 1, hosts.Text); Groups.Save(all); Names(all.First(m => m.Group.Equals(System.Text.RegularExpressions.Regex.Replace(name.Text, @"\s+", " ").Trim(), StringComparison.OrdinalIgnoreCase)).Group); s.Status($"เพิ่ม {n} เครื่อง");
             });
@@ -295,7 +295,7 @@ namespace ITToolbox
                         var (h, e) = r[i]; var w = rows[i]; w["สถานะ"] = e == null ? "ออนไลน์" : e is OperationCanceledException ? Audit.Stop : "ติดต่อไม่ได้"; w["รายละเอียดผล"] = e?.Message ?? ""; if (e != null) continue;
                         var d = h.Disks.OrderByDescending(k => k.used / k.total).FirstOrDefault(); w["ชื่อเครื่อง"] = h.Name; w["ระบบ"] = h.Os.Replace("Microsoft ", ""); w["CPU (%)"] = Math.Round(h.Cpu, 1); w["หน่วยความจำ (%)"] = Math.Round(h.MemUsed * 100 / Math.Max(1, h.MemTotal), 1); w["ดิสก์ที่เต็มสุด"] = d.total > 0 ? $"{d.drive} {d.used * 100 / d.total:N0}%" : ""; w["เปิดมาแล้ว"] = $"{(int)h.Up.TotalDays} วัน {h.Up.Hours} ชม.";
                     }
-                    int ok = r.Count(i => i.error == null); tv.Changed(); tv.Note = $"ออนไลน์ {ok} จาก {rows.Count} เครื่อง" + (ok < rows.Count ? " · ดับเบิลคลิกแถวเพื่อดูสาเหตุและวิธีแก้" : "");
+                    int ok = r.Count(i => i.error == null); tv.Changed(); tv.Note = $"ออนไลน์ {ok} จาก {rows.Count} เครื่อง" + (rows.Select((w, i) => !on[i].Linux && (r[i].error?.Message.StartsWith("ติดต่อไม่ได้") ?? false)).Any(b => b) ? "\n" + Wmi.HowToOpen.Split('\n')[1] : "");
                 });
             });
             void Send() => Shell.Try(() =>
@@ -304,7 +304,7 @@ namespace ITToolbox
                 var src = UI.Box(from, 560, @"C:\งาน\setup.msi หรือ \\server\share\โฟลเดอร์"); var w = UI.Box(win, 380); var l = UI.Box(lin, 380); var b = new StackPanel();
                 b.Children.Add(UI.Bar(UI.Field("ไฟล์หรือโฟลเดอร์ที่จะส่ง", src), UI.Btn("เลือกไฟล์", () => { var d = new Microsoft.Win32.OpenFileDialog(); if (d.ShowDialog() == true) src.Text = d.FileName; }, "Ghost"), UI.Btn("เลือกโฟลเดอร์", () => { using (var d = new System.Windows.Forms.FolderBrowserDialog()) if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) src.Text = d.SelectedPath; }, "Ghost")));
                 var to = UI.Bar(); if (hasW) to.Children.Add(UI.Field("วางในโฟลเดอร์นี้บน Windows", w)); if (hasL) to.Children.Add(UI.Field("วางในโฟลเดอร์นี้บน Linux", l)); b.Children.Add(to);
-                b.Children.Add(UI.Text($"ส่งไป: {Lines(on.Select(t => t.Label), 12).Replace("\n", ", ")}", 13)); var tip = UI.Text("สร้างโฟลเดอร์ปลายทางให้ถ้ายังไม่มี · ถ้ามีไฟล์ชื่อเดียวกันจะถามก่อนเขียนทับ · ตรวจทุกไฟล์ว่าตรงกับต้นฉบับ (SHA-256)", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 10, 0, 0); b.Children.Add(tip);
+                var who = UI.Text($"ส่งไป: {Lines(on.Select(t => t.Label), 12).Replace("\n", ", ")}", 13); who.Margin = new Thickness(0, 10, 0, 0); b.Children.Add(who); var tip = UI.Text("สร้างโฟลเดอร์ปลายทางให้ถ้ายังไม่มี · ถ้ามีไฟล์ชื่อเดียวกันจะถามก่อนเขียนทับ · ตรวจทุกไฟล์ว่าตรงกับต้นฉบับ (SHA-256)", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 10, 0, 0); b.Children.Add(tip);
                 bool go = Dlg.Custom($"ส่งไฟล์ไป {rows.Count} เครื่อง", b, "เริ่มส่ง", "groups"); from = src.Text.Trim(); win = w.Text; lin = l.Text; if (!go) return; if (hasW) Parcel.Dest(false, win); if (hasL) Parcel.Dest(true, lin);
                 Post(null, rows, on, rows);
             });
@@ -340,7 +340,8 @@ namespace ITToolbox
                 if (less && !Dlg.Ask($"เก็บบันทึกแค่ {name}?", "เดือนที่เก่ากว่านี้จะถูกลบทันที กู้คืนไม่ได้\nถ้ากฎหมายหรือองค์กรกำหนดให้เก็บนานกว่านี้ ให้ส่งออกหรือสำเนาไว้ก่อน", "เปลี่ยน", "audit")) { keep.SelectedIndex = was; return; }
                 Audit.Keep = days; Audit.Add("เปลี่ยนระยะเก็บบันทึก", new Target(), $"{Audit.Keeps[was].name} → {name}", Audit.Ok); was = to; Load();
             });
-            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("เก็บย้อนหลัง", keep), UI.Btn("รีเฟรช", Load), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => UI.Open(Audit.Dir)), "Ghost"), UI.Text("ไม่บันทึกรหัสผ่านหรือเนื้อหาไฟล์", 12.5, UI.Br("Mute")))), false), (TableCard(tv), true)); ui.Loaded += (o, e) => Load(); return ui;
+            var says = UI.Text("ไม่บันทึกรหัสผ่านหรือเนื้อหาไฟล์", 12.5, UI.Br("Mute")); says.VerticalAlignment = VerticalAlignment.Bottom; says.Margin = new Thickness(6, 0, 0, 12);
+            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("เก็บย้อนหลัง", keep), UI.Btn("รีเฟรช", Load), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => UI.Open(Audit.Dir)), "Ghost"), says)), false), (TableCard(tv), true)); ui.Loaded += (o, e) => Load(); return ui;
         }
 
         // ---------- อัปเดต ----------
