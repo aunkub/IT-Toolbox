@@ -56,6 +56,7 @@ namespace ITToolbox
                 foreach (var p in new[] { @"C:\", @"C:\Windows", @"C:\Windows\System32\x.dll", @"\\srv\C$\Windows\System32", @"C:\Program Files", @"C:\PROGRA~1", @"C:\Users", @"C:\Users\bob", @"C:\Users\bob\AppData", @"C:\Users\bob\AppData\Local\Temp", @"C:\ProgramData\Microsoft\x", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup", @"C:\x\..\Windows", @"D:\", "", @"C:\pagefile.sys", @"\\srv\C$", @"c:\windows ", @"C:/Windows" }) Is(Disk.IsProtected(p), "ต้องป้องกัน " + p);
                 foreach (var p in new[] { @"C:\Program Files\Foo", @"C:\Users\bob\Downloads\a.iso", @"D:\Backup\old", @"\\srv\C$\Temp\a", @"C:\WindowsOld2", @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Foo\Foo.lnk", @"C:\Users\bob\AppData\Local\Foo" }) Is(!Disk.IsProtected(p), "ต้องลบได้ " + p); return "27 กรณี";
             });
+            T("กลุ่ม", "เพิ่มเครื่องหลายแบบ", () => { var g = new List<Member>(); Eq(Groups.Add(g, " บัญชี  1 ", false, "PC1, pc1;PC2\n10.0.0.5"), 3, "ตัดชื่อซ้ำ"); Eq(g[0].Group, "บัญชี 1", "ชื่อกลุ่ม"); Eq(Groups.Add(g, "บัญชี 1", true, "PC1 web1"), 1, "เพิ่มเฉพาะเครื่องใหม่"); Is(g[0].Linux && !g[1].Linux, "เปลี่ยนระบบของเครื่องเดิม"); return "4 เครื่อง"; });
             var dir = Path.Combine(Path.GetTempPath(), "ITTB_" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -71,6 +72,28 @@ namespace ITToolbox
                     Disk.Merge(d, R("a"), Disk.Scan(R("a"), x)); Disk.Rebuild(d, c); Eq(Names(), "a,new.bin,b,old.tmp,big.bin", "สแกนซ้ำ"); Is((bool)Row("big.bin")["เลือก"], "ที่ติ๊กไว้ต้องอยู่"); Eq(d.Dirs[d.Root], (8L << 20) + 1000, "ขนาดรวมหลังสแกนซ้ำ"); Eq(d.Top[0].Name, "new.bin", "ไฟล์ใหญ่สุดหลังสแกนซ้ำ");
                     Disk.Merge(d, R("a"), null); Eq(d.Dirs[d.Root], 3L << 20, "โฟลเดอร์ที่ถูกลบไปแล้ว"); File.Delete(R(@"a\new.bin")); File.WriteAllBytes(R(@"a\mid.log"), new byte[1 << 20]);
                     var od = new List<string> { @"C:\U\OneDrive" }; Is(Disk.Synced(@"C:\U\OneDrive\a", od) && Disk.Synced(@"C:\U", od) && !Disk.Synced(@"C:\U\OneDrive2", od), "OneDrive"); return "กาง พับ และลบโฟลเดอร์ย่อยถูกต้อง";
+                });
+                T("ส่งไฟล์", "ตรวจต้นฉบับ ถามก่อนเขียนทับ และไม่ส่งเข้าโฟลเดอร์ระบบ", () =>
+                {
+                    string src = Path.Combine(dir, "ส่ง 1"), to = Path.Combine(dir, "รับ"), got = Path.Combine(to, "ส่ง 1"); Directory.CreateDirectory(Path.Combine(src, "ว่าง")); File.WriteAllText(Path.Combine(src, "ก.txt"), "ใหม่"); File.WriteAllBytes(Path.Combine(src, "b.bin"), new byte[3 << 20]);
+                    void Junction(string link, string real) { using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{real}\"") { UseShellExecute = false, CreateNoWindow = true })) { p.WaitForExit(); Eq(p.ExitCode, 0, "mklink"); } }
+                    void No<E>(Action a, string why) where E : Exception { try { a(); } catch (E) { return; } throw new Exception("ต้องไม่ส่ง: " + why); }
+                    Junction(Path.Combine(src, "ลิงก์"), R("a")); var p1 = Parcel.Read(src, x); Eq($"{p1.Files.Count} {p1.Dirs.Count} {p1.Links}", "2 2 1", "ไฟล์ โฟลเดอร์ ลิงก์"); p1.Send(me, to, false, x); Eq(File.ReadAllText(Path.Combine(got, "ก.txt")), "ใหม่", "เนื้อหา"); Is(Directory.Exists(Path.Combine(got, "ว่าง")) && !Directory.Exists(Path.Combine(got, "ลิงก์")), "โฟลเดอร์ว่างต้องมี ลิงก์ต้องไม่มี");
+                    File.WriteAllText(Path.Combine(got, "ก.txt"), "เดิม"); File.Delete(Path.Combine(got, "b.bin")); No<TakenError>(() => p1.Send(me, to, false, x), "มีไฟล์เดิม"); Is(File.ReadAllText(Path.Combine(got, "ก.txt")) == "เดิม" && !File.Exists(Path.Combine(got, "b.bin")), "ยังไม่ตกลงต้องไม่เขียนอะไรเลย"); p1.Send(me, to, true, x); Eq(File.ReadAllText(Path.Combine(got, "ก.txt")), "ใหม่", "เขียนทับ");
+                    File.WriteAllText(Path.Combine(src, "ก.txt"), "แก้หลังอ่าน"); No<UserError>(() => p1.Send(me, to, true, x), "ไม่ตรงกับต้นฉบับ"); Eq(File.ReadAllText(Path.Combine(got, "ก.txt")), "ใหม่", "ของเดิมต้องอยู่ครบ");
+                    using (var c = new System.Threading.CancellationTokenSource()) No<OperationCanceledException>(() => p1.Send(me, to, true, new Ctx { Ct = c.Token }, n => c.Cancel()), "ยกเลิก"); Eq(Directory.GetFiles(to, ".ittb-*", SearchOption.AllDirectories).Length, 0, "ไฟล์ชั่วคราวค้าง");
+                    var j = Path.Combine(dir, "ทางลัด"); Junction(j, R("a")); No<UserError>(() => p1.Send(me, j, true, x), "ปลายทางเป็นลิงก์"); foreach (var d in new[] { @"C:\Windows", @"C:\Windows\Temp", @"C:\x\..\Windows", "Deploy", @"C:Deploy", @"\\srv\c$\x", @"C:\a:b", @"C:\a.\b" }) No<UserError>(() => p1.Send(me, d, true, x), d); foreach (var d in new[] { j, Path.Combine(src, "ลิงก์") }) Directory.Delete(d); Eq(Directory.GetFileSystemEntries(R("a")).Length, 2, "ของหลังลิงก์ต้องไม่ถูกแตะ"); return p1.Label;
+                });
+                T("บันทึกการทำงาน", "รู้เมื่อถูกแก้ไข และลบเดือนเก่าตามกำหนด", () =>
+                {
+                    Audit.TestDir = Directory.CreateDirectory(Path.Combine(dir, "log")).FullName;
+                    try
+                    {
+                        for (int i = 0; i < 3; i++) Audit.Add("ทดสอบ", me, "ค่า\tที่\n" + i, Audit.Ok, "ผล"); var (t, bad) = Audit.Read(x); Eq(t.Rows.Count + bad, "3", "ครบ 3 รายการ"); Eq((string)t.Rows[1]["รายละเอียด"], "ค่า / ที่ / 1", "ขึ้นบรรทัดใหม่"); Eq((string)t.Rows[0]["ผล"], Audit.Ok, "ผล");
+                        var f = Directory.GetFiles(Audit.Dir, "audit-*").Single(); var ok = File.ReadAllLines(f); foreach (var edit in new[] { ok.Select(l => l.Replace("/ 1", "/ 9")), ok.Where((l, i) => i != 2) }) { File.WriteAllLines(f, edit); Is(Audit.Read(x).bad != "", "ต้องรู้ว่าถูกแก้หรือลบ"); }
+                        File.WriteAllLines(f, ok); string old = Path.Combine(Audit.Dir, $"audit-{DateTime.Now.AddMonths(-14):yyyyMM}.log"), near = Path.Combine(Audit.Dir, $"audit-{DateTime.Now.AddMonths(-11):yyyyMM}.log"); foreach (var o in new[] { old, near }) File.WriteAllText(o, "#\t\n"); Audit.Keep = 0; Is(File.Exists(old), "ไม่ลบ"); Audit.Keep = 366; Is(!File.Exists(old) && File.Exists(near), "ลบเฉพาะที่เกิน 1 ปี"); return "แก้ 1 บรรทัดหรือลบ 1 บรรทัดก็รู้";
+                    }
+                    finally { Audit.TestDir = null; }
                 });
                 T("ไฟล์ที่เปลี่ยน", "กรองช่วงเวลาและนามสกุล", () => { var c = Disk.Changes(R(""), DateTime.Now.AddHours(-1), DateTime.Now.AddMinutes(1), "", x); Eq(c.files.Rows.Count, 2, "ไฟล์ใหม่"); Eq(Disk.Changes(R(""), DateTime.Now.AddHours(-1), DateTime.Now.AddMinutes(1), "log", x).files.Rows.Count, 1, "เฉพาะ .log"); Eq(Disk.Changes(R(""), old.AddDays(-1), old.AddDays(1), "", x).files.Rows.Count, 1, "ช่วงย้อนหลัง"); return "ถูกต้อง 3 ช่วง"; });
                 T("ล้างไฟล์ขยะ", "ลบเฉพาะไฟล์เก่า", () => { var item = new CleanItem("t", true, "", "root"); var m = Disk.Clean(dir, item, 1, false, x); Eq(m.files, 1, "ตรวจพบ"); Is(File.Exists(R(@"a\b\old.tmp")), "ตรวจอย่างเดียวต้องไม่ลบ"); Disk.Clean(dir, item, 1, true, x); Is(!File.Exists(R(@"a\b\old.tmp")), "ลบไฟล์เก่า"); Is(File.Exists(R("big.bin")), "เก็บไฟล์ใหม่"); return "ลบ 1 เก็บ 2"; });

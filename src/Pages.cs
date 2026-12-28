@@ -28,12 +28,14 @@ namespace ITToolbox
             P("inventory", "เครื่อง", "Inventory", "Inventory", "ฮาร์ดแวร์ ซอฟต์แวร์ และทรัพยากรของเครื่องเป้าหมาย", "#6D28D9", "#1C1C4E", true, Inventory),
             P("firewall", "เครื่อง", "Firewall", "Firewall", "สถานะการป้องกัน และกฎที่เปิดใช้อยู่", "#C2410C", "#3A1630", true, Firewall),
             P("logs", "เครื่อง", "วิเคราะห์ Log", "วิเคราะห์ Log", "รวมเหตุการณ์ผิดปกติ พร้อมความหมายและแนวทางแก้ไข", "#B7791F", "#2B2140", true, LogPage),
+            P("groups", "เครื่อง", "กลุ่มและส่งไฟล์", "กลุ่มเครื่องและส่งไฟล์", "ดูสถานะทั้งกลุ่ม แล้วส่งไฟล์ไปหลายเครื่องพร้อมกัน", "#0E7490", "#132A55", false, GroupPage),
             P("updates", "ดูแลรักษา", "อัปเดตและไดรเวอร์", "อัปเดตและไดรเวอร์", "ดูว่าอะไรควรอัปเดต อัปเดตได้ทันที และย้อนกลับได้", "#15803D", "#0B2E33", true, UpdatePage),
             P("apps", "ดูแลรักษา", "ถอนโปรแกรม", "ถอนโปรแกรม", "ถอนการติดตั้ง แล้วเก็บกวาดสิ่งที่ตกค้าง", "#7C3AED", "#2A1548", true, AppPage),
             P("disk", "ดูแลรักษา", "พื้นที่ดิสก์", "พื้นที่ดิสก์", "ไฟล์และโฟลเดอร์ เรียงจากใหญ่ไปเล็ก", "#0369A1", "#11284F", true, DiskPage),
             P("clean", "ดูแลรักษา", "ล้างไฟล์ขยะ", "ล้างไฟล์ขยะ", "ตรวจขนาดก่อน แล้วเลือกลบ", "#0F8A5F", "#0A2B38", true, Clean),
             P("changes", "ดูแลรักษา", "ไฟล์ที่เปลี่ยน", "ไฟล์ที่เปลี่ยนแปลง", "ไฟล์ที่สร้างหรือแก้ไขในช่วงเวลาที่กำหนด", "#2563EB", "#152357", true, Changes),
             P("sched", "ดูแลรักษา", "ตั้งเวลา", "ตั้งเวลาอัตโนมัติ", "ทำงานผ่าน Windows Task Scheduler แม้ไม่ได้เปิดโปรแกรม", "#6D28D9", "#2B1450", false, SchedPage),
+            P("audit", "ดูแลรักษา", "บันทึกการทำงาน", "บันทึกการทำงาน", "ใครทำอะไรกับเครื่องใด เมื่อไร และผลเป็นอย่างไร", "#1D4ED8", "#101F45", false, AuditPage),
         };
         static Grid TableCard(TableView t) => UI.Card(t, 0);
         static string Lines(IEnumerable<string> l, int n = 14) { var a = l.ToList(); return string.Join("\n", a.Take(n)) + (a.Count > n ? $"\n... อีก {a.Count - n}" : ""); }
@@ -259,6 +261,88 @@ namespace ITToolbox
             return UI.Rows((UI.Card(UI.Bar(which, UI.Field("ย้อนหลัง", span), warn, go, file, chips)), false), (TableCard(tv), true));
         }
 
+        // ---------- กลุ่มเครื่องและส่งไฟล์ ----------
+        static UIElement GroupPage(Shell s)
+        {
+            var all = Groups.Load(); var shown = new List<Member>(); TableView tv = null; var group = UI.Combo(180, -1); PasswordBox Pw() => new PasswordBox { Width = 120, Height = 37 };
+            TextBox wu = UI.Box("", 150, @"DOMAIN\admin"), lu = UI.Box("", 130, "root หรือผู้ใช้ sudo"); PasswordBox wp = Pw(), lp = Pw(); string from = "", win = @"C:\Deploy", lin = "/opt/deploy";
+            Target At(DataRow r) { var m = shown[(int)(long)r["_i"]]; return new Target { Host = m.Host, Linux = m.Linux, User = (m.Linux ? lu : wu).Text.Trim(), Pass = (m.Linux ? lp : wp).Password }; }
+            void Fill()
+            {
+                shown = all.Where(m => m.Group == group.SelectedItem as string).ToList(); var t = Util.Tab("เลือก:b", "เครื่อง", "สถานะ", "ชื่อเครื่อง", "ระบบ", "CPU (%):n", "หน่วยความจำ (%):n", "ดิสก์ที่เต็มสุด", "เปิดมาแล้ว", "รายละเอียดผล", "_i:i");
+                for (int i = 0; i < shown.Count; i++) t.Rows.Add(false, shown[i].Host, "", "", shown[i].Linux ? "Linux" : "Windows", DBNull.Value, DBNull.Value, "", "", "", i); tv.Set(t, "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก");
+            }
+            void Names(string pick) { var n = all.Select(m => m.Group).Distinct().OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ToList(); group.ItemsSource = n; group.SelectedIndex = Math.Max(n.IndexOf(pick), n.Count > 0 ? 0 : -1); Fill(); }
+            void AddTo() => Shell.Try(() =>
+            {
+                var name = UI.Box(group.SelectedItem as string ?? "", 260, "เช่น บัญชี หรือ Server"); var os = UI.Combo(150, 0, "Windows", "Linux (SSH)"); var hosts = new TextBox { Width = 790, Height = 120, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, Tag = "192.168.1.10, 192.168.1.20, PC-ACC01" };
+                var b = new StackPanel(); b.Children.Add(UI.Bar(UI.Field("ชื่อกลุ่ม", name), UI.Field("ระบบของเครื่องที่เพิ่ม", os))); b.Children.Add(UI.Bar(UI.Field("ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)", hosts))); b.Children.Add(UI.Text("กลุ่มเดียวมีทั้ง Windows และ Linux ได้ โดยเพิ่มทีละระบบ · ไม่เก็บบัญชีหรือรหัสผ่าน", 12.5, UI.Br("Mute")));
+                if (!Dlg.Custom("เพิ่มเครื่องเข้ากลุ่ม", b, "เพิ่ม", "groups")) return; int n = Groups.Add(all, name.Text, os.SelectedIndex == 1, hosts.Text); Groups.Save(all); Names(all.First(m => m.Group.Equals(System.Text.RegularExpressions.Regex.Replace(name.Text, @"\s+", " ").Trim(), StringComparison.OrdinalIgnoreCase)).Group); s.Status($"เพิ่ม {n} เครื่อง");
+            });
+            void Remove() => Shell.Try(() =>
+            {
+                var pick = tv.Checked().Select(r => shown[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) throw new UserError("ติ๊กเลือกเครื่องที่จะนำออกก่อน");
+                if (Dlg.Ask($"นำ {pick.Count} เครื่องออกจากกลุ่ม?", Lines(pick.Select(m => m.Host)) + "\n\nเอาออกจากรายการเท่านั้น ไม่มีผลกับเครื่องเหล่านี้", "นำออก", "groups", false)) { all.RemoveAll(pick.Contains); Groups.Save(all); Names(group.SelectedItem as string); }
+            });
+            void Check() => Shell.Try(() =>
+            {
+                var t = tv.Table; if (t == null || t.Rows.Count == 0) throw new UserError("กลุ่มนี้ยังไม่มีเครื่อง กดเพิ่มเครื่องก่อน"); var rows = t.Rows.Cast<DataRow>().ToList(); var on = rows.Select(At).ToList();
+                s.Run("ตรวจสถานะกลุ่ม " + group.SelectedItem, x => Groups.Each(on, 16, m => { Groups.Reach(m, 135); return Sys.GetHealth(m); }, x), r =>
+                {
+                    if (tv.Table != t) return; // เปลี่ยนกลุ่มไประหว่างรอ
+                    for (int i = 0; i < rows.Count; i++)
+                    {
+                        var (h, e) = r[i]; var w = rows[i]; w["สถานะ"] = e == null ? "ออนไลน์" : e is OperationCanceledException ? Audit.Stop : "ติดต่อไม่ได้"; w["รายละเอียดผล"] = e?.Message ?? ""; if (e != null) continue;
+                        var d = h.Disks.OrderByDescending(k => k.used / k.total).FirstOrDefault(); w["ชื่อเครื่อง"] = h.Name; w["ระบบ"] = h.Os.Replace("Microsoft ", ""); w["CPU (%)"] = Math.Round(h.Cpu, 1); w["หน่วยความจำ (%)"] = Math.Round(h.MemUsed * 100 / Math.Max(1, h.MemTotal), 1); w["ดิสก์ที่เต็มสุด"] = d.total > 0 ? $"{d.drive} {d.used * 100 / d.total:N0}%" : ""; w["เปิดมาแล้ว"] = $"{(int)h.Up.TotalDays} วัน {h.Up.Hours} ชม.";
+                    }
+                    int ok = r.Count(i => i.error == null); tv.Changed(); tv.Note = $"ออนไลน์ {ok} จาก {rows.Count} เครื่อง" + (ok < rows.Count ? " · ดับเบิลคลิกแถวเพื่อดูสาเหตุและวิธีแก้" : "");
+                });
+            });
+            void Send() => Shell.Try(() =>
+            {
+                var rows = tv.Checked(); if (rows.Count == 0) throw new UserError("ติ๊กเลือกเครื่องที่จะส่งไฟล์ไปก่อน"); var on = rows.Select(At).ToList(); bool hasL = on.Any(t => t.Linux), hasW = on.Any(t => !t.Linux); if (hasL && lu.Text.Trim() == "") throw new UserError("ใส่บัญชีและรหัสผ่าน Linux ก่อน");
+                var src = UI.Box(from, 560, @"C:\งาน\setup.msi หรือ \\server\share\โฟลเดอร์"); var w = UI.Box(win, 380); var l = UI.Box(lin, 380); var b = new StackPanel();
+                b.Children.Add(UI.Bar(UI.Field("ไฟล์หรือโฟลเดอร์ที่จะส่ง", src), UI.Btn("เลือกไฟล์", () => { var d = new Microsoft.Win32.OpenFileDialog(); if (d.ShowDialog() == true) src.Text = d.FileName; }, "Ghost"), UI.Btn("เลือกโฟลเดอร์", () => { using (var d = new System.Windows.Forms.FolderBrowserDialog()) if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) src.Text = d.SelectedPath; }, "Ghost")));
+                var to = UI.Bar(); if (hasW) to.Children.Add(UI.Field("วางในโฟลเดอร์นี้บน Windows", w)); if (hasL) to.Children.Add(UI.Field("วางในโฟลเดอร์นี้บน Linux", l)); b.Children.Add(to);
+                b.Children.Add(UI.Text($"ส่งไป: {Lines(on.Select(t => t.Label), 12).Replace("\n", ", ")}", 13)); var tip = UI.Text("สร้างโฟลเดอร์ปลายทางให้ถ้ายังไม่มี · ถ้ามีไฟล์ชื่อเดียวกันจะถามก่อนเขียนทับ · ตรวจทุกไฟล์ว่าตรงกับต้นฉบับ (SHA-256)", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 10, 0, 0); b.Children.Add(tip);
+                bool go = Dlg.Custom($"ส่งไฟล์ไป {rows.Count} เครื่อง", b, "เริ่มส่ง", "groups"); from = src.Text.Trim(); win = w.Text; lin = l.Text; if (!go) return; if (hasW) Parcel.Dest(false, win); if (hasL) Parcel.Dest(true, lin);
+                Post(null, rows, on, rows);
+            });
+            void Post(Parcel p, List<DataRow> rows, List<Target> on, List<DataRow> every) => s.Run("ส่งไฟล์", x =>
+            {
+                bool over = p != null; var q = p ?? Parcel.Read(from, x); long sent = 0; var total = Util.Size((double)q.Bytes * on.Count);
+                return (q, r: Groups.Each(on, 4, t => q.Deliver(t, t.Linux ? lin : win, over, x, n => x.Say($"ส่งแล้ว {Util.Size(Interlocked.Add(ref sent, n))} จาก {total}")), x));
+            }, o =>
+            {
+                var taken = new List<int>();
+                for (int i = 0; i < rows.Count; i++) { var (ok, e) = o.r[i]; if (e is TakenError) taken.Add(i); rows[i]["เลือก"] = e != null; rows[i]["สถานะ"] = e == null ? "ส่งแล้ว" : e is TakenError ? "ข้าม" : e is OperationCanceledException ? Audit.Stop : Audit.Fail; rows[i]["รายละเอียดผล"] = e is TakenError ? "มีไฟล์เดิมอยู่ ไม่ได้เขียนทับ: " + e.Message : e?.Message ?? ok; }
+                tv.Changed();
+                if (taken.Count > 0 && Dlg.Ask($"{taken.Count} เครื่องมีไฟล์ชื่อเดียวกันอยู่แล้ว", Lines(taken.Select(i => $"• {on[i].Label}: {o.r[i].error.Message}")) + "\n\nเครื่องเหล่านี้ยังไม่ได้รับไฟล์ ถ้าเขียนทับ ไฟล์เดิมจะกู้คืนไม่ได้", "เขียนทับ", "groups")) { Post(o.q, taken.Select(i => rows[i]).ToList(), taken.Select(i => on[i]).ToList(), every); return; }
+                var res = Util.Tab("เครื่อง", "ผล", "รายละเอียดผล"); foreach (var r in every) res.Rows.Add(r["เครื่อง"], (string)r["สถานะ"] == "ส่งแล้ว" ? Audit.Ok : r["สถานะ"], r["รายละเอียดผล"]); int bad = res.Select($"[ผล]<>'{Audit.Ok}'").Length;
+                var v = new TableView("groups", "") { Title = "send-result", Height = 300 }; v.Set(res); if (bad > 0) v.Note = "เครื่องที่ยังไม่ได้รับถูกติ๊กไว้ให้แล้ว กดส่งไฟล์อีกครั้งเพื่อส่งซ้ำเฉพาะเครื่องเหล่านี้"; Dlg.Custom(bad == 0 ? $"ส่งครบ {res.Rows.Count} เครื่อง" : $"ยังไม่ได้รับ {bad} จาก {res.Rows.Count} เครื่อง", v, "ตกลง", bad == 0 ? "groups" : "n-bad", null);
+            });
+            tv = new TableView("groups", "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก", UI.Btn("นำออกจากกลุ่ม", Remove, "Ghost"), UI.Btn("ส่งไฟล์", Send)) { Title = "group-status", PickAll = true }; group.SelectionChanged += (o, e) => { if (group.SelectedIndex >= 0) Fill(); }; Names("");
+            return UI.Rows((UI.Card(UI.Bar(UI.Field("กลุ่ม", group), UI.Btn("เพิ่มเครื่อง", AddTo, "Ghost"), UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ตรวจสถานะ", Check))), false), (TableCard(tv), true));
+        }
+
+        // ---------- บันทึกการทำงาน ----------
+        static UIElement AuditPage(Shell s)
+        {
+            int Now() => Math.Max(0, Array.FindIndex(Audit.Keeps, k => k.days == Audit.Keep)); int was = Now(); var keep = UI.Combo(120, was, Audit.Keeps.Select(k => k.name).ToArray()); var tv = new TableView("audit", "ยังไม่มีบันทึก") { Title = "audit" };
+            void Load() => s.Run("อ่านบันทึก", Audit.Read, r =>
+            {
+                tv.Set(r.table, "ยังไม่มีบันทึก งานที่แก้ไขเครื่องจะแสดงที่นี่"); if (r.table.Rows.Count == 0) return;
+                tv.Note = r.bad == "" ? $"ตั้งแต่ {r.table.Compute("MIN([เมื่อ])", ""):yyyy-MM-dd} · ลำดับบันทึกครบ ไม่พบการแก้ไข" : $"ลำดับบันทึกขาด {r.bad} · อาจถูกแก้ไขหรือลบบางบรรทัด";
+            }, true);
+            keep.SelectionChanged += (o, e) => Shell.Try(() =>
+            {
+                int to = keep.SelectedIndex; if (to == was) return; var (name, days) = Audit.Keeps[to]; bool less = days != 0 && (Audit.Keeps[was].days == 0 || days < Audit.Keeps[was].days);
+                if (less && !Dlg.Ask($"เก็บบันทึกแค่ {name}?", "เดือนที่เก่ากว่านี้จะถูกลบทันที กู้คืนไม่ได้\nถ้ากฎหมายหรือองค์กรกำหนดให้เก็บนานกว่านี้ ให้ส่งออกหรือสำเนาไว้ก่อน", "เปลี่ยน", "audit")) { keep.SelectedIndex = was; return; }
+                Audit.Keep = days; Audit.Add("เปลี่ยนระยะเก็บบันทึก", new Target(), $"{Audit.Keeps[was].name} → {name}", Audit.Ok); was = to; Load();
+            });
+            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("เก็บย้อนหลัง", keep), UI.Btn("รีเฟรช", Load), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => UI.Open(Audit.Dir)), "Ghost"), UI.Text("ไม่บันทึกรหัสผ่านหรือเนื้อหาไฟล์", 12.5, UI.Br("Mute")))), false), (TableCard(tv), true)); ui.Loaded += (o, e) => Load(); return ui;
+        }
+
         // ---------- อัปเดต ----------
         static UIElement UpdatePage(Shell s)
         {
@@ -289,12 +373,12 @@ namespace ITToolbox
                     if (p.Changes.Count + p.Added.Count == 0) { Dlg.Info("ไม่มีอะไรเปลี่ยน", "ระบบไม่อัปเดตรายการที่เลือก อาจถูกล็อกเวอร์ชันไว้ หรือกำลังทยอยปล่อยให้ผู้ใช้ทีละกลุ่ม", "updates"); return; }
                     var text = "จะเปลี่ยน " + p.Changes.Count + " แพ็กเกจ (รวมส่วนที่ต้องอัปเดตพร้อมกัน)\n" + Lines(p.Changes.Select(c => $"• {c.name}  {c.from} → {c.to}")) + (p.Added.Count > 0 ? "\n\nติดตั้งเพิ่ม: " + Lines(p.Added) : "") + (p.Removed.Count > 0 ? "\n\nจะถูกถอนออก: " + Lines(p.Removed) : "")
                         + (p.Missing.Count > 0 ? "\n\nเก็บแพ็กเกจเดิมไม่ได้ จึงย้อนกลับทั้งชุดนี้ไม่ได้:\n" + Lines(p.Missing) : "\n\nเก็บแพ็กเกจเดิมไว้แล้ว ย้อนกลับได้ที่หัวข้อ \"ประวัติและย้อนกลับ\"") + (p.Changes.Any(c => c.name.StartsWith("openssh")) ? "\n\nSSH อาจหลุดชั่วครู่ โปรแกรมจะต่อใหม่เอง" : "");
-                    if (Dlg.Ask($"อัปเดต {t.Label}?", text, "อัปเดต", "updates", p.Missing.Count + p.Removed.Count > 0)) s.Run("อัปเดต " + t.Label, x => LinUpdates.Apply(t, p, x), m => After("อัปเดตแล้ว", m));
+                    if (Dlg.Ask($"อัปเดต {t.Label}?", text, "อัปเดต", "updates", p.Missing.Count + p.Removed.Count > 0)) s.Run("อัปเดต " + t.Label, x => LinUpdates.Apply(t, p, x), m => After("อัปเดตแล้ว", m), log: t, detail: string.Join(", ", p.Changes.Select(c => $"{c.name} {c.from} → {c.to}").Concat(p.Added.Select(a => "+" + a)).Concat(p.Removed.Select(a => "-" + a))));
                 });
                 else s.Run("ตรวจว่าย้อนกลับได้หรือไม่", x => { foreach (var u in pick.Where(u => u.Via == "winget")) { x.Say("ตรวจ " + u.Name); Winget.CanUndo(u, x); } return 0; }, _ =>
                 {
                     if (!Dlg.Ask($"อัปเดต {pick.Count} รายการ?", Lines(pick.Select(u => $"• {u.Name}" + (u.From != "" ? $"  {u.From} → {u.To}" : "") + $"\n   ย้อนกลับ: {u.Undo}")) + "\n\nบันทึกงานและปิดแอปที่จะอัปเดตก่อน โปรแกรมจะไม่รีสตาร์ตเครื่องเอง", "อัปเดต", "updates", false)) return;
-                    s.Run("อัปเดต", x => Updates.Install(pick, x), r => { int bad = r.Select("[ผล]<>'สำเร็จ'").Length; TableView v = null; void Log(DataRowView i) => Dlg.Info((string)i["รายการ"], (string)i["รายละเอียดผล"] + "\n\n" + ((string)i["_log"] == "" ? "รายการนี้ไม่มี log เพิ่มเติม" : (string)i["_log"]), "logs"); v = new TableView("updates", "", UI.Btn("ดู log", () => Log(v.Selected ?? v.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(i => (string)i["ผล"] != "สำเร็จ") ?? v.Table.DefaultView[0]), "Ghost")) { Title = "update-result", Height = 300, OnOpen = Log }; v.Set(r); Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); });
+                    s.Run("อัปเดต", x => Updates.Install(pick, x), r => { int bad = r.Select("[ผล]<>'สำเร็จ'").Length; TableView v = null; void Log(DataRowView i) => Dlg.Info((string)i["รายการ"], (string)i["รายละเอียดผล"] + "\n\n" + ((string)i["_log"] == "" ? "รายการนี้ไม่มี log เพิ่มเติม" : (string)i["_log"]), "logs"); v = new TableView("updates", "", UI.Btn("ดู log", () => Log(v.Selected ?? v.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(i => (string)i["ผล"] != "สำเร็จ") ?? v.Table.DefaultView[0]), "Ghost")) { Title = "update-result", Height = 300, OnOpen = Log }; v.Set(r); Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); }, log: t, detail: string.Join(", ", pick.Select(u => $"{u.Name} {u.From} → {u.To}")), bad: r => string.Join(", ", r.Select("[ผล]<>'สำเร็จ'").Select(i => $"{i["รายการ"]}: {i["รายละเอียดผล"]}")));
                 });
             });
             void Undo() => Shell.Try(() =>
@@ -303,10 +387,10 @@ namespace ITToolbox
                 if (cur == 2)
                 {
                     if (t.Linux) throw new UserError("ไดรเวอร์ของ Linux มากับแพ็กเกจ kernel หรือ firmware\nย้อนได้ที่หัวข้อ \"ประวัติและย้อนกลับ\""); if (!t.IsLocal) throw new UserError("Windows ให้ย้อนไดรเวอร์ได้จากเครื่องนั้นเอง เปิด IT Toolbox ที่เครื่องนั้น");
-                    string id = (string)r["_id"], dev = (string)r["อุปกรณ์"]; if (Dlg.Ask("ย้อนไดรเวอร์?", $"{dev}\nเวอร์ชันปัจจุบัน {r["เวอร์ชัน"]}\n\nWindows จะกลับไปใช้ไดรเวอร์ก่อนหน้าที่เก็บไว้ อุปกรณ์อาจหยุดทำงานชั่วครู่", "ย้อนไดรเวอร์", "updates")) s.Run("ย้อนไดรเวอร์", x => Updates.RollbackDriver(id), m => After("ย้อนไดรเวอร์แล้ว", dev + "\n" + m)); return;
+                    string id = (string)r["_id"], dev = (string)r["อุปกรณ์"]; if (Dlg.Ask("ย้อนไดรเวอร์?", $"{dev}\nเวอร์ชันปัจจุบัน {r["เวอร์ชัน"]}\n\nWindows จะกลับไปใช้ไดรเวอร์ก่อนหน้าที่เก็บไว้ อุปกรณ์อาจหยุดทำงานชั่วครู่", "ย้อนไดรเวอร์", "updates")) s.Run("ย้อนไดรเวอร์", x => Updates.RollbackDriver(id), m => After("ย้อนไดรเวอร์แล้ว", dev + "\n" + m), log: t, detail: $"{dev} จาก {r["เวอร์ชัน"]}"); return;
                 }
                 var key = (string)r["_undo"]; var why = (string)r["หมายเหตุ"]; if (key == "") throw new UserError("รายการนี้ย้อนกลับไม่ได้" + (why == "" ? "" : "\n" + why));
-                if (Dlg.Ask("ย้อนกลับ?", $"{Lines(((string)r["รายการ"]).Split(new[] { ", " }, StringSplitOptions.None), 5).Replace("\n", ", ")}\n\n{Lines(System.Text.RegularExpressions.Regex.Replace((string)r["เปลี่ยนแปลง"], "(?m)^(.*  )?(.+) → (.+)$", "$1$3 → $2").Split('\n'))}\n\n{why}", "ย้อนกลับ", "updates")) s.Run("ย้อนกลับ", x => Updates.Undo(t, key, x), m => After("ย้อนกลับแล้ว", m));
+                if (Dlg.Ask("ย้อนกลับ?", $"{Lines(((string)r["รายการ"]).Split(new[] { ", " }, StringSplitOptions.None), 5).Replace("\n", ", ")}\n\n{Lines(System.Text.RegularExpressions.Regex.Replace((string)r["เปลี่ยนแปลง"], "(?m)^(.*  )?(.+) → (.+)$", "$1$3 → $2").Split('\n'))}\n\n{why}", "ย้อนกลับ", "updates")) s.Run("ย้อนกลับ", x => Updates.Undo(t, key, x), m => After("ย้อนกลับแล้ว", m), log: t, detail: $"{r["รายการ"]}: {r["เปลี่ยนแปลง"]}");
             });
             info = UI.Btn("รายละเอียด", Detail, "Ghost"); page = UI.Btn("หน้าดาวน์โหลด", Web, "Ghost"); undo = UI.Btn("ย้อนกลับ", Undo, "Danger"); up = UI.Btn("อัปเดตที่เลือก", Install); undo.Visibility = Visibility.Collapsed;
             tv = new TableView("updates", "กดตรวจสอบเพื่อดูว่ามีอะไรควรอัปเดต", info, page, undo, up) { Title = "updates", PickAll = true, OnOpen = _ => Detail() };
@@ -320,8 +404,7 @@ namespace ITToolbox
             List<App> apps = null; TableView tv = null; Target at = null;
             void Load() => Read(s.Target);
             void Read(Target t) => s.Run("อ่านรายการโปรแกรมของ " + t.Label, x => t.Linux ? Lin.Packages(t) : Apps.List(t), r => { apps = r; at = t; s.Shown("apps", t); var d = Apps.Table(r); if (t.Linux) d.Columns["โฟลเดอร์"].ColumnName = "ทำหน้าที่"; tv.Set(d); }, true);
-            App Sel() { var r = tv.Selected; if (r == null) { Dlg.Info("ยังไม่ได้เลือกโปรแกรม", "คลิกเลือกโปรแกรมในตารางก่อน", "apps"); return null; }
-                if (!at.Linux && !at.IsLocal) { Dlg.Info("ถอนได้เฉพาะเครื่องที่เปิดโปรแกรม", $"รายการนี้เป็นของ {at.Label}\nเปิด IT Toolbox ที่เครื่องนั้นเพื่อถอน", "apps"); return null; } return apps[(int)(long)r["_i"]]; }
+            App Sel() { var r = tv.Selected; if (r == null) { Dlg.Info("ยังไม่ได้เลือกโปรแกรม", "คลิกเลือกโปรแกรมในตารางก่อน", "apps"); return null; } return apps[(int)(long)r["_i"]]; }
             void Sweep(App a)
             {
                 bool still = Apps.StillInstalled(a);
@@ -337,7 +420,7 @@ namespace ITToolbox
                         var dir = Util.DataDir(Path.Combine("Backup", DateTime.Now.ToString("yyyyMMdd-HHmmss"))); var bad = new List<string>();
                         foreach (var l in pick) { x.Check(); x.Say("ลบ " + l.Path); try { Apps.Remove(l, dir); } catch (Exception e) when (!(e is OperationCanceledException)) { bad.Add(l.Path + ": " + e.Message); } }
                         return (dir, bad);
-                    }, r => { Dlg.Info(r.bad.Count == 0 ? "ลบสิ่งตกค้างแล้ว" : $"ลบไม่ได้ {r.bad.Count} รายการ", $"ลบสำเร็จ {pick.Count - r.bad.Count} รายการ\nโฟลเดอร์อยู่ในถังรีไซเคิล registry สำรองไว้ที่\n{r.dir}" + (r.bad.Count > 0 ? "\n\n" + string.Join("\n", r.bad) : ""), "clean"); Load(); });
+                    }, r => { Dlg.Info(r.bad.Count == 0 ? "ลบสิ่งตกค้างแล้ว" : $"ลบไม่ได้ {r.bad.Count} รายการ", $"ลบสำเร็จ {pick.Count - r.bad.Count} รายการ\nโฟลเดอร์อยู่ในถังรีไซเคิล registry สำรองไว้ที่\n{r.dir}" + (r.bad.Count > 0 ? "\n\n" + string.Join("\n", r.bad) : ""), "clean"); Load(); }, log: at, detail: $"{a.Name}: " + string.Join(", ", pick.Select(l => l.Path)), bad: r => string.Join(", ", r.bad));
                 });
             }
             void Purge(App a)
@@ -346,26 +429,32 @@ namespace ITToolbox
                 {
                     var also = gone.Where(g => g != a.Key).ToList(); double mb = apps.Where(o => gone.Contains(o.Key)).Sum(o => o.SizeMb);
                     if (!Dlg.Ask($"ถอน {a.Name} จาก {t.Label}?", (also.Count == 0 ? "ไม่มีแพ็กเกจอื่นหายไปด้วย" : $"อีก {also.Count} แพ็กเกจจะหายไปด้วย เพราะต้องใช้ {a.Name}\n{Lines(also, 15)}") + $"\n\nคืนพื้นที่ประมาณ {Util.Size(mb * Util.MB)}\n\nลบไฟล์ตั้งค่าด้วย และบางแพ็กเกจลบข้อมูลของตัวเอง เช่น ฐานข้อมูล\nกู้คืนไม่ได้ ให้สำรองข้อมูลก่อน", "ยืนยันถอน", "apps")) return;
-                    s.Run("ถอน " + a.Name, x => LinManage.Purge(t, a.Key, gone, x), r => { Dlg.Info("ถอนแล้ว", r, "clean"); Read(t); });
+                    s.Run("ถอน " + a.Name, x => LinManage.Purge(t, a.Key, gone, x), r => { Dlg.Info("ถอนแล้ว", r, "clean"); Read(t); }, log: t, detail: string.Join(", ", gone));
                 });
             }
             void Uninstall()
             {
-                var a = Sel(); if (a != null && at.Linux) { Purge(a); return; } if (a == null || !Dlg.Ask("ถอน " + a.Name + "?", $"1. รันตัวถอนการติดตั้งของโปรแกรมเอง\n2. ค้นหาไฟล์ registry service งานตามเวลา shortcut และกฎ Firewall ที่ตกค้าง\n3. ให้คุณเลือกลบ โดยสำรอง registry ให้ก่อน\n\n{a.Uninstall}", "ถอนการติดตั้ง", "apps")) return;
+                var a = Sel(); if (a != null && !at.IsLocal) { if (at.Linux) Purge(a); else Far(a); return; } if (a == null || !Dlg.Ask("ถอน " + a.Name + "?", $"1. รันตัวถอนการติดตั้งของโปรแกรมเอง\n2. ค้นหาไฟล์ registry service งานตามเวลา shortcut และกฎ Firewall ที่ตกค้าง\n3. ให้คุณเลือกลบ โดยสำรอง registry ให้ก่อน\n\n{a.Uninstall}", "ถอนการติดตั้ง", "apps")) return;
                 s.Run("ถอน " + a.Name, x => { Apps.RunUninstaller(a, x); return 0; }, _ =>
                 {
                     while (Apps.StillInstalled(a)) if (!Dlg.Ask("รอตัวถอนการติดตั้ง", $"{a.Name} ยังลงทะเบียนอยู่ในเครื่อง\nถ้าหน้าต่างถอนการติดตั้งยังเปิดอยู่ ให้ทำจนเสร็จแล้วกดตรวจอีกครั้ง", "ตรวจอีกครั้ง", "sched", false)) { Load(); return; }
                     Sweep(a);
-                });
+                }, log: at, detail: $"{a.Name} {a.Version}", bad: _ => Apps.StillInstalled(a) ? "ยังลงทะเบียนอยู่ในเครื่องเมื่อตัวถอนจบ" : "");
             }
-            tv = new TableView("apps", "กดรีเฟรชเพื่ออ่านรายการโปรแกรม", UI.Btn("รีเฟรช", () => Shell.Try(Load), "Ghost"), UI.Btn("สแกนสิ่งตกค้าง", () => { var a = Sel(); if (a == null) return; if (at.Linux) Dlg.Info("ใช้กับ Windows เท่านั้น", "การถอนบน Linux ลบไฟล์ตั้งค่าให้อยู่แล้ว", "apps"); else Sweep(a); }, "Ghost"), UI.Btn("ถอนการติดตั้ง", Uninstall, "Danger")) { Title = "programs" };
+            void Far(App a)
+            {
+                var t = at; var cmd = Apps.Silent(a, "…"); if (cmd == "") { Dlg.Info("ต้องถอนที่เครื่องนั้น", $"{a.Name} ไม่มีคำสั่งถอนแบบเงียบ\nWindows ไม่แสดงหน้าต่างของงานที่สั่งข้ามเครื่อง ตัวถอนจึงจะค้างรอคำตอบ\n\nเปิด IT Toolbox ที่ {t.Label} แล้วถอนจากที่นั่น", "apps"); return; }
+                if (!Dlg.Ask($"ถอน {a.Name} จาก {t.Label}?", $"ถอนแบบเงียบ ไม่มีหน้าต่างขึ้นที่เครื่องนั้น โปรแกรมที่เปิดอยู่อาจถูกปิดทันที\nถ้าเป็น VPN หรือโปรแกรมเครือข่าย การเชื่อมต่อกับเครื่องนั้นอาจขาด\n\nเสร็จแล้วตรวจซ้ำให้ว่าหายไปจริง ส่วนการเก็บกวาดสิ่งตกค้างต้องทำที่เครื่องนั้น\n\n{cmd}", "ถอนการติดตั้ง", "apps")) return;
+                s.Run("ถอน " + a.Name, x => Apps.RemoteUninstall(t, a, x), r => { Dlg.Info("ถอนแล้ว", $"{a.Name} ไม่อยู่ใน {t.Label} แล้ว" + (r == "" ? "" : "\n" + r), "clean"); Read(t); }, log: t, detail: $"{a.Name} {a.Version}");
+            }
+            tv = new TableView("apps", "กดรีเฟรชเพื่ออ่านรายการโปรแกรม", UI.Btn("รีเฟรช", () => Shell.Try(Load), "Ghost"), UI.Btn("สแกนสิ่งตกค้าง", () => { var a = Sel(); if (a == null) return; if (at.Linux) Dlg.Info("ใช้กับ Windows เท่านั้น", "การถอนบน Linux ลบไฟล์ตั้งค่าให้อยู่แล้ว", "apps"); else if (!at.IsLocal) Dlg.Info("ต้องสแกนที่เครื่องนั้น", $"เปิด IT Toolbox ที่ {at.Label} เพื่อค้นหาและลบสิ่งตกค้าง", "apps"); else Sweep(a); }, "Ghost"), UI.Btn("ถอนการติดตั้ง", Uninstall, "Danger")) { Title = "programs" };
             if (!s.Linux && s.Host.Text.Trim() == "") Load(); return TableCard(tv);
         }
 
         // ---------- ดิสก์ ----------
         static UIElement DiskPage(Shell s)
         {
-            var path = UI.Box("", 330, "ว่างไว้ = ทั้งไดรฟ์ระบบ"); DiskScan d = null; bool top = false; TableView tv = null; var where = UI.Text("", 13, UI.Br("Mute"));
+            var path = UI.Box("", 330, "ว่างไว้ = ทั้งไดรฟ์ระบบ"); DiskScan d = null; Target of = null; bool top = false; TableView tv = null; var where = UI.Text("", 13, UI.Br("Mute"));
             void Show() { if (d == null) return; if (top) { tv.Set(Disk.TopFiles(d)); where.Text = "ไฟล์ใหญ่ที่สุดใน " + d.Root + " (สูงสุด 1,000 รายการ)"; } else Shell.Try(() => { tv.Set(Disk.Children(d, d.Root)); Where();}); }
             void Where() => where.Text = $"{d.Root}   ·   {Util.Size(d.Dirs[d.Root])}" + (d.Files > 0 ? $"   ·   สแกนแล้ว {d.Files:N0} ไฟล์" : "") + (d.Skipped > 0 ? $"   ·   เข้าไม่ได้ {d.Skipped:N0}" : "") + "   ·   กด ▶ หรือดับเบิลคลิกเพื่อกางโฟลเดอร์";
             void Del()
@@ -379,7 +468,7 @@ namespace ITToolbox
                 {
                     Disk.Removed(d, tv.Table, pick.Select(r => (p: (string)r["_path"], mb: (double)r["ขนาด (MB)"])).Where(i => lin != null ? done.Contains(i.p) : !File.Exists(i.p) && !Directory.Exists(i.p)).Select(i => (i.p, d.Dirs.TryGetValue(i.p, out var ds) ? ds : (long)(i.mb * Util.MB))).ToList());
                     tv.Changed(); if (!top) Where(); if (bad.Count > 0) Dlg.Info($"ลบไม่ได้ {bad.Count} รายการ", string.Join("\n", bad.Take(20)), "disk");
-                });
+                }, log: of, detail: string.Join(", ", paths), bad: b => string.Join(", ", b));
             }
             void Again() => Shell.Try(() => // อ่านใหม่เฉพาะโฟลเดอร์ที่เลือก จึงไม่ต้องรอทั้งไดรฟ์
             {
@@ -396,7 +485,7 @@ namespace ITToolbox
             var again = UI.Btn("สแกนซ้ำ", Again, "Ghost"); again.ToolTip = "อ่านขนาดล่าสุดของโฟลเดอร์ที่เลือก ถ้าไม่ได้เลือกจะอ่านใหม่ทั้งหมด";
             tv = new TableView("disk", "กดสแกนเพื่อดูว่าอะไรใช้พื้นที่มากที่สุด", UI.Btn("เปิดตำแหน่ง", () => { if (!(tv.Selected is DataRowView r)) return; if (d.Linux != null) Dlg.Row(r); else UI.Open(Path.GetDirectoryName((string)r["_path"])); }, "Ghost"), again, UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "disk-usage" };
             tv.OnToggle = r => Shell.Try(() => { Disk.Toggle(d, tv.Table, r.Row); tv.Changed(); }); tv.OnOpen = r => { if (!top && (string)r["_arrow"] != "") tv.OnToggle(r); else Dlg.Row(r); };
-            var go = UI.Btn("สแกน", () => Shell.Try(() => { var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/" : t.Root + "\\" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; s.Run("สแกนพื้นที่ " + p, x => { if (t.Linux) return Lin.Scan(t, p, x); t.ConnectShare(); return Disk.Scan(p, x); }, r => { d = r; s.Shown("disk", t); Show(); }); }));
+            var go = UI.Btn("สแกน", () => Shell.Try(() => { var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/" : t.Root + "\\" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; s.Run("สแกนพื้นที่ " + p, x => { if (t.Linux) return Lin.Scan(t, p, x); t.ConnectShare(); return Disk.Scan(p, x); }, r => { d = r; of = t; s.Shown("disk", t); Show(); }); }));
             var seg = UI.Seg(new[] { "โฟลเดอร์", "ไฟล์ใหญ่ที่สุด" }, i => { top = i == 1; Show(); }); seg.Margin = new Thickness(0, 0, 12, 0); seg.VerticalAlignment = VerticalAlignment.Bottom; where.Margin = new Thickness(4, 8, 0, 0);
             var st = new StackPanel(); st.Children.Add(UI.Bar(UI.Field("โฟลเดอร์", path), go, seg)); st.Children.Add(where);
             return UI.Rows((UI.Card(st), false), (TableCard(tv), true));
@@ -415,7 +504,7 @@ namespace ITToolbox
             {
                 var pick = tv.Checked().Select(r => Items(at)[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) { Dlg.Info("ยังไม่ได้เลือก", "ตรวจสอบก่อน แล้วติ๊กรายการที่ต้องการลบ", "clean"); return; }
                 if (!Dlg.Ask($"ลบไฟล์ขยะบน {at.Label}?", string.Join("\n", pick.Select(p => "• " + p.Name + "\n   " + p.Note)) + $"\n\nลบถาวรเฉพาะไฟล์ที่เก่ากว่า {atDays} วัน ไฟล์ที่ใช้งานอยู่จะถูกข้าม", "ลบ", "clean")) return;
-                s.Run("ล้างไฟล์ขยะ", x => { long b = 0; int f = 0, l = 0; foreach (var p in pick) { var r = One(at, p, atDays, true, x); b += r.bytes; f += r.files; l += r.locked; } return (b, f, l); }, r => { Dlg.Info("ล้างไฟล์ขยะแล้ว", $"คืนพื้นที่ {Util.Size(r.b)} จาก {r.f:N0} ไฟล์\nข้ามไฟล์ที่ใช้งานอยู่ {r.l:N0} ไฟล์", "clean"); Check(); });
+                s.Run("ล้างไฟล์ขยะ", x => { long b = 0; int f = 0, l = 0; foreach (var p in pick) { var r = One(at, p, atDays, true, x); b += r.bytes; f += r.files; l += r.locked; } return (b, f, l); }, r => { Dlg.Info("ล้างไฟล์ขยะแล้ว", $"คืนพื้นที่ {Util.Size(r.b)} จาก {r.f:N0} ไฟล์\nข้ามไฟล์ที่ใช้งานอยู่ {r.l:N0} ไฟล์", "clean"); Check(); }, log: at, detail: string.Join(", ", pick.Select(p => p.Name)) + $" เก่ากว่า {atDays} วัน");
             }
             tv = new TableView("clean", "กดตรวจสอบเพื่อดูขนาดไฟล์ขยะ", UI.Btn("ลบที่เลือก", Del, "Danger")) { Title = "junk", PickAll = true };
             return UI.Rows((UI.Card(UI.Bar(UI.Field("เก่ากว่า (วัน)", days), UI.Btn("ตรวจสอบ", Check), total)), false), (TableCard(tv), true));
@@ -426,7 +515,7 @@ namespace ITToolbox
         {
             const string F = "yyyy-MM-dd HH:mm"; var path = UI.Box("", 270, "ว่างไว้ = โฟลเดอร์ของผู้ใช้"); var ext = UI.Box("", 130, "docx, xlsx"); var span = UI.Combo(130, 0, "24 ชั่วโมง", "7 วัน", "30 วัน", "กำหนดเอง"); var from = UI.Box(DateTime.Today.AddDays(-1).ToString(F), 150); var to = UI.Box(DateTime.Now.ToString(F), 150);
             var custom = UI.Bar(UI.Field("ตั้งแต่", from), UI.Field("ถึง", to)); custom.Visibility = Visibility.Collapsed; span.SelectionChanged += (o, e) => custom.Visibility = span.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-            DataTable files = null, sum = null; bool detail = true; TableView tv = null;
+            DataTable files = null, sum = null; Target of = null; bool detail = true; TableView tv = null;
             void Previous() => Shell.Try(() =>
             {
                 if (!detail || !(tv.Selected is DataRowView sel)) throw new UserError("คลิกเลือกไฟล์ในตาราง \"รายไฟล์\" ก่อน");
@@ -436,7 +525,7 @@ namespace ITToolbox
                     var vt = new TableView("changes", "") { Title = "versions", Height = 260 }; vt.Set(v.table); vt.Grid.SelectedIndex = 0; var over = UI.Check("เขียนทับไฟล์ปัจจุบัน (เก็บสำเนาของปัจจุบันไว้ก่อน)"); var body = new StackPanel(); var note = UI.Text(file, 12.5, UI.Br("Mute")); note.Margin = new Thickness(4, 0, 0, 8); over.Margin = new Thickness(4, 12, 0, 0); body.Children.Add(note); body.Children.Add(vt); body.Children.Add(over);
                     if (!Dlg.Custom("เวอร์ชันก่อนหน้าของไฟล์", body, "ย้อนไฟล์", "changes") || !(vt.Selected is DataRowView r)) return;
                     string src = (string)r["_src"]; var when = (DateTime)r["แก้ไขเมื่อ"]; bool o = over.IsChecked == true;
-                    s.Run("ย้อนไฟล์", x => { var bak = o ? Util.DataDir(Path.Combine("Backup", DateTime.Now.ToString("yyyyMMdd-HHmmss"))) : ""; return (to: Disk.Restore(src, file, when, o, bak), bak); }, d => Dlg.Info("ย้อนไฟล์แล้ว", $"เวอร์ชันของ {when:yyyy-MM-dd HH:mm} อยู่ที่\n{d.to}" + (o ? $"\n\nสำเนาก่อนย้อนอยู่ที่\n{d.bak}" : ""), "changes"));
+                    s.Run("ย้อนไฟล์", x => { var bak = o ? Util.DataDir(Path.Combine("Backup", DateTime.Now.ToString("yyyyMMdd-HHmmss"))) : ""; return (to: Disk.Restore(src, file, when, o, bak), bak); }, d => Dlg.Info("ย้อนไฟล์แล้ว", $"เวอร์ชันของ {when:yyyy-MM-dd HH:mm} อยู่ที่\n{d.to}" + (o ? $"\n\nสำเนาก่อนย้อนอยู่ที่\n{d.bak}" : ""), "changes"), log: of, detail: $"{file} เป็นเวอร์ชัน {when:yyyy-MM-dd HH:mm}" + (o ? " · เขียนทับ" : ""));
                 });
             });
             tv = new TableView("changes", "เลือกช่วงเวลา แล้วกดค้นหา", UI.Btn("เวอร์ชันก่อนหน้า", Previous, "Ghost")) { Title = "file-changes" }; void Show() { if (files != null) tv.Set(detail ? files : sum, "ไม่มีไฟล์เปลี่ยนแปลงในช่วงเวลานี้"); }
@@ -445,7 +534,7 @@ namespace ITToolbox
             {
                 var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/home" : t.Root + @"\Users" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; if (p.EndsWith(":")) p += "\\";
                 DateTime b = span.SelectedIndex == 3 ? D(to) : DateTime.Now, a = span.SelectedIndex == 3 ? D(from) : b.AddDays(-new[] { 1, 7, 30 }[span.SelectedIndex]); if (a >= b) throw new UserError("เวลาเริ่มต้องมาก่อนเวลาสิ้นสุด"); var e = ext.Text;
-                s.Run("ค้นหาไฟล์ที่เปลี่ยน", x => { if (t.Linux) return Lin.Changes(t, p, a, b, e, x); t.ConnectShare(); return Disk.Changes(p, a, b, e, x); }, r => { files = r.files; sum = r.summary; s.Shown("changes", t); Show(); if (r.capped) Dlg.Info("ผลลัพธ์มากเกินไป", $"แสดง {Disk.MaxChanges:N0} ไฟล์แรกที่พบ ลองลดช่วงเวลาหรือระบุนามสกุล", "changes"); });
+                s.Run("ค้นหาไฟล์ที่เปลี่ยน", x => { if (t.Linux) return Lin.Changes(t, p, a, b, e, x); t.ConnectShare(); return Disk.Changes(p, a, b, e, x); }, r => { files = r.files; sum = r.summary; of = t; s.Shown("changes", t); Show(); if (r.capped) Dlg.Info("ผลลัพธ์มากเกินไป", $"แสดง {Disk.MaxChanges:N0} ไฟล์แรกที่พบ ลองลดช่วงเวลาหรือระบุนามสกุล", "changes"); });
             }));
             var seg = UI.Seg(new[] { "รายไฟล์", "สรุปตามชนิด" }, i => { detail = i == 0; Show(); }); seg.VerticalAlignment = VerticalAlignment.Bottom;
             return UI.Rows((UI.Card(UI.Bar(UI.Field("โฟลเดอร์", path), UI.Field("นามสกุล", ext), UI.Field("ช่วงเวลา", span), custom, go, seg)), false), (TableCard(tv), true));
@@ -457,6 +546,7 @@ namespace ITToolbox
             const string F = "yyyy-MM-dd HH:mm"; const string Other = "โปรแกรม / คำสั่งอื่น"; var name = UI.Box("", 170, "ชื่องาน"); var job = UI.Combo(260, 0, Jobs.All.Select(j => j.name).Concat(new[] { Other }).ToArray()); var arg = UI.Box(Jobs.All[0].def, 230); var argL = UI.Field(Jobs.All[0].hint, arg);
             var kind = UI.Combo(130, 1, Sched.Kinds); var start = UI.Box(DateTime.Today.AddDays(1).AddHours(8).ToString(F), 150); var acc = UI.Combo(170, 0, "SYSTEM", "ผู้ใช้ที่ล็อกอินอยู่"); TableView tv = null;
             job.SelectionChanged += (o, e) => { int i = job.SelectedIndex; bool c = i == Jobs.All.Length; ((TextBlock)((StackPanel)argL).Children[0]).Text = c ? "คำสั่ง" : Jobs.All[i].hint; arg.Text = c ? "" : Jobs.All[i].def; argL.Visibility = c || Jobs.All[i].hint != "" ? Visibility.Visible : Visibility.Collapsed; };
+            void Did(string what, string detail) => Audit.Add(what, new Target(), detail, Audit.Ok);
             void Load() => Shell.Try(() => tv.Set(Sched.List(), "ยังไม่มีงาน สร้างงานแรกจากแบบฟอร์มด้านบน"));
             void Create() => Shell.Try(() =>
             {
@@ -468,10 +558,10 @@ namespace ITToolbox
                     var j = Jobs.All[job.SelectedIndex]; var a = arg.Text.Trim(); if (j.hint != "" && a == "") throw new UserError("กรุณาใส่" + j.hint); if (a.Contains("\"")) throw new UserError("ค่านี้มีเครื่องหมาย \" ไม่ได้");
                     p.Exe = Assembly.GetExecutingAssembly().Location; p.Args = $"/job {j.id} \"{a}{(a.EndsWith("\\") ? "\\" : "")}\""; // C:\ ต้องเป็น C:\\ มิฉะนั้น \" จะกลายเป็นเครื่องหมายคำพูด
                 }
-                if (!p.AsSystem && p.Exe == Assembly.GetExecutingAssembly().Location) p.AsSystem = true; Sched.Create(p); Load();
+                if (!p.AsSystem && p.Exe == Assembly.GetExecutingAssembly().Location) p.AsSystem = true; Sched.Create(p); Did("สร้างงานตั้งเวลา", $"{p.Name}: {p.Exe} {p.Args} · {Sched.Kinds[p.Kind]} · {(p.AsSystem ? "SYSTEM" : "ผู้ใช้ที่ล็อกอินอยู่")}"); Load();
             });
             string Sel() { var r = tv.Selected; if (r == null) throw new UserError("คลิกเลือกงานในตารางก่อน"); return (string)r["ชื่องาน"]; }
-            tv = new TableView("sched", "", UI.Btn("รันทันที", () => Shell.Try(() => { Sched.Run(Sel()); Load(); }), "Ghost"), UI.Btn("เปิด/ปิดงาน", () => Shell.Try(() => { Sched.Toggle(Sel()); Load(); }), "Ghost"), UI.Btn("ลบ", () => Shell.Try(() => { var n = Sel(); if (Dlg.Ask("ลบงาน " + n + "?", "งานนี้จะไม่ทำงานตามเวลาอีก", "ลบงาน", "sched")) { Sched.Delete(n); Load(); } }), "Danger")) { Title = "schedule" };
+            tv = new TableView("sched", "", UI.Btn("รันทันที", () => Shell.Try(() => { var n = Sel(); Sched.Run(n); Did("รันงานตั้งเวลา", n); Load(); }), "Ghost"), UI.Btn("เปิด/ปิดงาน", () => Shell.Try(() => { var n = Sel(); Sched.Toggle(n); Did("เปิด/ปิดงานตั้งเวลา", n); Load(); }), "Ghost"), UI.Btn("ลบ", () => Shell.Try(() => { var n = Sel(); if (Dlg.Ask("ลบงาน " + n + "?", "งานนี้จะไม่ทำงานตามเวลาอีก", "ลบงาน", "sched")) { Sched.Delete(n); Did("ลบงานตั้งเวลา", n); Load(); } }), "Danger")) { Title = "schedule" };
             var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("ชื่องาน", name), UI.Field("สิ่งที่ให้ทำ", job), argL, UI.Field("รอบ", kind), UI.Field("เริ่ม", start), UI.Field("ทำงานในชื่อ", acc), UI.Btn("สร้างงาน", Create), UI.Btn("รีเฟรช", Load, "Ghost"), UI.Btn("รายงานที่ได้", () => Shell.Try(() => UI.Open(Jobs.ReportDir)), "Ghost"))), false), (TableCard(tv), true)); Load(); return ui;
         }
 

@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace ITToolbox
 {
-    public class App { public string Name, Version, Publisher, Location, Uninstall, Date, Key, Icon = ""; public bool User; public double SizeMb; }
+    public class App { public string Name, Version, Publisher, Location, Uninstall, Date, Key, Icon = "", Quiet = ""; public bool User; public double SizeMb; }
     public class Leftover { public string Kind, Path, Why; public bool Sure; }
 
     public static class Apps
@@ -34,7 +34,7 @@ namespace ITToolbox
             var un = s(key, "UninstallString");
             // MSI บางตัวลงทะเบียนเป็น /I (เปิดหน้าแก้ไข) ต้องใช้ /X จึงจะถอน
             if (Regex.IsMatch(un, @"msiexec", RegexOptions.IgnoreCase)) { var g = Regex.Match(un, @"\{[0-9A-Fa-f\-]{36}\}"); if (g.Success) un = "msiexec.exe /X" + g.Value; }
-            list.Add(new App { Name = name, Version = s(key, "DisplayVersion"), Publisher = s(key, "Publisher"), Location = s(key, "InstallLocation").Trim(' ', '"'), Uninstall = un, Date = s(key, "InstallDate"), Icon = s(key, "DisplayIcon"), Key = key, User = user, SizeMb = Math.Round((uint)(d(key, "EstimatedSize") ?? 0) / 1024.0, 4) });
+            list.Add(new App { Name = name, Version = s(key, "DisplayVersion"), Publisher = s(key, "Publisher"), Location = s(key, "InstallLocation").Trim(' ', '"'), Uninstall = un, Quiet = s(key, "QuietUninstallString"), Date = s(key, "InstallDate"), Icon = s(key, "DisplayIcon"), Key = key, User = user, SizeMb = Math.Round((uint)(d(key, "EstimatedSize") ?? 0) / 1024.0, 4) });
         }
         public static DataTable Table(List<App> apps)
         {
@@ -73,6 +73,44 @@ namespace ITToolbox
 
         static RegistryKey Hive(bool user) => RegistryKey.OpenBaseKey(user ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, RegistryView.Registry64);
         public static bool StillInstalled(App a) { using (var h = Hive(a.User)) using (var k = h.OpenSubKey(a.Key)) return k != null; }
+
+        // ---------- ถอนจากเครื่องอื่น ----------
+        /// <summary>คำสั่งถอนที่ไม่เปิดหน้าต่างถาม: .msi หรือคำสั่งเงียบที่ผู้พัฒนาลงทะเบียนไว้เอง; ว่าง = ไม่มี (Windows ไม่แสดงหน้าต่างของงานที่สั่งข้ามเครื่อง จึงไม่เดาคำสั่งเอง)</summary>
+        public static string Silent(App a, string log) => a.Uninstall.StartsWith("msiexec.exe /X{", StringComparison.Ordinal) ? $"msiexec.exe {a.Uninstall.Substring(12)} /qn /norestart /l*v \"{log}\"" : a.Quiet.Trim();
+
+        static bool Remains(Target t, App a)
+        {
+            int i = a.Key.LastIndexOf('\\'); var all = new Reg(t).Keys(a.Key.Substring(0, i)); if (all.Length == 0) throw new UserError($"อ่าน registry ของ {t.Label} ไม่ได้ จึงยังไม่รู้ว่าถอนสำเร็จหรือไม่");
+            return all.Contains(a.Key.Substring(i + 1), StringComparer.OrdinalIgnoreCase);
+        }
+        /// <summary>สั่งถอนแบบเงียบที่เครื่องปลายทาง รอจนจบ แล้วตรวจ registry ซ้ำว่าหายไปจริง</summary>
+        public static string RemoteUninstall(Target t, App a, Ctx x)
+        {
+            string log = @"Windows\Temp\ittb-" + Guid.NewGuid().ToString("N") + ".log", cmd = Silent(a, @"C:\" + log); if (cmd == "") throw new UserError($"{a.Name} ไม่มีคำสั่งถอนแบบเงียบ ต้องถอนที่เครื่อง {t.Label}");
+            if (!Remains(t, a)) throw new UserError($"{a.Name} ไม่อยู่ใน {t.Label} แล้ว กดรีเฟรช"); uint pid;
+            try
+            {
+                var s = Wmi.Scope(t, "cimv2"); s.Connect(); using (var c = new System.Management.ManagementClass(s, new System.Management.ManagementPath("Win32_Process"), null)) using (var p = c.GetMethodParameters("Create"))
+                { p["CommandLine"] = cmd; using (var r = c.InvokeMethod("Create", p, null)) { var e = Convert.ToUInt32(r["ReturnValue"]); if (e != 0) throw new UserError($"{t.Label} ไม่ยอมรันตัวถอน (รหัส {e}{(e == 2 || e == 3 ? " ไม่มีสิทธิ์" : e == 9 ? " ไม่พบไฟล์ตัวถอน" : "")})\n{cmd}"); pid = Convert.ToUInt32(r["ProcessId"]); } }
+            }
+            catch (Exception e) when (!(e is UserError)) { throw new UserError(Wmi.Explain(t, e)); }
+            var sw = Stopwatch.StartNew(); bool Runs() => Wmi.Q(t, "SELECT ProcessId FROM Win32_Process WHERE ProcessId=" + pid).Count > 0;
+            while (Runs()) { x.Say($"{t.Label} กำลังถอน {a.Name} · {sw.Elapsed.TotalSeconds:N0} วินาที"); if (sw.Elapsed.TotalMinutes > 20) throw new UserError($"ตัวถอนของ {a.Name} ยังไม่จบใน 20 นาที อาจรอคำตอบอยู่ที่เครื่อง {t.Label}"); if (x.Ct.WaitHandle.WaitOne(1500)) x.Check(); }
+            bool still = Remains(t, a); for (int i = 0; i < 20 && still; i++) { if (x.Ct.WaitHandle.WaitOne(1500)) x.Check(); still = Remains(t, a); } // ตัวถอนบางตัวจบก่อน แล้วทำงานต่อในอีก process
+            var (code, why) = MsiLog(t, log); if (still) throw new UserError($"{a.Name} ยังติดตั้งอยู่ใน {t.Label}" + (code == 0 ? "" : $"\nWindows Installer แจ้งรหัส {code}" + (code == 1618 ? ": มีการติดตั้งอื่นทำงานอยู่ ลองใหม่ภายหลัง" : "")) + (why == "" ? "" : "\n" + why));
+            return code == 3010 || code == 1641 ? "ต้องรีสตาร์ตเครื่องนั้นเพื่อลบไฟล์ที่ใช้งานอยู่ให้หมด (โปรแกรมไม่รีสตาร์ตให้)" : "";
+        }
+        /// <summary>อ่านผลจาก log ของ Windows Installer แล้วลบทิ้ง; อ่านไม่ได้ (ปิดพอร์ต 445) ก็ยังตรวจผลจาก registry ได้</summary>
+        static (int code, string why) MsiLog(Target t, string log)
+        {
+            try
+            {
+                t.ConnectShare(); var f = t.Root + "\\" + log; if (!File.Exists(f)) return (0, ""); var s = File.ReadAllText(f); File.Delete(f);
+                string Last(string p) => Regex.Matches(s, p, RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value.Trim()).LastOrDefault() ?? "";
+                return (int.TryParse(Last(@"MainEngineThread is returning (\d+)"), out var c) ? c : 0, Last(@"Product: .+? -- (Error .+)$"));
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is UserError) { return (0, ""); }
+        }
 
         // ---------- สิ่งตกค้าง ----------
         /// <summary>ชื่อที่ตัดเวอร์ชัน/สถาปัตยกรรมออก ใช้เทียบ "ตรงทั้งชื่อ" เท่านั้น ไม่ใช้เทียบบางส่วน</summary>

@@ -27,7 +27,7 @@ namespace ITToolbox
         public readonly TextBox Host = UI.Box("", 175, "เครื่องนี้"), User = UI.Box("", 160, @"DOMAIN\admin"); public readonly PasswordBox Pass = new PasswordBox { Width = 135, Height = 37 }; public readonly ComboBox Os = UI.Combo(130, 0, "Windows", "Linux (SSH)"); static readonly object Asking = new object();
         readonly Border _run = new Border { Width = 170, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Field"), Visibility = Visibility.Hidden, ClipToBounds = true, Margin = new Thickness(14, 0, 14, 0) };
         readonly TextBlock _stale = UI.Text("", 13.5, new SolidColorBrush(Iso.Amber), true);
-        readonly Button _cancel; CancellationTokenSource _cts;
+        readonly Button _cancel; CancellationTokenSource _cts; bool _closing;
         public readonly Dictionary<string, string> Names = new Dictionary<string, string>(); // IP → ชื่อเครื่อง จากการสแกนล่าสุด
         public string Current;
 
@@ -56,7 +56,9 @@ namespace ITToolbox
             var bar = new Border { Width = 60, Height = 5, CornerRadius = new CornerRadius(3), Background = UI.Br("Accent"), HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() }; _run.Child = bar;
             var main = UI.Rows((heroBox, false), (_stale, false), (_view, true), (foot, false)); main.Margin = new Thickness(20, 18, 22, 10); Grid.SetColumn(main, 1); root.Children.Add(main); Content = root;
             Loaded += (o, e) => { ((TranslateTransform)bar.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-60, 170, TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever }); Go("home"); };
-            Closing += (o, e) => { if (_cts != null && !Dlg.Ask("มีงานกำลังทำอยู่", "ปิดโปรแกรมตอนนี้ งานจะหยุดกลางคัน", "ปิดโปรแกรม", "sched")) e.Cancel = true; else _cts?.Cancel(); };
+            Closing += (o, e) => { if (_cts == null) return; e.Cancel = true; if (_closing || !Dlg.Ask("มีงานกำลังทำอยู่", "ปิดโปรแกรมตอนนี้ งานจะหยุดกลางคัน", "ปิดโปรแกรม", "sched")) return;
+                // รอให้งานหยุด ลบไฟล์ชั่วคราว และลงบันทึกก่อน แต่ไม่เกิน 15 วินาที
+                _closing = true; if (_cts == null) { Dispatcher.BeginInvoke(new Action(Close)); return; } _cts.Cancel(); _status.Text = "กำลังหยุดงานแล้วปิดโปรแกรม"; var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) }; end.Tick += (a, b) => Environment.Exit(0); end.Start(); };
         }
 
         UIElement Side()
@@ -98,20 +100,21 @@ namespace ITToolbox
             _stale.Text = !old ? "" : $"ข้อมูลด้านล่างยังเป็นของ {at.Label} · ยังไม่ได้อ่าน {(now.Label == "" ? "เครื่องใหม่" : now.Label)}";
         }
 
-        /// <summary>รันงานเบื้องหลังทีละงาน พร้อมสถานะ ปุ่มยกเลิก และข้อความผิดพลาดที่อ่านรู้เรื่อง</summary>
         public void Status(string s) => _status.Text = s;
         public bool Busy => _cts != null;
-        public async void Run<T>(string what, Func<Ctx, T> work, Action<T> done, bool quiet = false)
+        /// <summary>รันงานเบื้องหลังทีละงาน พร้อมสถานะ ปุ่มยกเลิก และข้อความผิดพลาดที่อ่านรู้เรื่อง; งานที่แก้ไขเครื่องต้องใส่ log = เครื่องที่ถูกแก้ เพื่อลงบันทึก, detail = แก้อะไร, bad = ส่วนที่ไม่สำเร็จ (ว่าง = สำเร็จทั้งหมด)</summary>
+        public async void Run<T>(string what, Func<Ctx, T> work, Action<T> done, bool quiet = false, Target log = null, string detail = "", Func<T, string> bad = null)
         {
             if (_cts != null) { if (!quiet) Dlg.Info("มีงานกำลังทำอยู่", "รอให้งานปัจจุบันเสร็จ หรือกดยกเลิกที่มุมขวาล่าง", "sched"); return; }
             var cts = _cts = new CancellationTokenSource(); long last = 0;
             void Idle() { if (_cts == cts) _cts = null; if (_cts == null) _run.Visibility = _cancel.Visibility = Visibility.Hidden; }
             var x = new Ctx { Ct = cts.Token, Say = s => { long now = Environment.TickCount; if (now - Interlocked.Read(ref last) < 80) return; Interlocked.Exchange(ref last, now); Dispatcher.BeginInvoke(new Action(() => { if (_cts == cts) _status.Text = s; })); } };
             _status.Text = what + " ..."; _run.Visibility = _cancel.Visibility = Visibility.Visible; var sw = System.Diagnostics.Stopwatch.StartNew(); string end;
-            try { var r = await Task.Run(() => work(x)); _cts = null; Idle(); end = $"{what} เสร็จใน {sw.Elapsed.TotalSeconds:N1} วินาที"; _status.Text = end; done(r); return; }
-            catch (OperationCanceledException) { end = what + " ถูกยกเลิก"; }
-            catch (Exception e) { end = what + " ไม่สำเร็จ"; Idle(); _status.Text = end; Dlg.Info(end, e is UserError ? e.Message : e.Message + "\n\n" + e.GetType().Name); }
-            finally { if (_cts == cts) _cts = null; Idle(); cts.Dispose(); }
+            void Log(string result, string info) { if (log != null) try { Audit.Add(what, log, detail, result, info); } catch (Exception e) when (e is UserError || e is System.IO.IOException || e is UnauthorizedAccessException) { Dlg.Info("ลงบันทึกไม่ได้", $"งาน \"{what}\" {result} แต่บันทึกไม่ได้\n{e.Message}"); } }
+            try { var r = await Task.Run(() => work(x)); var part = bad?.Invoke(r) ?? ""; Log(part == "" ? Audit.Ok : Audit.Fail, part); _cts = null; Idle(); end = $"{what} เสร็จใน {sw.Elapsed.TotalSeconds:N1} วินาที"; _status.Text = end; done(r); return; }
+            catch (OperationCanceledException) { end = what + " ถูกยกเลิก"; Log(Audit.Stop, "อาจทำไปแล้วบางส่วน"); }
+            catch (Exception e) { end = what + " ไม่สำเร็จ"; Log(Audit.Fail, e.Message); Idle(); _status.Text = end; Dlg.Info(end, e is UserError ? e.Message : e.Message + "\n\n" + e.GetType().Name); }
+            finally { if (_cts == cts) _cts = null; Idle(); cts.Dispose(); if (_closing) Close(); }
             _status.Text = end;
         }
         /// <summary>ตรวจค่าที่กรอกบน UI thread; ค่าผิดแสดงเป็นข้อความ ไม่ใช่ exception</summary>

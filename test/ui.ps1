@@ -73,6 +73,20 @@ Step '13-schedule' {
   if (!(Get-Item "$env:ProgramData\ITToolbox\Reports\*cleanup*.html")) { throw 'task made no report' }
   Press 'รีเฟรช'; Start-Sleep 2
 }
+function Text { foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } } }
+Step '15-group' {
+  Page 'กลุ่มและส่งไฟล์'; Shot '15-group-empty'; Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ทดสอบ'; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' "$env:COMPUTERNAME, 192.0.2.1"; Shot '15-group-add'; Press 'เพิ่ม'; Start-Sleep 1
+  Press 'ตรวจสถานะ'; Idle; $t = Text; if ($t -notcontains 'ออนไลน์' -or $t -notcontains 'ติดต่อไม่ได้') { throw "status: $($t -join ' | ')" }
+}
+Step '15-send' {
+  Set-Content C:\lab\send.txt 'one'; Tick $env:COMPUTERNAME; Tick '192.0.2.1'; Press 'ส่งไฟล์'; Start-Sleep 2; Fill 'ไฟล์หรือโฟลเดอร์ที่จะส่ง' 'C:\lab\send.txt'; Fill 'วางในโฟลเดอร์นี้บน Windows' 'C:\lab-in'; Shot '15-send-ask'; Press 'เริ่มส่ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot '15-send-result'
+  $t = Text; if ($t -notcontains 'ยังไม่ได้รับ 1 จาก 2 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content C:\lab-in\send.txt) -ne 'one') { throw 'not sent' }
+}
+Step '15-send-overwrite' { # เครื่องที่ส่งไม่สำเร็จถูกติ๊กค้างไว้: เอาออก แล้วส่งไฟล์ใหม่ทับ ต้องถามก่อน
+  Set-Content C:\lab\send.txt 'two'; Tick '192.0.2.1'; Tick $env:COMPUTERNAME; Press 'ส่งไฟล์'; Start-Sleep 2; Press 'เริ่มส่ง'; Start-Sleep 3; Shot '15-send-taken'; if ((Get-Content C:\lab-in\send.txt) -ne 'one') { throw 'did not ask' }
+  Press 'เขียนทับ'; Start-Sleep 2; Idle; Start-Sleep 1; $t = Text; if ($t -notcontains 'ส่งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content C:\lab-in\send.txt) -ne 'two') { throw 'not replaced' }
+}
+Step '16-audit' { Page 'บันทึกการทำงาน'; Idle; $t = Text; foreach ($w in 'ส่งไฟล์', 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', 'ไม่สำเร็จ', '192.0.2.1') { if ($t -notcontains $w) { throw "no $w" } }; if (!($t -like '*ไม่พบการแก้ไข*')) { throw 'chain' } }
 Step '14-switch-while-busy' { # สลับหัวข้อขณะยังตรวจอยู่: หัวข้อใหม่ต้องโหลดเองเมื่องานก่อนเสร็จ
   Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Page 'ไดรเวอร์ในเครื่อง'; Idle 300; Start-Sleep 2; Idle 180
   $h = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { $_.Current.Name } }; "      $($h -join ' | ')"; if ($h -notcontains 'อุปกรณ์') { throw 'drivers not loaded' }; Page 'มีอัปเดต'; Idle

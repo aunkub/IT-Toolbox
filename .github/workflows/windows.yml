@@ -114,6 +114,14 @@ jobs:
           $probe = "foreach (`$p in 135, 445) { `$c = New-Object Net.Sockets.TcpClient; `$ok = `$c.ConnectAsync('$ip', `$p).Wait(4000); 'port ' + `$p + ' open=' + `$ok }"
           "--- before install"; docker run --rm $img powershell -Command "try { $probe } catch { `$_.Exception.Message }"
           Start-Process (Get-Item dist\*.exe).FullName /S -Wait
+          cmd /c mklink /J C:\lab-link C:\lab; "WiX $env:WIX"; Set-Content C:\lab\a.txt x # โปรแกรมทดสอบ 4 แบบ: .msi, .msi ที่ไม่ยอมให้ถอน, มีคำสั่งเงียบ, ไม่มีคำสั่งเงียบ
+          foreach ($n in 'Msi', 'Stuck') {
+            $stop = if ($n -eq 'Stuck') { '<CustomAction Id="No" Error="ittb refuses" /><InstallExecuteSequence><Custom Action="No" After="InstallInitialize">REMOVE="ALL"</Custom></InstallExecuteSequence>' }
+            Set-Content C:\lab\$n.wxs "<Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'><Product Id='*' Name='ITTB $n' Language='1033' Version='1.0.0' Manufacturer='ITTB' UpgradeCode='$([guid]::NewGuid())'><Package InstallScope='perMachine' Compressed='yes' /><MediaTemplate EmbedCab='yes' /><Directory Id='TARGETDIR' Name='SourceDir'><Directory Id='ProgramFilesFolder'><Directory Id='D' Name='ITTB $n'><Component Id='C' Guid='$([guid]::NewGuid())'><File Source='C:\lab\a.txt' /></Component></Directory></Directory></Directory><Feature Id='F'><ComponentRef Id='C' /></Feature>$stop</Product></Wix>"
+            & "$env:WIX\bin\candle.exe" -nologo -out C:\lab\$n.wixobj C:\lab\$n.wxs; & "$env:WIX\bin\light.exe" -nologo -sval -out C:\lab\$n.msi C:\lab\$n.wixobj; "msi $n $((Start-Process msiexec "/i C:\lab\$n.msi /qn" -Wait -PassThru).ExitCode)"
+          }
+          Get-ChildItem C:\lab -Exclude a.bin | Remove-Item # remote.ps1 นับไฟล์ใน C:\lab
+          foreach ($n in 'Quiet', 'Loud') { $k = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ITTB$n"; $null = New-Item $k -Force; Set-ItemProperty $k DisplayName "ITTB $n"; Set-ItemProperty $k UninstallString 'notepad.exe'; if ($n -eq 'Quiet') { Set-ItemProperty $k QuietUninstallString "cmd.exe /c reg delete HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ITTB$n /f" } }
           Get-NetFirewallRule -DisplayName 'IT Toolbox remote' | ForEach-Object { $f = $_ | Get-NetFirewallPortFilter; "$($_.Profile) $($_.Action) $($f.LocalPort) $(($_ | Get-NetFirewallServiceFilter).Service)" }
           if (@(Get-NetFirewallRule -DisplayName 'IT Toolbox remote').Count -ne 4) { throw 'rules missing' }
           Set-NetFirewallRule -DisplayName 'IT Toolbox remote' -Profile Any # เครือข่าย NAT ของ docker เป็นแบบ Public

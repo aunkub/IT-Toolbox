@@ -37,5 +37,15 @@ Step 'linux-20-delete' { & $Ask 'mkdir -p /srv/lab/ui; echo x > /srv/lab/ui/a'; 
 Step 'linux-21-protected' { Fill 'โฟลเดอร์' '/'; Press 'สแกน'; Idle; Tick 'etc'; Press 'ลบที่เลือก'; Await 'ตกลง'; Shot 'linux-21-refused'; Press 'ตกลง'; if ((& $Ask 'ls /etc/passwd') -notlike '/etc/passwd*') { throw 'etc' } }
 Step 'linux-22-clean' { & $Ask 'echo x > /tmp/ui-old'; Page 'ล้างไฟล์ขยะ'; Fill 'เก่ากว่า (วัน)' '0'; Press 'ตรวจสอบ'; Idle; Shot 'linux-22-found'; Tick 'Log ที่หมุนแล้ว'; Press 'ลบที่เลือก'; Await 'ลบ'; Shot 'linux-22-ask'; Press 'ลบ'; Await 'ตกลง'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/tmp/ui-old' }
 Step 'linux-23-purge' { & $Ask 'dpkg -i /srv/child/child.deb || rpm -i /srv/child/child.rpm'; Page 'ถอนโปรแกรม'; Press 'รีเฟรช'; Idle; Fill 'ค้นหาในตาราง' 'ittb-demo'; Start-Sleep 1; Shot 'linux-23-list'; Tick 'ittb-demo'; Press 'ถอนการติดตั้ง'; Await 'ยืนยันถอน'; Shot 'linux-23-ask'; Press 'ยืนยันถอน'; Await 'ตกลง'; Shot 'linux-23-done'; Press 'ตกลง'; Start-Sleep 1; Idle; Gone '/usr/share/ittb-demo'; Gone '/opt/ittb' }
+function Text { foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } } }
+Step 'linux-24-group' { # กลุ่มเดียวมี Windows, Linux และเครื่องที่ปิดอยู่
+  Page 'กลุ่มและส่งไฟล์'; foreach ($i in @('Windows', "$env:COMPUTERNAME, 192.0.2.1"), @('Linux*', $Ip)) { Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ผสม'; Choose 'ระบบของเครื่องที่เพิ่ม' $i[0]; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' $i[1]; Press 'เพิ่ม'; Start-Sleep 1 }
+  Fill 'บัญชี Linux' $User; Fill 'รหัสผ่าน Linux' $env:PW; Press 'ตรวจสถานะ'; Start-Sleep 1; Idle; $n = @(Text | Where-Object { $_ -eq 'ออนไลน์' }).Count; if ($n -ne 2) { throw "$n online: $((Text) -join ' | ')" }
+}
+Step 'linux-25-send' {
+  $f = "$env:TEMP\ittb ส่ง.txt"; Set-Content $f 'hello'; (Find 'เลือกทุกแถวที่แสดง' ([Windows.Automation.ControlType]::CheckBox)).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Press 'ส่งไฟล์'; Start-Sleep 2; Fill 'ไฟล์หรือโฟลเดอร์ที่จะส่ง' $f; Fill 'วางในโฟลเดอร์นี้บน Windows' 'C:\ittb-in'; Fill 'วางในโฟลเดอร์นี้บน Linux' '/opt/ittb-in'; Shot 'linux-25-ask'; Press 'เริ่มส่ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot 'linux-25-result'
+  $t = Text; if ($t -notcontains 'ยังไม่ได้รับ 1 จาก 3 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content 'C:\ittb-in\ittb ส่ง.txt') -ne 'hello' -or (& $Ask 'cat /opt/ittb-in/*.txt') -notlike 'hello*') { throw 'not sent' }
+}
+Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; $t = Text; foreach ($w in 'ส่งไฟล์', 'ถอน ittb-demo', $Ip) { if ($t -notcontains $w) { throw "no $w" } } }
 Stop-Process -Id $app.Id
 if ($bad) { throw "failed: $($bad -join ', ')" }

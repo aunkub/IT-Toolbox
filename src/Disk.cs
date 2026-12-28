@@ -37,7 +37,7 @@ namespace ITToolbox
         [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
 
         /// <summary>junction/symlink ชี้ไปที่อื่น (ห้ามเดินเข้า) ต่างจาก OneDrive/Dedup ที่เป็น reparse point แต่เป็นโฟลเดอร์จริง</summary>
-        static bool IsLink(FileSystemInfo f)
+        internal static bool IsLink(FileSystemInfo f)
         {
             if ((f.Attributes & FileAttributes.ReparsePoint) == 0) return false;
             var h = FindFirstFile(f.FullName.TrimEnd('\\'), out var d);

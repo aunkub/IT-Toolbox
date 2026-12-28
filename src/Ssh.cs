@@ -53,11 +53,11 @@ namespace ITToolbox
 
         static SshClient Connect(Target t)
         {
-            var p = t.Host.Split(':'); int port = p.Length == 2 && int.TryParse(p[1], out var n) ? n : 22; string host = p.Length == 2 ? p[0] : t.Host, id = $"{host}:{port}";
+            var info = Info(t); int port = info.Port; string id = $"{info.Host}:{port}";
             for (int round = 0; ; round++)
             {
-                var file = KnownFile; string known = (File.Exists(file) ? File.ReadAllLines(file) : new string[0]).Select(l => l.Split(' ')).Where(l => l.Length == 2 && l[0] == id).Select(l => l[1]).LastOrDefault(), seen = null;
-                var c = new SshClient(new ConnectionInfo(host, port, t.User, Auth(t)) { Timeout = TimeSpan.FromSeconds(12) }) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
+                var file = KnownFile; string known = Trusted(id), seen = null;
+                var c = new SshClient(round == 0 ? info : Info(t)) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
                 c.HostKeyReceived += (o, e) => { seen = "SHA256:" + e.FingerPrintSHA256; e.CanTrust = seen == known; };
                 try { c.Connect(); return c; }
                 catch (Exception e)
@@ -67,12 +67,27 @@ namespace ITToolbox
                     if (seen != null && known == null && round == 0)
                     {
                         if (Confirm == null || !Confirm(id, seen)) throw new OperationCanceledException();
-                        File.AppendAllText(file, id + " " + seen + Environment.NewLine); continue;
+                        lock (All) File.AppendAllText(file, id + " " + seen + Environment.NewLine); continue; // หลายเครื่องต่อพร้อมกันได้
                     }
                     if (e is SshAuthenticationException) throw new UserError($"{id} ไม่รับชื่อผู้ใช้หรือรหัสผ่านนี้" + (t.Pass == "" ? "\nไม่ได้ใส่รหัสผ่าน จึงลองใช้ SSH key ใน " + KeyDir : ""));
                     if (e is SocketException || e is SshOperationTimeoutException || e is SshConnectionException) throw new UserError($"ติดต่อ SSH ของ {id} ไม่ได้: {e.Message}\nตรวจว่าเครื่องเปิดอยู่ มี openssh-server และ Firewall เปิดพอร์ต {port}");
                     throw;
                 }
+            }
+        }
+        static ConnectionInfo Info(Target t) { var p = t.Host.Split(':'); return new ConnectionInfo(p.Length == 2 ? p[0] : t.Host, p.Length == 2 && int.TryParse(p[1], out var n) ? n : 22, t.User, Auth(t)) { Timeout = TimeSpan.FromSeconds(12) }; }
+        static string Trusted(string id) => (File.Exists(KnownFile) ? File.ReadAllLines(KnownFile) : new string[0]).Select(l => l.Split(' ')).Where(l => l.Length == 2 && l[0] == id).Select(l => l[1]).LastOrDefault();
+
+        /// <summary>ส่งไฟล์ผ่าน SFTP ด้วยสิทธิ์ของผู้ใช้ที่ล็อกอิน (ไม่ใช่ root)</summary>
+        public static void Upload(Target t, IEnumerable<(string from, string to)> files, Ctx x, Action<long> sent)
+        {
+            Open(t); var info = Info(t); string known = Trusted($"{info.Host}:{info.Port}"); // Open ให้ผู้ใช้ยืนยันลายนิ้วมือไว้แล้ว
+            using (var c = new SftpClient(info) { KeepAliveInterval = TimeSpan.FromSeconds(30), OperationTimeout = TimeSpan.FromSeconds(60) })
+            {
+                c.HostKeyReceived += (o, e) => e.CanTrust = "SHA256:" + e.FingerPrintSHA256 == known;
+                try { c.Connect(); foreach (var (from, to) in files) using (var s = new Watched(from, x, n => sent?.Invoke(n))) c.UploadFile(s, to, true); }
+                catch (Exception e) when (e is SshException || e is SocketException) { throw new UserError($"ส่งไฟล์ผ่าน SFTP ไป {t.Host} ไม่ได้: {e.Message}\nตรวจว่าเปิด Subsystem sftp ใน /etc/ssh/sshd_config และพื้นที่ /var/tmp ไม่เต็ม"); }
+                catch (IOException e) { throw new UserError("อ่านไฟล์ต้นทางไม่ได้: " + e.Message); }
             }
         }
         static string KeyDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");

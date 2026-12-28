@@ -139,6 +139,36 @@ static class Check
             }
             finally { Sh("systemctl stop ittb-tail; rm -rf '/tmp/ittb d' /tmp/ittb-* /tmp/.X9-lock /var/log/ittb* /var/log/audit/audit.log.1 /var/cache/apt/archives/keep"); }
         });
+        var box = Path.Combine(Path.GetTempPath(), "ittb-send " + Guid.NewGuid().ToString("N")); string src = Path.Combine(box, "งาน a'b $x"), to = "/srv/ittb send/ใหม่", got = to + "/" + Path.GetFileName(src); Parcel pack = null; var when = new DateTime(2024, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+        string Left() => Sh("ls -d /var/tmp/ittb-* 2>/dev/null; find /srv -name '.ittb-*'; true"); void Clean() => Eq(Left(), "", "temporary files left");
+        T("send a folder", () =>
+        {
+            Directory.CreateDirectory(Path.Combine(src, "ย่อย ลึก", "ว่าง")); var big = new byte[20 << 20]; new Random(7).NextBytes(big); File.WriteAllBytes(Path.Combine(src, "big.bin"), big); File.WriteAllText(Path.Combine(src, "ย่อย ลึก", "-n a'b \"$(id)\".txt".Replace("\"", "")), "x\n"); File.WriteAllText(Path.Combine(src, "0"), ""); File.SetLastWriteTimeUtc(Path.Combine(src, "big.bin"), when);
+            Sh("rm -rf '/srv/ittb send'"); pack = Parcel.Read(src, x); Eq(pack.Files.Count + " " + pack.Dirs.Count, "3 3", "files and folders"); long sent = 0; var r = pack.Deliver(t, to + "/", false, x, n => sent += n); Eq(sent, pack.Bytes, "progress");
+            Eq(Sh($"cd {Ssh.Arg(to)} && find . | wc -l"), 7, "everything arrived"); foreach (var f in pack.Files) Eq(Sh($"sha256sum < {Ssh.Arg(to + "/" + f.rel.Replace('\\', '/'))} | cut -c1-64"), f.sha, f.rel); Eq(Sh($"stat -c '%U %a %Y' {Ssh.Arg(got + "/big.bin")}"), "root 644 " + new DateTimeOffset(when).ToUnixTimeSeconds(), "owner, mode, time"); Clean(); return r;
+        });
+        T("send asks before it overwrites", () =>
+        {
+            Sh($"cd {Ssh.Arg(got)}; echo mine > big.bin; chown tester big.bin; chmod 640 big.bin; rm 0"); try { pack.Send(t, to, false, x); throw new Exception("overwrote without asking"); } catch (TakenError e) { if (!e.Message.Contains("big.bin")) throw new Exception(e.Message); }
+            Eq(Sh($"cd {Ssh.Arg(got)}; cat big.bin; ls 0 2>/dev/null; true"), "mine", "nothing is written before it is agreed"); Clean(); pack.Send(t, to, true, x); Eq(Sh($"stat -c '%U %a %s' {Ssh.Arg(got + "/big.bin")}"), "tester 640 " + (20 << 20), "owner and mode are kept"); Clean(); return "";
+        });
+        T("send refuses", () =>
+        {
+            try
+            {
+                Sh("ln -sfn /etc /srv/ittb-l; mkdir -p /srv/ittb-s /srv/ittb-d/0; mount -t tmpfs -o size=1m tmpfs /srv/ittb-s"); var one = Parcel.Read(Path.Combine(src, "0"), x); Eq(one.Files.Count, 1, "one file");
+                foreach (var d in new[] { "/etc", "/etc/x", "/usr/bin", "/boot" }) Fails(() => pack.Send(t, d, true, x), "ของระบบ"); foreach (var d in new[] { "", "opt", "/srv/../etc", "C:\\x", "/srv/a\nb" }) Fails(() => pack.Send(t, d, true, x), "path เต็ม");
+                Fails(() => one.Send(t, "/srv/ittb-l", true, x), "ลิงก์"); Fails(() => one.Send(t, "/srv/ittb-l/x", true, x), "ลิงก์"); Eq(There("/etc/0") || There("/etc/x"), false, "nothing went through the link"); Fails(() => one.Send(t, "/srv/ittb-d", true, x), "ชื่อซ้ำ"); Fails(() => pack.Send(t, "/srv/ittb-s", true, x), "พื้นที่ไม่พอ"); Clean();
+                using (var c = new System.Threading.CancellationTokenSource()) { try { pack.Send(t, "/srv/ittb-d", true, new Ctx { Ct = c.Token }, n => c.Cancel()); throw new Exception("not stopped"); } catch (OperationCanceledException) { } } Eq(Sh("ls -A /srv/ittb-d"), "0", "cancelled"); Clean(); return "";
+            }
+            finally { Sh("umount /srv/ittb-s; rm -rf /srv/ittb-s /srv/ittb-d /srv/ittb-l '/srv/ittb send'; true"); try { Directory.Delete(box, true); } catch (DirectoryNotFoundException) { } }
+        });
+        T("group with a machine that is off", () =>
+        {
+            var off = new Target { Host = t.Name + ":1", User = t.User, Pass = t.Pass, Linux = true }; var bad = new Target { Host = t.Host, User = t.User, Pass = "wrong", Linux = true }; var r = Groups.Each(new[] { off, t, bad }, 16, m => { Groups.Reach(m, 135); return Sys.GetHealth(m).Name; }, x);
+            Eq(r[1].value, Sh("hostname"), "machine that is on"); if (!r[0].error.Message.StartsWith("ติดต่อไม่ได้") || !r[2].error.Message.Contains("ไม่รับ")) throw new Exception(r[0].error.Message + " / " + r[2].error.Message); return r[0].error.Message;
+        });
+        T("log of what was done", () => { var (d, bad) = Audit.Read(x); Eq(bad, "", "chain"); var r = d.Select("[ทำอะไร]='ส่งไฟล์'").Last(); Eq(r["ผล"], "สำเร็จ", "result"); Eq(r["ไปเครื่อง"], t.Label, "machine"); if (d.Rows.Cast<DataRow>().Any(i => string.Join(" ", i.ItemArray).Contains(t.Pass))) throw new Exception("password in the log"); return Show(d, 1); });
         T("purge refuses what the system needs", () =>
         {
             var lib = Sh("f=$(ldd $(command -v sshd) | awk '/libcrypto/{print $3}'); f=$(readlink -f $f); if command -v dpkg >/dev/null; then dpkg -S $f | cut -d: -f1; else rpm -qf --qf '%{NAME}' $f; fi"); int n = Lin.Packages(t).Count;

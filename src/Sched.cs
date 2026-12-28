@@ -89,7 +89,7 @@ namespace ITToolbox
             {
                 case "cleanup":
                     var c = Util.Tab("รายการ", "ลบแล้ว (ไฟล์):i", "คืนพื้นที่ (MB):n", "ข้าม (ใช้งานอยู่):i"); int days = Days();
-                    foreach (var i in Disk.Junk.Where(i => i.Default)) { var r = Disk.Clean(me.Root, i, days, true, x); c.Rows.Add(i.Name, r.files, Util.Mb(r.bytes), r.locked); }
+                    foreach (var i in Disk.Junk.Where(i => i.Default)) { var r = Disk.Clean(me.Root, i, days, true, x); c.Rows.Add(i.Name, r.files, Util.Mb(r.bytes), r.locked); Audit.Add("ล้างไฟล์ขยะ (ตั้งเวลา)", me, $"{i.Name} เก่ากว่า {days} วัน", Audit.Ok, $"{r.files:N0} ไฟล์ {Util.Size(r.bytes)}"); }
                     return (job.name, new[] { ("ผลการล้าง", c) });
                 case "eventlog":
                     int h = Days() * 24; var ev = new[] { "System", "Application", "Security" }.SelectMany(l => EventReader.Read(me, l, null, h, true, x, out _)).ToList();
