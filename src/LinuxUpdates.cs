@@ -90,7 +90,7 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
             Groups.Reach(t, 22); var plan = new Plan { Stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss") }; var d = $"{Root}/{plan.Stamp}"; bool deb = file?.Name.EndsWith(".deb", StringComparison.OrdinalIgnoreCase) ?? false; string one = deb ? "p.deb" : "p.rpm", n = file == null ? Names(packages) : d + "/new/" + one;
             try
             {
-                Ssh.Run(t, $"umask 077; mkdir -p {d}/new; touch {d}/fresh; command -v apt-get >/dev/null && apt-get -q update >/dev/null 2>&1; true", x, 300, true); // รายการเก่าทำให้หาแพ็กเกจหรือตัวที่ต้องใช้ร่วมไม่พบ
+                Ssh.Run(t, $"umask 077; mkdir -p {d}/new; touch {d}/fresh; command -v apt-get >/dev/null && timeout 120 apt-get -q -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update >/dev/null 2>&1; true", x, 300, true); // รายการเก่าทำให้หาแพ็กเกจไม่พบ; เครื่องที่ออกอินเทอร์เน็ตไม่ได้ให้ไปต่อด้วยรายการเดิม
                 if (file != null)
                 {
                     if (Ssh.Run(t, $"command -v {(deb ? "dpkg-deb" : "dnf")} >/dev/null && echo yes || echo no", x).Trim() != "yes") throw new UserError($"{t.Host} ไม่ใช้ไฟล์ {(deb ? ".deb" : ".rpm")}");

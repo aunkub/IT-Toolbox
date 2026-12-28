@@ -88,7 +88,7 @@ Step '15-send-overwrite' { # เครื่องที่ส่งไม่ส
 }
 Step '15-install' { # เครื่องที่ปิดอยู่ถูกกันออกก่อนเริ่ม อีกเครื่องติดตั้งและย้อนกลับจริง
   $exe = 'C:\lab\ittb-app.exe'; & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V1 /DV=1.0.0 "/DOUT=$exe" test\app.nsi | Out-Null; Tick $env:COMPUTERNAME; Tick '192.0.2.1'; Shot '15-install-page'; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'ไฟล์ติดตั้ง' $exe; Fill 'คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)' '/S'; Shot '15-install-ask'
-  Press 'ตรวจก่อนติดตั้ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot '15-install-check'; Press 'ติดตั้ง'; Start-Sleep 2; Idle 150; Start-Sleep 1; Shot '15-install-result'; $t = Text; if ($t -notcontains 'ติดตั้งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'
+  Press 'ตรวจก่อนติดตั้ง'; Await 'ติดตั้ง'; Start-Sleep 1; Shot '15-install-check'; Press 'ติดตั้ง'; Start-Sleep 2; Idle 150; Start-Sleep 1; Shot '15-install-result'; $t = Text; if ($t -notcontains 'ติดตั้งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'
   $k = 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\ITTBExe'; if ((Get-ItemProperty $k).DisplayVersion -ne '1.0.0') { throw 'not installed' }
   Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ITTB Exe'; Shot '15-undo-list'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Shot '15-undo-ask'; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if (Test-Path $k) { throw 'still installed' }
 }

@@ -136,6 +136,7 @@ jobs:
           "--- after install"; docker run --rm $img powershell -Command "try { $probe } catch { `$_.Exception.Message }"
           docker run --rm -e PW -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\remote.ps1 -Computer $ip -User "$env:COMPUTERNAME\labadmin"
           $code = $LASTEXITCODE
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -RemoveDefinitions -All # ให้ Windows Update มีรายการจริงให้ติดตั้ง
           docker run --rm -e PW -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\install.ps1 -Computer $ip -User "$env:COMPUTERNAME\labadmin"; $code += $LASTEXITCODE
           if ($k = Get-ScheduledTask -TaskPath \ITToolbox\ -ErrorAction SilentlyContinue) { throw "tasks left: $($k.TaskName)" }
           Start-Process "$env:ProgramFiles\ITToolbox\uninstall.exe" /S -Wait; Start-Sleep 8

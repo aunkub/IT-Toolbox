@@ -29,7 +29,7 @@ T 'no old installer: only removing is offered' { $null = Go (Pkg 'exe1.exe' '/S'
 T 'folder with companion files' { $p = [ITToolbox.Package]::Read('C:\w\pkg\app1.msi', $true, '', $x); if ($p.Files.Files.Count -lt 5) { throw "$($p.Files.Files.Count) files" }; $null = Go $p; Eq (Ver 'ITTB App') '1.0.0' 'version'; Back 'ITTB App' }
 T 'stops after too many failures' { $on = 1..8 | ForEach-Object { At "192.0.2.$_" }; $r = Go (Pkg 'exe1.exe' '/S') $on 1; $not = @($r | Where-Object { $_.Item2.Message -like 'ยังไม่ได้ทำ*' }).Count; if ($not -lt 3 -or $not -gt 7) { throw "$not not started" }; "$not of 8 not started" }
 T 'signatures' {
-  $p = [ITToolbox.Package]::Read('C:\w\pkg\signed.exe', $false, '/x', $x); if (!$p.Trusted -or $p.Signer -notlike '*Microsoft*') { throw $p.Signer }
+  $p = [ITToolbox.Package]::Read('C:\w\pkg\signed.exe', $false, '/x', $x); if (!$p.Trusted -or $p.Signer -ne 'ลงลายเซ็นโดย .NET (ตรวจแล้วถูกต้อง)') { throw $p.Signer }
   $b = [IO.File]::ReadAllBytes('C:\w\pkg\signed.exe'); $b[$b.Length / 2] = $b[$b.Length / 2] -bxor 255; [IO.File]::WriteAllBytes('C:\w\changed.exe', $b); Fails 'ถูกแก้ไขหลังจาก' { [ITToolbox.Package]::Read('C:\w\changed.exe', $false, '/x', $x) }; $p.Signer
 }
 T 'every step is in the log' { $a = [ITToolbox.Audit]::Read($x); Eq $a.Item2 '' 'chain'; $r = @($a.Item1.Rows | Where-Object { $_['ทำอะไร'] -in 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม' }); if ($r.Count -lt 15) { throw "$($r.Count) rows" }; if (Get-ChildItem "$env:ProgramData\ITToolbox" -Recurse -File | Where-Object Length -lt 1MB | Select-String -SimpleMatch $env:PW -List) { throw 'password on disk' }; "$($r.Count) rows" }

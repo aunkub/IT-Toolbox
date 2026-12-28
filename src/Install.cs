@@ -190,6 +190,7 @@ namespace ITToolbox
         public static string Undo(Target t, Done d, List<Done> all, bool only, Ctx x) => Logged("ย้อนกลับโปรแกรม", t, $"{d.Name} {d.To}{(d.From == "" || only ? "" : " → " + d.From)}", x, () =>
         {
             var (ok, how) = Plan(d, all, only); if (!ok) throw new UserError(how); x.Check(); string Mark(string s) { d.Undone = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); Save(d); return s; }
+            if (t.Linux && d.To != "") { LinUpdates.Versions(t, new[] { d.Name }, x).TryGetValue(d.Name, out var v); if (string.IsNullOrEmpty(v)) throw new UserError("โปรแกรมนี้ไม่อยู่ในเครื่องแล้ว"); if (v != d.To) throw new UserError($"ตอนนี้เป็นเวอร์ชัน {v} ไม่ใช่ {d.To} มีการเปลี่ยนหลังจากนั้นแล้ว จึงไม่ย้อนให้"); }
             if (t.Linux) return Mark(LinUpdates.Rollback(t, d.Stamp, new Ctx { Say = x.Say }));
             var old = d.From == "" || only ? null : Stored(all, d.Name, d.From); Parcel files = null;
             if (old != null) { var dir = PackDir(old.Pack); files = Parcel.Read(Path.Combine(dir, old.File.Split('\\')[0]), x); if (files.Id != old.Pack) throw new UserError("ตัวติดตั้งที่เก็บไว้ถูกแก้ไข จึงไม่ใช้\n" + dir); }

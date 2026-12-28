@@ -19,6 +19,7 @@ for ($i = 0; $i -lt 60 -and !(Find 'แดชบอร์ด' $Radio); $i++) { S
 function Page($name) { $e = Find $name $Radio; if (!$e) { throw "no page $name" }; $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2 }
 function Fill($name, $v) { $e = Find $name $Edit; if (!$e) { throw "no box $name" }; $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($v) }
 function Idle($max = 90) { for ($i = 0; $i -lt $max; $i++) { Start-Sleep 1; $c = Find 'ยกเลิก' $Btn; if (!$c -or $c.Current.IsOffscreen) { return } } ; throw 'still busy' }
+function Await($name) { for ($i = 0; $i -lt 90; $i++) { if (Find $name $Btn) { return }; Start-Sleep 1 }; throw "no $name" } # Idle ใช้ไม่ได้กับหน้าต่างที่มีปุ่มยกเลิกของตัวเอง
 function Tick($text) { # ติ๊กช่อง "เลือก" ของแถวที่มีข้อความนี้
   foreach ($w in Wins) { foreach ($r in $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::DataItem)))) { if ($r.FindFirst($S::Descendants, (Cond $A::NameProperty $text))) {
     $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $k = $r.FindFirst($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox))); if ($k) { $k.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }; return } } }
