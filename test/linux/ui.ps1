@@ -47,6 +47,6 @@ Step 'linux-25-send' {
   $f = "$env:TEMP\ittb ส่ง.txt"; Set-Content $f 'hello'; (Find 'เลือกทุกแถวที่แสดง' ([Windows.Automation.ControlType]::CheckBox)).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Press 'ส่งไฟล์'; Start-Sleep 2; Fill 'ไฟล์หรือโฟลเดอร์ที่จะส่ง' $f; Fill 'วางในโฟลเดอร์นี้บน Windows' 'C:\ittb-in'; Fill 'วางในโฟลเดอร์นี้บน Linux' '/opt/ittb-in'; Shot 'linux-25-ask'; Press 'เริ่มส่ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot 'linux-25-result'
   $t = Text; if ($t -notcontains 'ยังไม่ได้รับ 1 จาก 3 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content 'C:\ittb-in\ittb ส่ง.txt') -ne 'hello' -or (& $Ask 'cat /opt/ittb-in/*.txt') -notlike 'hello*') { throw 'not sent' }
 }
-Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; $t = Text; foreach ($w in 'ส่งไฟล์', 'ถอน ittb-demo', $Ip) { if ($t -notcontains $w) { throw "no $w" } } }
+Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; foreach ($q in 'ถอน ittb-demo', $Ip, 'ส่งไฟล์') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { throw "no $q" } } }
 Stop-Process -Id $app.Id
 if ($bad) { throw "failed: $($bad -join ', ')" }

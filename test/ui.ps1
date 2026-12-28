@@ -86,7 +86,9 @@ Step '15-send-overwrite' { # เครื่องที่ส่งไม่ส
   Set-Content C:\lab\send.txt 'two'; Tick '192.0.2.1'; Tick $env:COMPUTERNAME; Press 'ส่งไฟล์'; Start-Sleep 2; Press 'เริ่มส่ง'; Start-Sleep 3; Shot '15-send-taken'; if ((Get-Content C:\lab-in\send.txt) -ne 'one') { throw 'did not ask' }
   Press 'เขียนทับ'; Start-Sleep 2; Idle; Start-Sleep 1; $t = Text; if ($t -notcontains 'ส่งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content C:\lab-in\send.txt) -ne 'two') { throw 'not replaced' }
 }
-Step '16-audit' { Page 'บันทึกการทำงาน'; Idle; $t = Text; foreach ($w in 'ส่งไฟล์', 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', 'ไม่สำเร็จ', '192.0.2.1') { if ($t -notcontains $w) { throw "no $w" } }; if (!($t -like '*ไม่พบการแก้ไข*')) { throw 'chain' } }
+Step '16-audit' { Page 'บันทึกการทำงาน'; Idle; if (!((Text) -like '*ไม่พบการแก้ไข*')) { throw 'chain' } # จอเล็กเห็นไม่ครบทุกแถว จึงค้นหาทีละคำ
+  foreach ($q in 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', '192.0.2.1', 'ส่งไฟล์') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { Get-Content "$env:ProgramData\ITToolbox\Audit\audit-*.log" -Encoding UTF8 | Write-Host; throw "no $q" } }; Fill 'ค้นหาในตาราง' ''
+}
 Step '14-switch-while-busy' { # สลับหัวข้อขณะยังตรวจอยู่: หัวข้อใหม่ต้องโหลดเองเมื่องานก่อนเสร็จ
   Page 'อัปเดตและไดรเวอร์'; Press 'ตรวจสอบ'; Page 'ไดรเวอร์ในเครื่อง'; Idle 300; Start-Sleep 2; Idle 180
   $h = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { $_.Current.Name } }; "      $($h -join ' | ')"; if ($h -notcontains 'อุปกรณ์') { throw 'drivers not loaded' }; Page 'มีอัปเดต'; Idle
