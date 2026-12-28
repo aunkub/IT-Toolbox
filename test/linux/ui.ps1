@@ -4,6 +4,7 @@ Remove-Item "$env:ProgramData\ITToolbox\Ssh" -Recurse -Force -ErrorAction Silent
 . "$PSScriptRoot\..\uia.ps1" $Exe
 $Combo = [Windows.Automation.ControlType]::ComboBox
 function Choose($name, $item) {
+  $i = $null # กันค่า $i ของผู้เรียก
   $c = Find $name $Combo; if (!$c) { throw "no list $name" }; $x = $c.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern); $x.Expand()
   for ($k = 0; $k -lt 10 -and !$i; $k++) { Start-Sleep 1; $i = $c.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like $item } }; if (!$i) { throw "no $item" }; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $x.Collapse()
 }
