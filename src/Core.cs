@@ -184,7 +184,7 @@ namespace ITToolbox
         }
         public static object Db(DateTime? d) => d.HasValue ? (object)d.Value : DBNull.Value;
         public static double Mb(double bytes) => Math.Round(bytes / MB, 4);
-        public static string Size(double b) => b >= GB ? $"{b / GB:N2} GB" : b >= MB ? $"{b / MB:N1} MB" : $"{b / 1024:N0} KB";
+        public static string Size(double b) => b >= GB ? $"{b / GB:N2} GB" : b >= MB ? $"{b / MB:N1} MB" : b >= 1024 ? $"{b / 1024:N0} KB" : $"{b:N0} B";
 
         /// <summary>โฟลเดอร์รายงาน/สำรอง: เฉพาะ Administrators+SYSTEM เพราะงานตามเวลารันด้วยสิทธิ์ SYSTEM</summary>
         public static string DataDir(string sub)
