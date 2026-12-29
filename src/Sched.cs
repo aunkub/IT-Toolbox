@@ -66,7 +66,7 @@ namespace ITToolbox
         public static void Within(string name, string exe, string args, DateTime from, DateTime until)
         {
             dynamic svc = Root(), d = svc.NewTask(0); d.RegistrationInfo.Description = "สร้างโดย IT Toolbox"; d.Settings.DisallowStartIfOnBatteries = false; d.Settings.StopIfGoingOnBatteries = false; d.Principal.RunLevel = 1;
-            string U(DateTime v) => v.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"); dynamic t = d.Triggers.Create(2); t.StartBoundary = U(from); t.EndBoundary = U(until.AddDays(When.Days - 1)); t.DaysInterval = (short)1; t.Repetition.Interval = "PT5M"; t.Repetition.Duration = $"PT{(int)(until - from).TotalMinutes}M";
+            string U(DateTime v) => v.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"); dynamic t = d.Triggers.Create(2); t.StartBoundary = U(from.AddSeconds(1)); /* U ตัดเศษวินาที ถ้าปลุกก่อนเวลาแม้เสี้ยววินาที งานจะต้องรอรอบถัดไปอีก 5 นาที */ t.EndBoundary = U(until.AddDays(When.Days - 1)); t.DaysInterval = (short)1; t.Repetition.Interval = "PT5M"; t.Repetition.Duration = $"PT{(int)(until - from).TotalMinutes}M";
             dynamic a = d.Actions.Create(0); a.Path = exe; a.Arguments = args; a.WorkingDirectory = Path.GetDirectoryName(exe); Dir(svc, true).RegisterTaskDefinition(name, d, 6, "SYSTEM", null, 5);
         }
         /// <summary>ลบงานของ RunNow และโฟลเดอร์งานถ้าไม่มีงานอื่นของโปรแกรมนี้เหลือ</summary>
