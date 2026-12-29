@@ -296,7 +296,7 @@ namespace ITToolbox
             });
             void Rename() => Shell.Try(() =>
             {
-                var name = UI.Box(at, 320); if (!Dlg.Custom("เปลี่ยนชื่อกลุ่ม", UI.Field("ชื่อใหม่", name), "เปลี่ยนชื่อ", "groups")) return;
+                var name = UI.Box(at, 320); if (!Dlg.Custom("เปลี่ยนชื่อกลุ่ม", UI.Bar(UI.Field("ชื่อใหม่", name)), "เปลี่ยนชื่อ", "groups")) return;
                 string now = Groups.Rename(all, at, name.Text); Groups.Save(all); Names(now); s.Status("เปลี่ยนชื่อกลุ่มเป็น " + now);
             });
             void Remove() => Shell.Try(() =>
