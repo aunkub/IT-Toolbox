@@ -135,7 +135,7 @@ namespace ITToolbox
             return r.OrderByDescending(d => d.When).ToList();
         }
         /// <summary>เก็บสำเนาตัวติดตั้งไว้ย้อนกลับ; ชุดเดิมเก็บครั้งเดียว</summary>
-        internal static void Keep(Package p, Ctx x) { if (p.Files == null || p.Linux || Directory.Exists(PackDir(p.Files.Id))) return; var tmp = PackDir("tmp-" + Guid.NewGuid().ToString("N")); x.Say("เก็บสำเนาตัวติดตั้ง"); p.Files.Put(new Target(), tmp, x); Directory.Move(tmp, PackDir(p.Files.Id)); }
+        internal static void Keep(Package p, Ctx x) { if (p.Files == null || p.Linux || Directory.Exists(PackDir(p.Files.Id))) return; var tmp = PackDir("tmp-" + Guid.NewGuid().ToString("N")); x.Say("เก็บสำเนาตัวติดตั้ง"); try { p.Files.Put(new Target(), tmp, x); Directory.Move(tmp, PackDir(p.Files.Id)); } finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } } // กดยกเลิกหรือดิสก์เต็ม: ไม่ทิ้งสำเนาครึ่งเดียวไว้
         /// <summary>รายการที่เคยติดตั้งเวอร์ชันนี้และยังมีไฟล์อยู่</summary>
         public static Done Stored(List<Done> all, string name, string version) => version == "" ? null : all.FirstOrDefault(d => d.Pack != "" && d.To == version && Bare(d.Name) == Bare(name) && Directory.Exists(PackDir(d.Pack)));
 
