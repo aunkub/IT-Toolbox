@@ -27,8 +27,8 @@ function Choose($name, $item) {
 }
 function Await($name) { for ($i = 0; $i -lt 90; $i++) { if (Find $name $Btn) { return }; Start-Sleep 1 }; throw "no $name" } # Idle ใช้ไม่ได้กับหน้าต่างที่มีปุ่มยกเลิกของตัวเอง
 function Tick($text) { # ติ๊กช่อง "เลือก" ของแถวที่มีข้อความนี้
-  foreach ($w in Wins) { foreach ($r in $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::DataItem)))) { if ($r.FindFirst($S::Descendants, (Cond $A::NameProperty $text))) {
-    $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $k = $r.FindFirst($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox))); if ($k) { $k.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }; return } } }
+  for ($n = 0; $n -lt 10; $n++) { foreach ($w in Wins) { foreach ($r in $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::DataItem)))) { if ($r.FindFirst($S::Descendants, (Cond $A::NameProperty $text))) {
+    $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $k = $r.FindFirst($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox))); if ($k) { $k.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }; return } } }; Start-Sleep -Milliseconds 500 } # ตารางอาจยังวาดไม่เสร็จบนเครื่องทดสอบที่ช้า
   throw "no row $text"
 }
 function Shot($n) {
