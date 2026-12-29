@@ -73,7 +73,7 @@ namespace ITToolbox
             t.ConnectShare(); var (dir, local) = At(t, "Planned", id);
             try
             {
-                if (!Directory.Exists(dir)) return; File.WriteAllText(dir + @"\cancel", ""); Thread.Sleep(1000); if (File.Exists(dir + @"\begun")) throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล");
+                if (!Directory.Exists(dir)) return; File.WriteAllText(dir + @"\cancel", ""); Thread.Sleep(1000); if (File.Exists(dir + @"\begun")) { File.Delete(dir + @"\cancel"); throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล"); } // cancel ที่ค้างจะทำให้งานที่หยุดกลางคันไม่รายงานผล
                 Ok(Tell(t, dir, local, id, "/forget", "gone.xml")); Clear(dir);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
