@@ -78,6 +78,13 @@ Step '15-group' {
   Page 'กลุ่มเครื่อง'; Shot '15-group-empty'; Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ทดสอบ'; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' "$env:COMPUTERNAME, 192.0.2.1"; Shot '15-group-add'; Press 'เพิ่ม'; Start-Sleep 1
   Press 'ตรวจสถานะ'; Idle; $t = Text; if ($t -notcontains 'ออนไลน์' -or $t -notcontains 'ติดต่อไม่ได้') { throw "status: $($t -join ' | ')" }
 }
+Step '15-group-new' { # จากรายการกลุ่ม: ยกเลิกแล้วผลเดิมต้องอยู่ สร้างแล้วต้องไปที่กลุ่มใหม่
+  function NewGroup($what = '+ สร้างกลุ่มใหม่') { try { Choose 'กลุ่ม' $what } catch { "$_" | Write-Host }; Start-Sleep 2 } # หน้าต่างที่เปิดขึ้นบังไม่ให้พับรายการ; ถ้าไม่เปิดจริง ขั้นถัดไปจะไม่ผ่าน
+  NewGroup; Shot '15-group-new'; Press 'ยกเลิก'; Start-Sleep 1; if ((Text) -notcontains 'ออนไลน์') { throw 'result lost after cancel' }
+  NewGroup; Fill 'ชื่อกลุ่ม' 'ชุดสอง'; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' '192.0.2.9'; Press 'สร้าง'; Start-Sleep 1; $t = Text; if ($t -notcontains '192.0.2.9' -or $t -contains '192.0.2.1') { throw "new group: $($t -join ' | ')" }
+  NewGroup 'เปลี่ยนชื่อกลุ่มนี้'; Fill 'ชื่อใหม่' 'ชุดสาม'; Shot '15-group-rename'; Press 'เปลี่ยนชื่อ'; Start-Sleep 1; if ((Text) -notcontains '192.0.2.9') { throw 'machines lost' }; $f = Get-Content "$env:ProgramData\ITToolbox\Groups\groups.txt" -Encoding UTF8; if ("$f" -notlike '*ชุดสาม*' -or "$f" -like '*ชุดสอง*') { throw "$f" }
+  Choose 'กลุ่ม' 'ทดสอบ'; Start-Sleep 1; if ((Text) -notcontains '192.0.2.1') { throw 'old group' }
+}
 Step '15-send' {
   Set-Content C:\lab\send.txt 'one'; Tick $env:COMPUTERNAME; Tick '192.0.2.1'; Press 'ส่งไฟล์'; Start-Sleep 2; Fill 'ไฟล์หรือโฟลเดอร์ที่จะส่ง' 'C:\lab\send.txt'; Fill 'วางในโฟลเดอร์นี้บน Windows' 'C:\lab-in'; Shot '15-send-ask'; Press 'เริ่มส่ง'; Start-Sleep 2; Idle; Start-Sleep 1; Shot '15-send-result'
   $t = Text; if ($t -notcontains 'ยังไม่ได้รับ 1 จาก 2 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((Get-Content C:\lab-in\send.txt) -ne 'one') { throw 'not sent' }

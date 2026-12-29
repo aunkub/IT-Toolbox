@@ -23,10 +23,16 @@ namespace ITToolbox
             var tmp = FileName + ".new"; File.WriteAllLines(tmp, all.OrderBy(m => m.Group, StringComparer.OrdinalIgnoreCase).Select(m => $"{m.Group}\t{(m.Linux ? "linux" : "windows")}\t{m.Host}"));
             if (File.Exists(FileName)) File.Replace(tmp, FileName, null); else File.Move(tmp, FileName);
         }
+        static string Clean(string group) { group = Regex.Replace(group ?? "", @"\s+", " ").Trim(); return group != "" && group.Length <= 60 ? group : throw new UserError("ชื่อกลุ่มต้องมี 1 ถึง 60 ตัวอักษร"); }
+        public static string Rename(List<Member> all, string from, string to)
+        {
+            to = Clean(to); if (!to.Equals(from, StringComparison.OrdinalIgnoreCase) && all.Any(m => m.Group.Equals(to, StringComparison.OrdinalIgnoreCase))) throw new UserError($"มีกลุ่มชื่อ {to} อยู่แล้ว"); // ไม่รวมสองกลุ่มโดยไม่ตั้งใจ
+            foreach (var m in all.Where(m => m.Group == from)) m.Group = to; return to;
+        }
         /// <summary>เพิ่มหลายเครื่องพร้อมกัน เครื่องที่มีในกลุ่มแล้วจะเปลี่ยนเฉพาะระบบ; คืนจำนวนที่เพิ่ม</summary>
         public static int Add(List<Member> all, string group, bool linux, string hosts)
         {
-            group = Regex.Replace(group ?? "", @"\s+", " ").Trim(); if (group == "" || group.Length > 60) throw new UserError("ชื่อกลุ่มต้องมี 1 ถึง 60 ตัวอักษร");
+            group = Clean(group);
             var list = hosts.Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Select(Target.CleanHost).Where(h => h != "").Distinct(StringComparer.OrdinalIgnoreCase).ToList(); if (list.Count == 0) throw new UserError("ใส่ชื่อเครื่องหรือ IP อย่างน้อย 1 เครื่อง");
             int n = 0; foreach (var h in list) { var old = all.FirstOrDefault(m => m.Group.Equals(group, StringComparison.OrdinalIgnoreCase) && m.Host.Equals(h, StringComparison.OrdinalIgnoreCase)); if (old != null) old.Linux = linux; else { all.Add(new Member { Group = group, Host = h, Linux = linux }); n++; } }
             return n;

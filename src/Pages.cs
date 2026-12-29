@@ -281,17 +281,23 @@ namespace ITToolbox
             var all = Groups.Load(); var shown = new List<Member>(); TableView tv = null; var group = UI.Combo(160, -1); PasswordBox Pw() => new PasswordBox { Width = 110, Height = 37 };
             TextBox wu = UI.Box("", 150, @"DOMAIN\admin"), lu = UI.Box("", 130, "root หรือผู้ใช้ sudo"); PasswordBox wp = Pw(), lp = Pw(); string from = "", win = @"C:\Deploy", lin = "/opt/deploy";
             Target At(DataRow r) { var m = shown[(int)(long)r["_i"]]; return new Target { Host = m.Host, Linux = m.Linux, User = (m.Linux ? lu : wu).Text.Trim(), Pass = (m.Linux ? lp : wp).Password }; }
+            const string Fresh = "+ สร้างกลุ่มใหม่", Again = "เปลี่ยนชื่อกลุ่มนี้"; string at = null;
             void Fill()
             {
-                shown = all.Where(m => m.Group == group.SelectedItem as string).ToList(); var t = Util.Tab("เลือก:b", "เครื่อง", "สถานะ", "รายละเอียดผล", "ชื่อเครื่อง", "ระบบ", "CPU (%):n", "หน่วยความจำ (%):n", "ดิสก์ที่เต็มสุด", "เปิดมาแล้ว", "_i:i");
+                at = group.SelectedItem as string; shown = all.Where(m => m.Group == at).ToList(); var t = Util.Tab("เลือก:b", "เครื่อง", "สถานะ", "รายละเอียดผล", "ชื่อเครื่อง", "ระบบ", "CPU (%):n", "หน่วยความจำ (%):n", "ดิสก์ที่เต็มสุด", "เปิดมาแล้ว", "_i:i");
                 for (int i = 0; i < shown.Count; i++) t.Rows.Add(false, shown[i].Host, "", "", "", shown[i].Linux ? "Linux" : "Windows", DBNull.Value, DBNull.Value, "", "", i); tv.Set(t, "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก");
             }
-            void Names(string pick) { var n = all.Select(m => m.Group).Distinct().OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ToList(); group.ItemsSource = n; group.SelectedIndex = Math.Max(n.IndexOf(pick), n.Count > 0 ? 0 : -1); Fill(); }
-            void AddTo() => Shell.Try(() =>
+            void Names(string pick) { var n = all.Select(m => m.Group).Distinct().OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ToList(); group.ItemsSource = n.Concat(n.Count > 0 ? new[] { Fresh, Again } : new[] { Fresh }).ToList(); group.SelectedIndex = Math.Max(n.IndexOf(pick), n.Count > 0 ? 0 : -1); Fill(); }
+            void AddTo(bool fresh) => Shell.Try(() =>
             {
-                var name = UI.Box(group.SelectedItem as string ?? "", 260, "เช่น บัญชี หรือ Server"); var os = UI.Combo(150, 0, "Windows", "Linux (SSH)"); var hosts = new TextBox { Width = 790, Height = 84, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, Tag = "192.168.1.10, 192.168.1.20, PC-ACC01" };
+                var name = UI.Box(fresh ? "" : at ?? "", 260, "เช่น บัญชี หรือ Server"); var os = UI.Combo(150, 0, "Windows", "Linux (SSH)"); var hosts = new TextBox { Width = 790, Height = 84, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, Tag = "192.168.1.10, 192.168.1.20, PC-ACC01" };
                 var b = new StackPanel(); b.Children.Add(UI.Bar(UI.Field("ชื่อกลุ่ม", name), UI.Field("ระบบของเครื่องที่เพิ่ม", os))); b.Children.Add(UI.Bar(UI.Field("ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)", hosts))); b.Children.Add(UI.Text("กลุ่มเดียวมีทั้ง Windows และ Linux ได้ โดยเพิ่มทีละระบบ · ไม่เก็บบัญชีหรือรหัสผ่าน", 12.5, UI.Br("Mute")));
-                if (!Dlg.Custom("เพิ่มเครื่องเข้ากลุ่ม", b, "เพิ่ม", "groups")) return; int n = Groups.Add(all, name.Text, os.SelectedIndex == 1, hosts.Text); Groups.Save(all); Names(all.First(m => m.Group.Equals(System.Text.RegularExpressions.Regex.Replace(name.Text, @"\s+", " ").Trim(), StringComparison.OrdinalIgnoreCase)).Group); s.Status($"เพิ่ม {n} เครื่อง");
+                if (!Dlg.Custom(fresh ? "สร้างกลุ่มใหม่" : "เพิ่มเครื่องเข้ากลุ่ม", b, fresh ? "สร้าง" : "เพิ่ม", "groups")) return; int n = Groups.Add(all, name.Text, os.SelectedIndex == 1, hosts.Text); Groups.Save(all); Names(all.First(m => m.Group.Equals(System.Text.RegularExpressions.Regex.Replace(name.Text, @"\s+", " ").Trim(), StringComparison.OrdinalIgnoreCase)).Group); s.Status($"เพิ่ม {n} เครื่อง");
+            });
+            void Rename() => Shell.Try(() =>
+            {
+                var name = UI.Box(at, 320); if (!Dlg.Custom("เปลี่ยนชื่อกลุ่ม", UI.Field("ชื่อใหม่", name), "เปลี่ยนชื่อ", "groups")) return;
+                string now = Groups.Rename(all, at, name.Text); Groups.Save(all); Names(now); s.Status("เปลี่ยนชื่อกลุ่มเป็น " + now);
             });
             void Remove() => Shell.Try(() =>
             {
@@ -402,8 +408,13 @@ namespace ITToolbox
                 for (int i = 0; i < on.Count; i++) Row(i, "กำลังย้อนกลับ", ""); tv.Changed();
                 s.Run("ย้อนกลับโปรแกรม", x => Groups.Each(on, 4, t => Installer.Undo(t, pick[on.IndexOf(t)], hist, only, x), x), r => { for (int i = 0; i < on.Count; i++) Row(i, r[i].error == null ? "ย้อนกลับแล้ว" : State(r[i].error), r[i].error?.Message ?? r[i].value); tv.Changed(); Results("ย้อนกลับ", on.Select((t, i) => (t.Label, r[i].error, r[i].value)).ToList(), "แก้สาเหตุแล้วกดย้อนกลับอีกครั้ง"); });
             });
-            tv = new TableView("groups", "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก", UI.Btn("นำออกจากกลุ่ม", Remove, "Ghost"), UI.Btn("ย้อนกลับ", Undo, "Ghost"), UI.Btn("ติดตั้งโปรแกรม", Install, "Ghost"), UI.Btn("ส่งไฟล์", Send)) { Title = "group-status", PickAll = true }; group.SelectionChanged += (o, e) => { if (group.SelectedIndex >= 0) Fill(); }; Names("");
-            return UI.Rows((UI.Card(UI.Bar(UI.Field("กลุ่ม", group), UI.Btn("เพิ่มเครื่อง", AddTo, "Ghost"), UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ตรวจสถานะ", Check))), false), (TableCard(tv), true));
+            tv = new TableView("groups", "กดเพิ่มเครื่องเพื่อสร้างกลุ่มแรก", UI.Btn("นำออกจากกลุ่ม", Remove, "Ghost"), UI.Btn("ย้อนกลับ", Undo, "Ghost"), UI.Btn("ติดตั้งโปรแกรม", Install, "Ghost"), UI.Btn("ส่งไฟล์", Send)) { Title = "group-status", PickAll = true }; Names("");
+            group.SelectionChanged += (o, e) =>
+            {
+                var pick = group.SelectedItem as string; if (pick == Fresh || pick == Again) group.Dispatcher.BeginInvoke((Action)(() => { group.SelectedItem = at; if (pick == Fresh) AddTo(true); else Rename(); })); // กลับไปกลุ่มเดิมก่อน กดยกเลิกแล้วผลและช่องที่ติ๊กไว้จึงยังอยู่
+                else if (pick != null && pick != at) Fill();
+            };
+            return UI.Rows((UI.Card(UI.Bar(UI.Field("กลุ่ม", group), UI.Btn("เพิ่มเครื่อง", () => AddTo(false), "Ghost"), UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ตรวจสถานะ", Check))), false), (TableCard(tv), true));
         }
 
         // ---------- บันทึกการทำงาน ----------
