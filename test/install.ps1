@@ -57,4 +57,7 @@ T 'schedule: windows update installs for real' {
 T 'schedule: windows update that is no longer offered' { $u = New-Object ITToolbox.Upd; $u.Name = 'ittb'; $u.Uid = 'none'; $p = New-Object 'Collections.Generic.List[ITToolbox.Upd]'; $p.Add($u); $w = New-Object ITToolbox.When; $w.From = [DateTime]::UtcNow.AddSeconds(10); $w.Until = $w.From.AddMinutes(30); $was = @([ITToolbox.Later]::All() | ForEach-Object Id); $null = [ITToolbox.Later]::Update($t, $p, $null, $w, $x); $l = New1 $was; Eq (Done $l 400) 'ไม่สำเร็จ' 'state'; if ($l.Text -notlike '*ไม่เสนอรายการนี้แล้ว*') { throw $l.Text }; $l.Text }
 T 'windows update: a refused rollback says why' { Fails 'DISM' { [ITToolbox.Updates]::Undo($t, "kb`tPackage_for_ittb~0~amd64~~1.0", $x) } }
 T 'nothing left on the other machine' { $d = "$($t.Root)\ProgramData\ITToolbox\Deploy"; if ($l = Get-ChildItem $d, "$($t.Root)\ProgramData\ITToolbox\Planned") { throw "left: $l" }; $a = (Get-Acl (Split-Path $d)).Access | ForEach-Object { $_.IdentityReference.Value }; if (@($a | Where-Object { $_ -notmatch 'SYSTEM|Administrators' }).Count) { throw "$a" }; "$a" }
+T 'check before install needs the file share too' { # ท้ายสุด เพราะปิดแชร์ C$ ชั่วคราว
+  $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$ /delete /y'); Start-Sleep 3; try { Fails 'เข้าแชร์' { Look (Pkg 'app1.msi') } } finally { $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$'); Start-Sleep 3 }; Eq (Look (Pkg 'app1.msi')).Back 'ถอนออก' 'works again'
+}
 exit $bad

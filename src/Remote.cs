@@ -29,6 +29,7 @@ namespace ITToolbox
         {
             Groups.Reach(t, 135); Groups.Reach(t, 445); if (t.IsLocal) return;
             if ((new Reg(t).Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) < 461808) throw new UserError($"{t.Host} ต้องมี .NET Framework 4.7.2 ขึ้นไป (Windows 10 รุ่น 1803 และ Server 2019 ขึ้นไปมีมาให้แล้ว)");
+            t.ConnectShare(); if (!Directory.Exists(t.Root)) throw new UserError($"เข้าแชร์ {t.Root} ไม่ได้ ต้องใช้บัญชีผู้ดูแลของเครื่องนั้น และเครื่องนั้นต้องเปิดแชร์ C$ ไว้");
         }
 
         static (string dir, string local) At(Target t, string part, string id) => ($@"{t.Root}\{Home}\{part}\{id}", $@"{(t.IsLocal ? t.Root : "C:")}\{Home}\{part}\{id}");
@@ -46,7 +47,7 @@ namespace ITToolbox
         /// <summary>ส่งไฟล์ไปเตรียมไว้ แล้วให้เครื่องนั้นสร้างงานของ SYSTEM เอง จึงไม่ต้องเก็บรหัสผ่าน; ไม่สำเร็จ = ไม่เหลืออะไรค้าง</summary>
         public static void Plan(Target t, string id, Order o, Parcel files, Ctx x)
         {
-            Ready(t); t.ConnectShare(); var (dir, local) = At(t, "Planned", id); bool ok = false;
+            Ready(t); var (dir, local) = At(t, "Planned", id); bool ok = false;
             try { Place(t, dir, local, 120, files, x); o.Sent = DateTime.UtcNow; Save(Orders, dir + @"\order.xml", o); x.Check(); Ok(Tell(t, dir, local, id, "/plan", "ready.xml")); ok = true; }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
             finally { if (!ok) try { if (Directory.Exists(dir)) File.WriteAllText(dir + @"\cancel", ""); Clear(dir); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } }
@@ -81,7 +82,7 @@ namespace ITToolbox
 
         public static Outcome Do(Target t, Order o, Parcel files, Ctx x, Action<long> sent = null)
         {
-            Ready(t); t.ConnectShare(); string id = Guid.NewGuid().ToString("N"); var (dir, local) = At(t, "Deploy", id); bool begun = false, install = o.Kind == "install";
+            Ready(t); string id = Guid.NewGuid().ToString("N"); var (dir, local) = At(t, "Deploy", id); bool begun = false, install = o.Kind == "install";
             try
             {
                 Place(t, dir, local, 2, files, x, sent); Save(Orders, dir + @"\order.xml", o); x.Check();

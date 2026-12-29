@@ -70,7 +70,7 @@ namespace ITToolbox
             var r = new NETRESOURCE { Type = 0, Remote = @"\\" + Host + @"\IPC$" };
             int e = WNetAddConnection2(ref r, Pass, User, 0);
             if (e == 1219) return; // มี session เดิมกับเครื่องนี้อยู่แล้ว ใช้ต่อ
-            if (e != 0) throw new UserError($"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})");
+            if (e != 0) throw new UserError($"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""));
         }
     }
 
