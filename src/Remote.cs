@@ -11,9 +11,9 @@ using System.Threading;
 namespace ITToolbox
 {
     /// <summary>สิ่งที่สั่งให้เครื่องปลายทางทำ; install: ถอน Key (ถ้ามี) แล้วติดตั้ง File (ถ้ามี)</summary>
-    public class Order { public string Kind = "", File = "", Args = "", Code = "", Key = "", Version = "", Undo = ""; public List<string> Ids = new List<string>(); }
+    public class Order { public string Kind = "", File = "", Args = "", Code = "", Key = "", Version = "", Undo = ""; public List<string> Ids = new List<string>(); public DateTime From, Until, Sent; public bool Reboot; } // เวลาเป็น UTC ใช้เฉพาะงานที่ตั้งเวลา
     public class Change { public string Key = "", Name = "", From = "", To = ""; public bool Quiet; }
-    public class Outcome { public string Error = "", Text = ""; public bool Removed; public List<Change> Changes = new List<Change>(); public List<Upd> Updates = new List<Upd>(); public List<string[]> Rows = new List<string[]>(); }
+    public class Outcome { public string Error = "", Text = ""; public bool Removed, Boot; public DateTime At; public List<Change> Changes = new List<Change>(); public List<Upd> Updates = new List<Upd>(); public List<string[]> Rows = new List<string[]>(); }
 
     /// <summary>ให้ Windows เครื่องอื่นทำงานแทน: ส่งโปรแกรมนี้ไปไว้ในโฟลเดอร์ที่เฉพาะผู้ดูแลเขียนได้ แล้วรันเป็นงานของ SYSTEM ที่เครื่องนั้น
     /// งานจึงจบได้แม้เครือข่ายขาด และใช้ Windows Update ได้ ซึ่งสั่งข้ามเครื่องโดยตรงไม่ได้</summary>
@@ -31,18 +31,64 @@ namespace ITToolbox
             if ((new Reg(t).Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) < 461808) throw new UserError($"{t.Host} ต้องมี .NET Framework 4.7.2 ขึ้นไป (Windows 10 รุ่น 1803 และ Server 2019 ขึ้นไปมีมาให้แล้ว)");
         }
 
-        public static Outcome Do(Target t, Order o, Parcel files, Ctx x, Action<long> sent = null)
+        static (string dir, string local) At(Target t, string part, string id) => ($@"{t.Root}\{Home}\{part}\{id}", $@"{(t.IsLocal ? t.Root : "C:")}\{Home}\{part}\{id}");
+        /// <summary>ส่งโปรแกรมนี้และไฟล์งานไปไว้ในโฟลเดอร์ที่ล็อกสิทธิ์ และลบโฟลเดอร์ที่ค้างเกิน days วัน</summary>
+        static void Place(Target t, string dir, string local, int days, Parcel files, Ctx x, Action<long> sent = null)
         {
-            Ready(t); t.ConnectShare(); string id = Guid.NewGuid().ToString("N"), at = $@"{Home}\Deploy\{id}", dir = $@"{t.Root}\{at}", local = $@"{(t.IsLocal ? t.Root : "C:")}\{at}"; bool begun = false, install = o.Kind == "install";
+            Util.Lock($@"{t.Root}\{Home}"); var part = Path.GetDirectoryName(dir);
+            if (Directory.Exists(part)) foreach (var old in Directory.GetDirectories(part)) if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-days)) try { Directory.Delete(old, true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            x.Say("ส่งไฟล์ไป " + t.Label); Self.Value.Put(t, local, x); files?.Put(t, local, x, sent);
+        }
+        static void Clear(string dir) { for (int i = 0; i < 20 && Directory.Exists(dir); i++) try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Thread.Sleep(500); } } // exe ยังปิดไม่เสร็จ
+        static UserError Share(Target t, Exception e) => new UserError($"ใช้แชร์ไฟล์ของ {t.Label} ไม่ได้: {e.Message.Trim()}");
+
+        // ---------- ตั้งเวลา ----------
+        /// <summary>ส่งไฟล์ไปเตรียมไว้ แล้วให้เครื่องนั้นสร้างงานของ SYSTEM เอง จึงไม่ต้องเก็บรหัสผ่าน; ไม่สำเร็จ = ไม่เหลืออะไรค้าง</summary>
+        public static void Plan(Target t, string id, Order o, Parcel files, Ctx x)
+        {
+            Ready(t); t.ConnectShare(); var (dir, local) = At(t, "Planned", id); bool ok = false;
+            try { Place(t, dir, local, 120, files, x); o.Sent = DateTime.UtcNow; Save(Orders, dir + @"\order.xml", o); x.Check(); Ok(Tell(t, dir, local, id, "/plan", "ready.xml")); ok = true; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
+            finally { if (!ok) try { if (Directory.Exists(dir)) File.WriteAllText(dir + @"\cancel", ""); Clear(dir); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } }
+        }
+        /// <summary>ให้ปลายทางทำคำสั่งสั้น ๆ แล้วตอบเป็นไฟล์</summary>
+        static Outcome Tell(Target t, string dir, string local, string id, string cmd, string answer)
+        {
+            Wmi.Start(t, $"\"{local}\\ITToolbox.exe\" {cmd} {id}"); for (int i = 0; i < 120; i++) { Thread.Sleep(500); if (Directory.GetFiles(dir, answer).Length > 0) return Load<Outcome>(Outcomes, dir + "\\" + answer); }
+            throw new UserError($"{t.Label} ไม่ตอบใน 60 วินาที");
+        }
+        /// <summary>state: wait, begun, done หรือว่างเมื่อไม่มีงานนี้แล้ว; อ่านผลแล้วลบงานทิ้ง</summary>
+        public static (string state, Outcome r) Planned(Target t, string id)
+        {
+            t.ConnectShare(); var (dir, _) = At(t, "Planned", id);
             try
             {
-                Util.Lock($@"{t.Root}\{Home}"); var deploy = Path.GetDirectoryName(dir);
-                if (Directory.Exists(deploy)) foreach (var old in Directory.GetDirectories(deploy)) if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-2)) try { Directory.Delete(old, true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } // ค้างจากรอบที่ปิดโปรแกรมก่อนจบ
-                x.Say("ส่งไฟล์ไป " + t.Label); Self.Value.Put(t, local, x); files?.Put(t, local, x, sent); Save(Orders, dir + @"\order.xml", o); x.Check();
+                if (!Directory.Exists(dir)) return ("", null); if (File.Exists(dir + @"\result.xml")) { var r = Load<Outcome>(Outcomes, dir + @"\result.xml"); Clear(dir); return ("done", r); }
+                return (File.Exists(dir + @"\begun") ? "begun" : "wait", null);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
+        }
+        public static void Unplan(Target t, string id, Ctx x)
+        {
+            t.ConnectShare(); var (dir, local) = At(t, "Planned", id);
+            try
+            {
+                if (!Directory.Exists(dir)) return; File.WriteAllText(dir + @"\cancel", ""); Thread.Sleep(1000); if (File.Exists(dir + @"\begun")) throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล");
+                Ok(Tell(t, dir, local, id, "/forget", "gone.xml")); Clear(dir);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
+        }
+
+        public static Outcome Do(Target t, Order o, Parcel files, Ctx x, Action<long> sent = null)
+        {
+            Ready(t); t.ConnectShare(); string id = Guid.NewGuid().ToString("N"); var (dir, local) = At(t, "Deploy", id); bool begun = false, install = o.Kind == "install";
+            try
+            {
+                Place(t, dir, local, 2, files, x, sent); Save(Orders, dir + @"\order.xml", o); x.Check();
                 Wmi.Start(t, $"\"{local}\\ITToolbox.exe\" /start {id}"); begun = true; return Wait(t, dir, id, install, x);
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new UserError($"ใช้แชร์ไฟล์ของ {t.Label} ไม่ได้: {e.Message.Trim()}"); }
-            finally { if (!begun || File.Exists(dir + @"\result.xml")) for (int i = 0; i < 20 && Directory.Exists(dir); i++) try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Thread.Sleep(500); } } // exe ยังปิดไม่เสร็จ
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
+            finally { if (!begun || File.Exists(dir + @"\result.xml")) Clear(dir); }
         }
         /// <summary>การติดตั้งที่เริ่มแล้วหยุดกลางทางไม่ได้ จึงรอจนจบแม้กดยกเลิก; งานอื่นบอกให้หยุดแล้วเลิกรอ</summary>
         static Outcome Wait(Target t, string dir, string id, bool install, Ctx x)
@@ -69,10 +115,30 @@ namespace ITToolbox
         /// <summary>/start สร้างงานของ SYSTEM แล้วจบ, /work คืองานนั้น; ผลทุกแบบ (รวมข้อผิดพลาด) กลับไปทาง result.xml</summary>
         public static int Main(string cmd, string id)
         {
+            if (cmd != "/start" && cmd != "/work") return Regex.IsMatch(id, "^[0-9a-f]{32}$") && Path.GetFileName(Dir).Equals(id, StringComparison.OrdinalIgnoreCase) ? Scheduled(cmd, id) : 2;
             if (!Regex.IsMatch(id, "^[0-9a-f]{32}$") || !Path.GetFileName(Dir).Equals(id, StringComparison.OrdinalIgnoreCase)) return 2; Outcome r = null; var name = "deploy-" + id;
             try { if (cmd == "/start") { Sched.RunNow(name, typeof(Remote).Assembly.Location, "/work " + id); return 0; } r = Work(Load<Order>(Orders, Dir + @"\order.xml")); }
             catch (OperationCanceledException) { r = new Outcome { Error = "ยกเลิก" }; } catch (Exception e) { r = new Outcome { Error = e is UserError ? e.Message : $"{e.Message} ({e.GetType().Name})" }; }
             Save(Outcomes, Dir + @"\result.xml", r); Sched.Forget(name); return 0;
+        }
+        /// <summary>/plan สร้างงานตามเวลา, /forget ลบงาน, /window คืองานนั้น: เริ่มเฉพาะในช่วงเวลา และเริ่มครั้งเดียว</summary>
+        static int Scheduled(string cmd, string id)
+        {
+            string name = "later-" + id; string F(string f) => Dir + "\\" + f; Order o = null; var r = new Outcome();
+            try
+            {
+                if (cmd == "/forget") { Sched.Forget(name); Save(Outcomes, F("gone.xml"), r); return 0; }
+                o = Load<Order>(Orders, F("order.xml"));
+                if (cmd == "/plan") { var off = Math.Abs((DateTime.UtcNow - o.Sent).TotalMinutes); if (off > 5) throw new UserError($"นาฬิกาของเครื่องนั้นต่างจากเครื่องนี้ {off:N0} นาที งานจะเริ่มผิดเวลา ตั้งนาฬิกาให้ตรงก่อน"); Sched.Within(name, typeof(Remote).Assembly.Location, "/window " + id, o.From, o.Until); }
+            }
+            catch (Exception e) when (cmd == "/plan") { r.Error = e is UserError ? e.Message : $"{e.Message} ({e.GetType().Name})"; }
+            if (cmd == "/plan") { Save(Outcomes, F("ready.xml"), r); return 0; }
+            if (File.Exists(F("result.xml"))) { Sched.Forget(name); return 0; }
+            if (File.Exists(F("cancel")) || !When.Open(o.From, o.Until, DateTime.UtcNow)) return 0;
+            if (File.Exists(F("begun"))) r.Error = "งานหยุดกลางคัน เครื่องอาจดับหรือรีสตาร์ตระหว่างทำ ตรวจที่เครื่องนั้นแล้วตั้งเวลาใหม่";
+            else { File.WriteAllText(F("begun"), ""); try { r = Work(o); } catch (Exception e) { r = new Outcome { Error = e is UserError ? e.Message : $"{e.Message} ({e.GetType().Name})" }; } }
+            bool boot = r.Boot && o.Reboot && r.Error == "", now = boot && When.Open(o.From, o.Until, DateTime.UtcNow); if (boot) r.Text = now ? "รีสตาร์ตเครื่องให้แล้ว" : "ยังไม่ได้รีสตาร์ต เพราะทำเสร็จหลังช่วงเวลาที่กำหนด ต้องรีสตาร์ตเอง";
+            r.At = DateTime.UtcNow; Save(Outcomes, F("result.xml"), r); Sched.Forget(name); if (now) Process.Start("shutdown.exe", "/r /t 60 /d p:4:1 /c \"IT Toolbox\""); return 0;
         }
         static Outcome Work(Order o)
         {
@@ -84,7 +150,7 @@ namespace ITToolbox
                 {
                     case "install": return Installer.Work(o, Dir, x);
                     case "find": var f = Updates.Find(new Target(), x); return new Outcome { Updates = f.list, Text = f.note };
-                    case "update": return new Outcome { Rows = Flat(Updates.InstallIds(o.Ids, x)) };
+                    case "update": return new Outcome { Rows = Flat(Updates.InstallIds(o.Ids, x)), Boot = Updates.BootNeeded() };
                     case "history": return new Outcome { Rows = Flat(Updates.History(new Target(), x)) };
                     case "undo": return new Outcome { Text = Updates.Undo(new Target(), o.Undo, x) };
                     default: throw new UserError("ไม่รู้จักคำสั่ง " + o.Kind);

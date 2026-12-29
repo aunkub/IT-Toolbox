@@ -67,6 +67,7 @@ namespace ITToolbox
             return r;
         }
 
+        internal static bool BootNeeded() { try { dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.SystemInfo", true)); return (bool)s.RebootRequired; } catch (COMException) { return false; } }
         /// <summary>เครื่องอื่นสั่งมา: ค้นใหม่ แล้วติดตั้งตามรหัสที่เลือกไว้</summary>
         public static DataTable InstallIds(List<string> ids, Ctx x)
         {

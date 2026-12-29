@@ -105,7 +105,7 @@ namespace ITToolbox
         internal static Outcome Work(Order o, string dir, Ctx x)
         {
             var r = new Outcome(); var before = Machine(); var notes = new List<string>(); const string log = "msi.log"; string Log() => "\\" + log;
-            (int, string) MsiResult() => Apps.MsiLog(new Target(), dir.Substring(3) + Log()); bool Fine(int c) => c == 0 || c == 3010 || c == 1641; void Boot(int c) { if ((c == 3010 || c == 1641) && notes.Count == 0) notes.Add("ต้องรีสตาร์ตเครื่องนั้นจึงจะเสร็จสมบูรณ์ (โปรแกรมไม่รีสตาร์ตให้)"); }
+            (int, string) MsiResult() => Apps.MsiLog(new Target(), dir.Substring(3) + Log()); bool Fine(int c) => c == 0 || c == 3010 || c == 1641; void Boot(int c) { if ((c == 3010 || c == 1641) && notes.Count == 0) { r.Boot = true; notes.Add("ต้องรีสตาร์ตเครื่องนั้นจึงจะเสร็จสมบูรณ์ (โปรแกรมไม่รีสตาร์ตให้)"); } }
             if (o.Key != "")
             {
                 var a = before.FirstOrDefault(i => i.Key.Equals(o.Key, StringComparison.OrdinalIgnoreCase)) ?? throw new UserError("โปรแกรมนี้ไม่อยู่ในเครื่องแล้ว"); if (a.Version != o.Version) throw new UserError($"ตอนนี้เป็นเวอร์ชัน {a.Version} ไม่ใช่ {o.Version} มีการเปลี่ยนหลังจากนั้นแล้ว จึงไม่ย้อนให้");
@@ -135,7 +135,7 @@ namespace ITToolbox
             return r.OrderByDescending(d => d.When).ToList();
         }
         /// <summary>เก็บสำเนาตัวติดตั้งไว้ย้อนกลับ; ชุดเดิมเก็บครั้งเดียว</summary>
-        static void Keep(Package p, Ctx x) { if (p.Files == null || p.Linux || Directory.Exists(PackDir(p.Files.Id))) return; var tmp = PackDir("tmp-" + Guid.NewGuid().ToString("N")); x.Say("เก็บสำเนาตัวติดตั้ง"); p.Files.Put(new Target(), tmp, x); Directory.Move(tmp, PackDir(p.Files.Id)); }
+        internal static void Keep(Package p, Ctx x) { if (p.Files == null || p.Linux || Directory.Exists(PackDir(p.Files.Id))) return; var tmp = PackDir("tmp-" + Guid.NewGuid().ToString("N")); x.Say("เก็บสำเนาตัวติดตั้ง"); p.Files.Put(new Target(), tmp, x); Directory.Move(tmp, PackDir(p.Files.Id)); }
         /// <summary>รายการที่เคยติดตั้งเวอร์ชันนี้และยังมีไฟล์อยู่</summary>
         public static Done Stored(List<Done> all, string name, string version) => version == "" ? null : all.FirstOrDefault(d => d.Pack != "" && d.To == version && Bare(d.Name) == Bare(name) && Directory.Exists(PackDir(d.Pack)));
 
@@ -158,17 +158,25 @@ namespace ITToolbox
         /// <summary>ตัวหลักของการติดตั้ง: ตรงรหัสของ .msi, ชื่อ, หรือเวอร์ชันของไฟล์ ก่อนตัวประกอบที่ลงมาพร้อมกัน</summary>
         public static Change Main(List<Change> c, Package p) { var want = Bare(p.Product); return c.FirstOrDefault(i => p.Code != "" && i.Key.EndsWith(p.Code, StringComparison.OrdinalIgnoreCase)) ?? c.FirstOrDefault(i => want != "" && (Bare(i.Name).Contains(want) || want.Contains(Bare(i.Name)))) ?? c.FirstOrDefault(i => p.Version != "" && i.To == p.Version) ?? c.FirstOrDefault(i => !Regex.IsMatch(i.Name, "Redistributable|Runtime", RegexOptions.IgnoreCase)) ?? c.First(); }
 
+        /// <summary>ข้อมูลที่รู้ก่อนติดตั้ง; To คือเวอร์ชันที่คาดว่าจะได้</summary>
+        internal static Done Blank(Target t, Package p) => new Done { Host = t.Host, Linux = t.Linux, Name = p.Product, To = p.Version, Kind = p.Kind, Pack = p.Linux ? "" : p.Files.Id, File = p.File, Args = p.Args, Code = p.Code };
+        /// <summary>เทียบผลจาก Windows ปลายทาง แล้วจดไว้ย้อนกลับ; คืนข้อความผล</summary>
+        internal static string Finish(Done d, Outcome r)
+        {
+            if (r.Changes.Count == 0) return r.Text; var c = Main(r.Changes, new Package { Product = d.Name, Version = d.To, Code = d.Code }); d.Name = c.Name; d.From = c.From; d.To = c.To; d.Key = c.Key; d.Quiet = c.Quiet; Save(d);
+            return $"{d.Name} {d.To}" + (d.From == "" ? "" : $" (เดิม {d.From})") + (r.Changes.Count > 1 ? $" และอีก {r.Changes.Count - 1} รายการ" : "") + (d.Quiet ? "" : " · ย้อนกลับจากที่นี่ไม่ได้ เพราะไม่มีคำสั่งถอนแบบเงียบ") + (r.Text == "" ? "" : "\n" + r.Text);
+        }
+
         public static string Put(Target t, Package p, Check k, Ctx x, Action<long> sent = null) => Logged("ติดตั้งโปรแกรม", t, p.Label + (p.Files == null ? "" : " · SHA-256 " + p.Files.Id), x, () =>
         {
-            var d = new Done { Host = t.Host, Linux = t.Linux, Name = p.Product, Kind = p.Kind }; var quiet = new Ctx { Say = x.Say }; // เริ่มแล้วต้องรอจนจบ
+            var d = Blank(t, p); var quiet = new Ctx { Say = x.Say }; // เริ่มแล้วต้องรอจนจบ
             if (t.Linux)
             {
                 x.Check(); var m = k.Plan; d.Name = m.Main; d.Stamp = m.Stamp; d.Quiet = m.Missing.Count == 0; var text = LinUpdates.Apply(t, m, quiet); var now = LinUpdates.Versions(t, m.Main.Split(new[] { ", " }, StringSplitOptions.None).Concat(m.Added), quiet); var lost = m.Added.Where(a => !now.TryGetValue(a, out var v) || v == "").ToList(); if (lost.Count > 0) throw new UserError("ติดตั้งจบแล้ว แต่ไม่พบ " + string.Join(", ", lost));
                 d.From = k.Now; if (now.TryGetValue(m.Main, out var to)) d.To = to; Save(d); return $"{d.Name} {d.To}".Trim() + (d.From == "" ? "" : $" (เดิม {d.From})") + (m.Changes.Count + m.Added.Count > 1 ? $" รวม {m.Changes.Count + m.Added.Count} แพ็กเกจ" : "") + (text.Contains("\n") ? text.Substring(text.IndexOf('\n')) : "");
             }
             var r = Remote.Do(t, new Order { Kind = "install", File = p.File, Args = p.Args, Code = p.Code }, p.Files, x, sent);
-            if (r.Changes.Count > 0) { var c = Main(r.Changes, p); d.Name = c.Name; d.From = c.From; d.To = c.To; d.Key = c.Key; d.Quiet = c.Quiet; d.Pack = p.Files.Id; d.File = p.File; d.Args = p.Args; d.Code = p.Code; Save(d); }
-            Remote.Ok(r); return (r.Changes.Count == 0 ? "" : $"{d.Name} {d.To}" + (d.From == "" ? "" : $" (เดิม {d.From})") + (r.Changes.Count > 1 ? $" และอีก {r.Changes.Count - 1} รายการ" : "") + (d.Quiet ? "" : " · ย้อนกลับจากที่นี่ไม่ได้ เพราะไม่มีคำสั่งถอนแบบเงียบ") + (r.Text == "" ? "" : "\n")) + r.Text;
+            var done = Finish(d, r); Remote.Ok(r); return done;
         });
         /// <summary>เตรียมก่อนติดตั้งหลายเครื่อง แล้วทำพร้อมกันไม่เกิน 4 เครื่อง; ไม่สำเร็จครบ limit แล้วเครื่องที่ยังไม่เริ่มจะไม่ถูกแตะ (0 = ไม่หยุด)</summary>
         public static (string value, Exception error)[] All(IList<Target> on, IList<Check> checks, Package p, int limit, Ctx x)

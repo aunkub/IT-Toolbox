@@ -37,6 +37,15 @@ namespace ITToolbox
             P("sched", "ดูแลรักษา", "ตั้งเวลา", "ตั้งเวลาอัตโนมัติ", "ทำงานผ่าน Windows Task Scheduler แม้ไม่ได้เปิดโปรแกรม", "#6D28D9", "#2B1450", false, SchedPage),
             P("audit", "ดูแลรักษา", "บันทึกการทำงาน", "บันทึกการทำงาน", "ใครทำอะไรกับเครื่องใด เมื่อไร และผลเป็นอย่างไร", "#1D4ED8", "#101F45", false, AuditPage),
         };
+        /// <summary>ช่องเลือกว่าทำทันทีหรือตามเวลา; get คืน null เมื่อทำทันที</summary>
+        static (FrameworkElement ui, Func<When> get) WhenBox(Action<bool> changed = null)
+        {
+            var pick = UI.Combo(150, 0, "ทันที", "ตามเวลาที่กำหนด"); var from = UI.Box(DateTime.Today.AddHours(22).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), 150); var until = UI.Box("05:00", 90); var boot = UI.Check("รีสตาร์ตเองเมื่อจำเป็น"); boot.Margin = new Thickness(0, 0, 0, 10);
+            var more = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom }; foreach (var c in new UIElement[] { UI.Field("เริ่มได้ตั้งแต่", from), UI.Field("เริ่มได้ถึงเวลา", until), boot }) more.Children.Add(c); var tip = UI.Text($"งานที่เริ่มแล้วจะทำจนจบ · ถ้าเครื่องปิดอยู่จะลองใหม่ช่วงเดิมของวันถัดไป รวม {When.Days} วัน · ปิด IT Toolbox ได้ ผลดูที่ ตั้งเวลา > เครื่องอื่น", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 0, 0, 4);
+            var ui = new StackPanel(); ui.Children.Add(UI.Bar(UI.Field("ทำเมื่อ", pick), more)); ui.Children.Add(tip); more.Visibility = tip.Visibility = Visibility.Collapsed;
+            pick.SelectionChanged += (o, e) => { bool on = pick.SelectedIndex == 1; more.Visibility = tip.Visibility = on ? Visibility.Visible : Visibility.Collapsed; changed?.Invoke(on); };
+            return (ui, () => pick.SelectedIndex == 0 ? null : When.Parse(from.Text, until.Text, boot.IsChecked == true, DateTime.Now));
+        }
         static Grid TableCard(TableView t)
         {
             var g = UI.Card(t, 0); var hid = new List<UIElement>();
@@ -343,9 +352,9 @@ namespace ITToolbox
                 f.LostFocus += (o, e) => { if (f.Text.Trim() != pkg) Known(); };
                 b.Children.Add(UI.Bar(UI.Field("ไฟล์ติดตั้ง", f), UI.Btn("เลือกไฟล์", () => { var d = new Microsoft.Win32.OpenFileDialog { Filter = hasL ? "Linux (*.deb;*.rpm)|*.deb;*.rpm" : "Windows (*.msi;*.exe)|*.msi;*.exe" }; if (d.ShowDialog() == true) { f.Text = d.FileName; a.Text = ""; Known(); } }, "Ghost")));
                 if (hasL) b.Children.Add(UI.Bar(UI.Field("หรือชื่อแพ็กเกจจาก repository (คั่นด้วยช่องว่าง)", n))); else { b.Children.Add(UI.Bar(UI.Field("คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)", a))); b.Children.Add(dir); } b.Children.Add(tip);
-                var try1 = UI.Check($"ลองกับ {on[0].Label} เครื่องเดียวก่อน แล้วถามก่อนทำที่เหลือ", true); var limits = new[] { 1, 3, 5, 0 }; var lim = UI.Combo(170, stop, "ไม่สำเร็จ 1 เครื่อง", "ไม่สำเร็จ 3 เครื่อง", "ไม่สำเร็จ 5 เครื่อง", "ไม่หยุดเอง"); if (on.Count > 1) b.Children.Add(UI.Bar(UI.Field("หยุดเมื่อ", lim), try1));
+                var try1 = UI.Check($"ลองกับ {on[0].Label} เครื่องเดียวก่อน แล้วถามก่อนทำที่เหลือ", true); var limits = new[] { 1, 3, 5, 0 }; var lim = UI.Combo(170, stop, "ไม่สำเร็จ 1 เครื่อง", "ไม่สำเร็จ 3 เครื่อง", "ไม่สำเร็จ 5 เครื่อง", "ไม่หยุดเอง"); var many = UI.Bar(UI.Field("หยุดเมื่อ", lim), try1); var (box, get) = WhenBox(on1 => many.Visibility = on1 ? Visibility.Collapsed : Visibility.Visible); b.Children.Add(box); if (on.Count > 1) b.Children.Add(many);
                 var who = UI.Text($"ติดตั้งที่: {Lines(on.Select(t => t.Label), 12).Replace("\n", ", ")}", 13); who.Margin = new Thickness(0, 10, 0, 0); b.Children.Add(who);
-                bool go = Dlg.Custom($"ติดตั้งโปรแกรมที่ {on.Count} เครื่อง", b, "ตรวจก่อนติดตั้ง", "groups"); pkg = f.Text.Trim(); args = a.Text.Trim(); names = n.Text.Trim(); stop = lim.SelectedIndex; if (!go) return; if (hasL && pkg != "" && names != "") throw new UserError("เลือกอย่างเดียว: ไฟล์ติดตั้ง หรือชื่อแพ็กเกจ"); bool whole = dir.IsChecked == true, pilot = on.Count > 1 && try1.IsChecked == true; int max = limits[stop];
+                bool go = Dlg.Custom($"ติดตั้งโปรแกรมที่ {on.Count} เครื่อง", b, "ตรวจก่อนติดตั้ง", "groups"); pkg = f.Text.Trim(); args = a.Text.Trim(); names = n.Text.Trim(); stop = lim.SelectedIndex; if (!go) return; if (hasL && pkg != "" && names != "") throw new UserError("เลือกอย่างเดียว: ไฟล์ติดตั้ง หรือชื่อแพ็กเกจ"); var when = get(); bool whole = dir.IsChecked == true, pilot = on.Count > 1 && try1.IsChecked == true; int max = limits[stop];
                 s.Run("ตรวจก่อนติดตั้ง", x =>
                 {
                     var p = hasL && names != "" ? new Package { Kind = "repo", Names = names.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).ToList(), Signer = "ระบบของเครื่องปลายทางตรวจลายเซ็นของ repository ให้", Trusted = true } : Package.Read(pkg, whole, args, x); var old = Installer.History(); return (p, c: Groups.Each(on, 8, t => Installer.Look(t, p, old, x), x));
@@ -356,7 +365,15 @@ namespace ITToolbox
                     tv.Changed(); var info = new StackPanel(); info.Children.Add(UI.Text($"{p.Label}{(p.Files == null ? "" : " · " + Util.Size(p.Files.Bytes))}", 14, null, true)); info.Children.Add(UI.Text(p.Signer, 13, p.Trusted ? UI.Br("Ink") : new SolidColorBrush(Iso.C("#FBBF24")))); if (p.Files != null) info.Children.Add(UI.Text("SHA-256 " + p.Files.Id, 12, UI.Br("Mute")));
                     var v = new TableView("groups", "") { Title = "install-check", Height = 260 }; v.Set(t); info.Children.Add(v); info.Children.Add(UI.Text("ติดตั้งแบบเงียบ ไม่รีสตาร์ตเครื่องให้ และย้อนกลับไม่คืนข้อมูลที่เวอร์ชันใหม่แปลงไปแล้ว", 12.5, UI.Br("Mute")));
                     void Drop() { if (hasL) s.Run("ลบไฟล์ที่เตรียมไว้", x => Groups.Each(ok.Select(i => on[i]).ToList(), 8, m => { LinUpdates.Forget(m, r.c[on.IndexOf(m)].value.Plan); return 0; }, x), _ => { }); }
-                    if (ok.Count == 0) { Dlg.Custom("ไม่มีเครื่องที่ต้องติดตั้ง", info, "ตกลง", "groups", null); return; } if (!Dlg.Custom($"ติดตั้งที่ {ok.Count} เครื่อง?", info, pilot && ok.Count > 1 ? "ลองเครื่องแรก" : "ติดตั้ง", "groups")) { Drop(); return; }
+                    if (ok.Count == 0) { Dlg.Custom("ไม่มีเครื่องที่ต้องติดตั้ง", info, "ตกลง", "groups", null); return; } if (when != null) info.Children.Add(UI.Text("เริ่มได้ " + when, 14, null, true)); if (!Dlg.Custom(when != null ? $"ตั้งเวลาติดตั้งที่ {ok.Count} เครื่อง?" : $"ติดตั้งที่ {ok.Count} เครื่อง?", info, when != null ? "ตั้งเวลา" : pilot && ok.Count > 1 ? "ลองเครื่องแรก" : "ติดตั้ง", "groups")) { Drop(); return; }
+                    if (when != null)
+                    {
+                        s.Run("ตั้งเวลาติดตั้ง " + p.Label, x => { Installer.Keep(p, x); return Groups.Each(ok.Select(i => on[i]).ToList(), 4, m => Later.Install(m, p, r.c[on.IndexOf(m)].value, when, x), x); }, o =>
+                        {
+                            for (int i = 0; i < ok.Count; i++) Mark(rows[ok[i]], o[i].error == null ? "ตั้งเวลาแล้ว" : State(o[i].error), o[i].error?.Message ?? o[i].value, o[i].error != null); tv.Changed(); Results("ตั้งเวลา", ok.Select((n1, i) => (on[n1].Label, o[i].error, o[i].value)).ToList(), "เครื่องที่ยังไม่สำเร็จถูกติ๊กไว้ให้แล้ว แก้สาเหตุแล้วกดติดตั้งโปรแกรมอีกครั้ง");
+                        });
+                        return;
+                    }
                     var got = new List<(string, Exception, string)>();
                     void Go(List<int> part, List<int> rest)
                     {
@@ -446,14 +463,21 @@ namespace ITToolbox
                     if (p.Changes.Count + p.Added.Count == 0) { Dlg.Info("ไม่มีอะไรเปลี่ยน", "ระบบไม่อัปเดตรายการที่เลือก อาจถูกล็อกเวอร์ชันไว้ หรือกำลังทยอยปล่อยให้ผู้ใช้ทีละกลุ่ม", "updates"); return; }
                     var text = "จะเปลี่ยน " + p.Changes.Count + " แพ็กเกจ (รวมส่วนที่ต้องอัปเดตพร้อมกัน)\n" + Lines(p.Changes.Select(c => $"• {c.name}  {c.from} → {c.to}")) + (p.Added.Count > 0 ? "\n\nติดตั้งเพิ่ม: " + Lines(p.Added) : "") + (p.Removed.Count > 0 ? "\n\nจะถูกถอนออก: " + Lines(p.Removed) : "")
                         + (p.Missing.Count > 0 ? "\n\nเก็บแพ็กเกจเดิมไม่ได้ จึงย้อนกลับทั้งชุดนี้ไม่ได้:\n" + Lines(p.Missing) : "\n\nเก็บแพ็กเกจเดิมไว้แล้ว ย้อนกลับได้ที่หัวข้อ \"ประวัติและย้อนกลับ\"") + (p.Changes.Any(c => c.name.StartsWith("openssh")) ? "\n\nSSH อาจหลุดชั่วครู่ โปรแกรมจะต่อใหม่เอง" : "");
-                    if (Dlg.Ask($"อัปเดต {t.Label}?", text, "อัปเดต", "updates", p.Missing.Count + p.Removed.Count > 0)) s.Run("อัปเดต " + t.Label, x => LinUpdates.Apply(t, p, x), m => After("อัปเดตแล้ว", m), log: t, detail: string.Join(", ", p.Changes.Select(c => $"{c.name} {c.from} → {c.to}").Concat(p.Added.Select(a => "+" + a)).Concat(p.Removed.Select(a => "-" + a))));
+                    var (go, when) = AskWhen($"อัปเดต {t.Label}?", text, () => { if (p.Removed.Count > 0) throw new UserError("ตั้งเวลาไม่ได้ เพราะชุดนี้จะถอนแพ็กเกจอื่นออก ให้ทำทันทีและดูผลเอง"); }); if (!go) { s.Run("ลบไฟล์ที่เตรียมไว้", x => { LinUpdates.Forget(t, p); return 0; }, _ => { }); return; }
+                    if (when != null) { Schedule(t, null, p, when); return; } s.Run("อัปเดต " + t.Label, x => LinUpdates.Apply(t, p, x), m => After("อัปเดตแล้ว", m), log: t, detail: string.Join(", ", p.Changes.Select(c => $"{c.name} {c.from} → {c.to}").Concat(p.Added.Select(a => "+" + a)).Concat(p.Removed.Select(a => "-" + a))));
                 });
                 else s.Run("ตรวจว่าย้อนกลับได้หรือไม่", x => { foreach (var u in pick.Where(u => u.Via == "winget")) { x.Say("ตรวจ " + u.Name); Winget.CanUndo(u, x); } return 0; }, _ =>
                 {
-                    if (!Dlg.Ask($"อัปเดต {pick.Count} รายการ?", Lines(pick.Select(u => $"• {u.Name}" + (u.From != "" ? $"  {u.From} → {u.To}" : "") + $"\n   ย้อนกลับ: {u.Undo}")) + "\n\nบันทึกงานและปิดแอปที่จะอัปเดตก่อน โปรแกรมจะไม่รีสตาร์ตเครื่องเอง", "อัปเดต", "updates", false)) return;
-                    s.Run("อัปเดต", x => Updates.Install(t, pick, x), r => { int bad = r.Select("[ผล]<>'สำเร็จ'").Length; TableView v = null; void Log(DataRowView i) => Dlg.Info((string)i["รายการ"], (string)i["รายละเอียดผล"] + "\n\n" + ((string)i["_log"] == "" ? "รายการนี้ไม่มี log เพิ่มเติม" : (string)i["_log"]), "logs"); v = new TableView("updates", "", UI.Btn("ดู log", () => Log(v.Selected ?? v.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(i => (string)i["ผล"] != "สำเร็จ") ?? v.Table.DefaultView[0]), "Ghost")) { Title = "update-result", Height = 300, OnOpen = Log }; v.Set(r); Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); }, log: t, detail: string.Join(", ", pick.Select(u => $"{u.Name} {u.From} → {u.To}")), bad: r => string.Join(", ", r.Select("[ผล]<>'สำเร็จ'").Select(i => $"{i["รายการ"]}: {i["รายละเอียดผล"]}")));
+                    Shell.Try(() => { var (go, when) = AskWhen($"อัปเดต {pick.Count} รายการ?", Lines(pick.Select(u => $"• {u.Name}" + (u.From != "" ? $"  {u.From} → {u.To}" : "") + $"\n   ย้อนกลับ: {u.Undo}")) + "\n\nบันทึกงานและปิดแอปที่จะอัปเดตก่อน โปรแกรมจะไม่รีสตาร์ตเครื่องเอง เว้นแต่เลือกไว้ตอนตั้งเวลา", () => { if (pick.Any(u => u.Via == "winget")) throw new UserError("แอปจาก winget ตั้งเวลาไม่ได้ เพราะต้องทำในบัญชีของผู้ใช้\nติ๊กเฉพาะรายการของ Windows"); }); if (!go) return; if (when != null) { Schedule(t, pick, null, when); return; }
+                    s.Run("อัปเดต", x => Updates.Install(t, pick, x), r => { int bad = r.Select("[ผล]<>'สำเร็จ'").Length; TableView v = null; void Log(DataRowView i) => Dlg.Info((string)i["รายการ"], (string)i["รายละเอียดผล"] + "\n\n" + ((string)i["_log"] == "" ? "รายการนี้ไม่มี log เพิ่มเติม" : (string)i["_log"]), "logs"); v = new TableView("updates", "", UI.Btn("ดู log", () => Log(v.Selected ?? v.Table.DefaultView.Cast<DataRowView>().FirstOrDefault(i => (string)i["ผล"] != "สำเร็จ") ?? v.Table.DefaultView[0]), "Ghost")) { Title = "update-result", Height = 300, OnOpen = Log }; v.Set(r); Dlg.Custom(bad == 0 ? "อัปเดตแล้วทุกรายการ" : $"ไม่สำเร็จ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", "updates", null); Array.Clear(cache, 0, 3); Load(); }, log: t, detail: string.Join(", ", pick.Select(u => $"{u.Name} {u.From} → {u.To}")), bad: r => string.Join(", ", r.Select("[ผล]<>'สำเร็จ'").Select(i => $"{i["รายการ"]}: {i["รายละเอียดผล"]}"))); });
                 });
             });
+            (bool go, When when) AskWhen(string title, string text, Action check)
+            {
+                var (box, get) = WhenBox(); var say = UI.Text(text, 13.5); var b = new StackPanel(); b.Children.Add(new ScrollViewer { Content = say, MaxHeight = 330, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }); box.Margin = new Thickness(0, 12, 0, 0); b.Children.Add(box);
+                while (Dlg.Custom(title, b, "อัปเดต", "updates")) try { var w = get(); if (w != null) check(); return (true, w); } catch (UserError e) { Dlg.Info("ตรวจสอบข้อมูลที่กรอก", e.Message); (b.Parent as Panel)?.Children.Remove(b); } return (false, null);
+            }
+            void Schedule(Target t, List<Upd> pick, LinUpdates.Plan plan, When w) => s.Run("ตั้งเวลาอัปเดต " + t.Label, x => Later.Update(t, pick, plan, w, x), m => Dlg.Info(m, $"{t.Label} จะอัปเดตเองในช่วงเวลานี้ ปิด IT Toolbox ได้\nดูผลหรือยกเลิกที่หน้า ตั้งเวลา > เครื่องอื่น", "sched"));
             void Undo() => Shell.Try(() =>
             {
                 var r = Sel(); var t = at;
@@ -635,7 +659,29 @@ namespace ITToolbox
             });
             string Sel() { var r = tv.Selected; if (r == null) throw new UserError("คลิกเลือกงานในตารางก่อน"); return (string)r["ชื่องาน"]; }
             tv = new TableView("sched", "", UI.Btn("รันทันที", () => Shell.Try(() => { var n = Sel(); Sched.Run(n); Did("รันงานตั้งเวลา", n); Load(); }), "Ghost"), UI.Btn("เปิด/ปิดงาน", () => Shell.Try(() => { var n = Sel(); Sched.Toggle(n); Did("เปิด/ปิดงานตั้งเวลา", n); Load(); }), "Ghost"), UI.Btn("ลบ", () => Shell.Try(() => { var n = Sel(); if (Dlg.Ask("ลบงาน " + n + "?", "งานนี้จะไม่ทำงานตามเวลาอีก", "ลบงาน", "sched")) { Sched.Delete(n); Did("ลบงานตั้งเวลา", n); Load(); } }), "Danger")) { Title = "schedule" };
-            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("ชื่องาน", name), UI.Field("สิ่งที่ให้ทำ", job), argL, UI.Field("รอบ", kind), UI.Field("เริ่ม", start), UI.Field("ทำงานในชื่อ", acc), UI.Btn("สร้างงาน", Create), UI.Btn("รีเฟรช", Load, "Ghost"), UI.Btn("รายงานที่ได้", () => Shell.Try(() => UI.Open(Jobs.ReportDir)), "Ghost"))), false), (TableCard(tv), true)); Load(); return ui;
+            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("ชื่องาน", name), UI.Field("สิ่งที่ให้ทำ", job), argL, UI.Field("รอบ", kind), UI.Field("เริ่ม", start), UI.Field("ทำงานในชื่อ", acc), UI.Btn("สร้างงาน", Create), UI.Btn("รีเฟรช", Load, "Ghost"), UI.Btn("รายงานที่ได้", () => Shell.Try(() => UI.Open(Jobs.ReportDir)), "Ghost"))), false), (TableCard(tv), true)); Load();
+            var other = OtherSched(s); other.ui.Visibility = Visibility.Collapsed;
+            var both = new Grid(); both.Children.Add(ui); both.Children.Add(other.ui); return UI.Rows((UI.Seg(new[] { "เครื่องนี้", "เครื่องอื่น" }, i => { ui.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; other.ui.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed; if (i == 1) other.load(); }), false), (both, true));
+        }
+        /// <summary>งานติดตั้งและอัปเดตที่ตั้งไว้ที่เครื่องอื่น: ผลอยู่ที่ปลายทาง ดึงมาเมื่อเปิดหน้านี้หรือกดดึงผล</summary>
+        static (FrameworkElement ui, Action load) OtherSched(Shell s)
+        {
+            TextBox wu = UI.Box("", 160, "ว่าง = บัญชีที่ใช้อยู่"), lu = UI.Box("", 150, "root หรือผู้ใช้ sudo"); PasswordBox wp = new PasswordBox { Width = 120, Height = 37 }, lp = new PasswordBox { Width = 120, Height = 37 }; TableView tv = null; List<Later> all = null;
+            Target At(Later l) => new Target { Host = l.Host, Linux = l.Linux, User = (l.Linux ? lu : wu).Text.Trim(), Pass = (l.Linux ? lp : wp).Password };
+            void Show() => Shell.Try(() => { all = Later.All(); tv.Set(Later.Table(all), "ยังไม่มีงานที่ตั้งเวลาไว้ที่เครื่องอื่น\nเลือก \"ตามเวลาที่กำหนด\" ตอนติดตั้งโปรแกรมในหน้ากลุ่มเครื่อง หรือตอนอัปเดต"); int n = all.Count(l => !l.Over); if (all.Count > 0) tv.Note = $"รอเวลาหรือกำลังทำ {n} งาน · จบแล้ว {all.Count - n} งาน"; });
+            // เครื่องที่ยังไม่ได้ใส่บัญชี Linux ข้ามไปก่อน; โหมดเงียบไม่เด้งข้อความเมื่อต่อไม่ได้
+            void Fetch(bool quiet) => Shell.Try(() =>
+            {
+                Show(); var due = (all ?? new List<Later>()).Where(l => l.Due && (!l.Linux || lu.Text.Trim() != "")).ToList(); if (due.Count == 0) { if (!quiet) throw new UserError(all.Any(l => l.Due) ? "ใส่บัญชีและรหัสผ่าน Linux ก่อน" : "ยังไม่มีงานที่ถึงเวลา"); return; } var on = due.Select(At).ToList();
+                s.Run("ดึงผลงานที่ตั้งเวลา", x => Groups.Each(on, 8, t => { due[on.IndexOf(t)].Fetch(t, x); return 0; }, x), r => { Show(); var bad = r.Select((i, n) => (i.error, on[n].Label)).Where(i => i.error != null).ToList(); if (bad.Count == 0) return; if (quiet) tv.Note = $"ยังดึงผลไม่ได้ {bad.Count} งาน ใส่บัญชีแล้วกดดึงผล"; else Dlg.Info($"ดึงผลไม่ได้ {bad.Count} งาน", Lines(bad.Select(i => $"• {i.Label}: {i.error.Message}")), "sched"); }, quiet);
+            });
+            void Cancel() => Shell.Try(() =>
+            {
+                var l = all[(int)(long)(tv.Selected ?? throw new UserError("คลิกเลือกงานในตารางก่อน"))["_i"]]; var t = At(l); if (l.Over) { l.Cancel(t, new Ctx()); Show(); return; } if (l.Linux && t.User == "") throw new UserError("ใส่บัญชีและรหัสผ่าน Linux ก่อน");
+                if (Dlg.Ask("ยกเลิกงานนี้?", $"{t.Label}\n{l.What}: {l.Detail}\n{l.When}\n\nงานและไฟล์ที่ส่งไปเตรียมไว้จะถูกลบออกจากเครื่องนั้น", "ยกเลิกงาน", "sched")) s.Run("ยกเลิกงานตั้งเวลา", x => { l.Cancel(t, x); return 0; }, _ => Show());
+            });
+            tv = new TableView("sched", "", UI.Btn("ยกเลิกหรือเอาออก", Cancel, "Danger")) { Title = "remote-schedule" };
+            return (UI.Rows((UI.Card(UI.Bar(UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ดึงผล", () => Fetch(false)))), false), (TableCard(tv), true)), () => Fetch(true));
         }
 
         public static void SelfTest(Shell s) => s.Run("ทดสอบโปรแกรม", ITToolbox.SelfTest.Run, t =>

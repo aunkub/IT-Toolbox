@@ -129,6 +129,26 @@ static class Check
             var p = Bring("/srv/child/*"); bool deb = p.Kind == "deb"; var f = Path.Combine(Path.GetTempPath(), "x" + (deb ? ".rpm" : ".deb")); File.Copy(p.Files.Source, f, true); Package Of(string n) => new Package { Files = Parcel.Read(n, x), File = Path.GetFileName(n), Kind = Package.KindOf(n) }; int was = Stages(); Fails(() => Installer.Look(t, Of(f), Mine(), x), "ไม่ใช้ไฟล์");
             var bad = Path.Combine(Path.GetTempPath(), "bad." + p.Kind); File.WriteAllText(bad, "no"); Fails(() => Installer.Look(t, Of(bad), Mine(), x), "ไม่ใช่ไฟล์ติดตั้ง"); Fails(() => Installer.Look(t, new Package { Kind = "repo", Names = { "no-such-package" } }, Mine(), x), "ไม่ได้"); Fails(() => Installer.Look(t, new Package { Kind = "repo", Names = { "$(id)" } }, Mine(), x), "ชื่อแพ็กเกจไม่ถูกต้อง"); Eq(Stages(), was, "nothing left"); return "";
         });
+        _part = "later"; if (_want == "later") Ssh.Confirm = (h, f) => true;
+        When In(double from, double hours, bool boot = false) => new When { From = DateTime.UtcNow.AddMinutes(from), Until = DateTime.UtcNow.AddMinutes(from).AddHours(hours), Reboot = boot }; string Units() => Sh("ls /etc/systemd/system | grep -c ittb-later; true");
+        Later Plan(When w) { var p = new Package { Kind = "repo", Names = { "ittb-demo" } }; Later.Install(t, p, Installer.Look(t, p, Mine(), x), w, x); return Later.All().First(l => l.Host == t.Host && !l.Over); }
+        T("schedule: never starts outside the window, and can be cancelled", () =>
+        {
+            Sh("rm -rf /var/lib/ittoolbox; dpkg -s ittb-demo >/dev/null 2>&1 || rpm -q ittb-demo >/dev/null 2>&1 || dpkg -i /srv/repo/*1.0*.deb || rpm -i $(find /srv/repo -name '*1.0*.rpm' | head -n 1); true"); Eq(Has("ittb-demo"), "1.0", "start"); var l = Plan(In(120, 1)); Eq(Units(), "2", "units"); Eq(Sh($"systemctl is-active ittb-later-{l.Stamp}.timer"), "active", "timer");
+            Sh($"systemctl start ittb-later-{l.Stamp}.service"); Eq(Has("ittb-demo"), "1.0", "too early"); l.Fetch(t, x); Eq(l.State, Later.Wait, "state"); l.Cancel(t, x); Eq(Units() + Stages(), "00", "nothing left"); Eq(Later.All().Count(i => i.Id == l.Id), 0, "list"); return "";
+        });
+        T("schedule: after the window of the day it waits for tomorrow", () => { var l = Plan(new When { From = DateTime.UtcNow.AddHours(-3), Until = DateTime.UtcNow.AddHours(-1) }); Sh($"systemctl start ittb-later-{l.Stamp}.service"); Eq(Has("ittb-demo"), "1.0", "too late"); l.Fetch(t, x); Eq(l.State, Later.Wait, "state"); l.Cancel(t, x); return ""; });
+        T("schedule: the timer installs by itself, then the result and rollback", () =>
+        {
+            var l = Plan(In(-1, 1)); Sh("for i in 1 2 3 4 5 6; do mkdir -p /var/lib/ittoolbox/2099010$i-000000; done"); for (int i = 0; i < 65 && Has("ittb-demo") != "2.0"; i++) System.Threading.Thread.Sleep(5000); Eq(Has("ittb-demo"), "2.0", "installed"); for (int i = 0; i < 20 && !l.Over; i++) { System.Threading.Thread.Sleep(1000); l.Fetch(t, x); }
+            Eq(l.State, Audit.Ok, l.Text); Eq(Units(), "0", "units"); var d = Mine()[0]; Eq(d.From.Replace("-1", "") + d.To.Replace("-1", ""), "1.02.0", "history"); Installer.Undo(t, d, Mine(), false, x); Eq(Has("ittb-demo"), "1.0", "back"); Sh("rm -rf /var/lib/ittoolbox/2099*"); return l.Text.Replace("\n", " / ") + " " + l.Ended;
+        });
+        T("schedule: a run that was cut off is not repeated", () => { var l = Plan(In(-1, 1)); Sh($"touch /var/lib/ittoolbox/{l.Stamp}/begun; systemctl start ittb-later-{l.Stamp}.service"); Fails(() => l.Cancel(t, x), "เริ่มทำไปแล้ว"); l.Fetch(t, x); Eq(l.State, Audit.Fail, "state"); Eq(Has("ittb-demo"), "1.0", "untouched"); Eq(Units(), "0", "units"); return l.Text; });
+        T("schedule: update of a package, and one that fails", () =>
+        {
+            var plan = LinUpdates.Prepare(t, new[] { "ittb-demo" }, x); Later.Update(t, null, plan, In(-1, 1, true), x); Sh("touch /run/reboot-required"); var l = Later.All().First(i => i.Host == t.Host && !i.Over); Sh($"systemctl start ittb-later-{l.Stamp}.service"); l.Fetch(t, x); Eq(Sh("ls /run/systemd/shutdown/scheduled; shutdown -c; rm /run/reboot-required; true"), "/run/systemd/shutdown/scheduled", "restart is waiting"); Eq(l.State, Audit.Ok, l.Text); if (!l.Text.Contains("รีสตาร์ตเครื่องให้แล้ว")) throw new Exception(l.Text); Eq(Has("ittb-demo"), "2.0", "updated"); LinUpdates.Rollback(t, l.Stamp, x); Eq(Has("ittb-demo"), "1.0", "back");
+            plan = LinUpdates.Prepare(t, new[] { "ittb-demo" }, x); Later.Update(t, null, plan, In(-1, 1), x); l = Later.All().First(i => i.Host == t.Host && !i.Over); Sh($"sed -i 's/^sh prep.sh.*/&; echo false > cmd/' /var/lib/ittoolbox/{l.Stamp}/later.sh; systemctl start ittb-later-{l.Stamp}.service"); l.Fetch(t, x); Eq(l.State, Audit.Fail, "state"); return l.Text.Replace("\n", " / ");
+        });
         _part = "manage"; if (_want == "manage") Ssh.Confirm = (h, f) => true;
         void No(string p, string why) => Fails(() => LinManage.Delete(t, p, x), why); bool There(string p) => Sh($"[ -e {Ssh.Arg(p)} ] || [ -L {Ssh.Arg(p)} ] && echo y || echo n") == "y";
         T("system folders cannot be deleted", () =>

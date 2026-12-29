@@ -1,4 +1,4 @@
-; โปรแกรมทดสอบ: makensis /DV=1.0.0 /DOUT=x.exe [/DCODE=5 จบด้วยรหัสผิดพลาด] [/DNOTHING ไม่ติดตั้งอะไร] test\app.nsi
+; โปรแกรมทดสอบ: makensis /DV=1.0.0 /DOUT=x.exe [/DCODE=5 จบด้วยรหัสผิดพลาด] [/DBOOT ติดตั้งจริงแล้วค่อยจบด้วยรหัสนั้น] [/DNOTHING ไม่ติดตั้งอะไร] test\app.nsi
 Unicode true
 Name "ITTB Exe"
 OutFile "${OUT}"
@@ -15,7 +15,9 @@ Page instfiles
 Section
 !ifdef CODE
   SetErrorLevel ${CODE}
+!ifndef BOOT
   Quit
+!endif
 !endif
 !ifndef NOTHING
   SetOutPath $INSTDIR

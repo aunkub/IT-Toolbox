@@ -80,7 +80,7 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
         }
 
         // ---------- อัปเดต ----------
-        public class Plan { public string Stamp, Main = "", MainTo = ""; public List<(string name, string from, string to)> Changes = new List<(string, string, string)>(); public List<string> Missing = new List<string>(), Added = new List<string>(), Removed = new List<string>(); }
+        public class Plan { public string Stamp, Main = "", MainTo = "", Script = ""; public List<(string name, string from, string to)> Changes = new List<(string, string, string)>(); public List<string> Missing = new List<string>(), Added = new List<string>(), Removed = new List<string>(); }
         /// <summary>คำนวณสิ่งที่จะเปลี่ยนจริง (รวมแพ็กเกจที่พ่วงมา) และเก็บแพ็กเกจเวอร์ชันเดิมไว้ ยังไม่อัปเดตอะไร</summary>
         public static Plan Prepare(Target t, IEnumerable<string> packages, Ctx x) => Prepare(t, new Plan { Stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss") }, Names(packages), packages.Count(), "--only-upgrade install", "upgrade", x);
 
@@ -107,7 +107,7 @@ fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true)
         static Plan Prepare(Target t, Plan plan, string n, int count, string apt, string dnf, Ctx x)
         {
             x.Say("คำนวณและเก็บแพ็กเกจเวอร์ชันเดิม" + (count > 20 ? $" ({count} รายการ ใช้เวลาหลายนาที)" : ""));
-            var p = new Lin.Parts(Ssh.Run(t, $"D={Root}/{plan.Stamp}; umask 077; mkdir -p $D/old $D/new; ls -1d {Root}/2*/ | sort -r | tail -n +{int.Parse(Keep) + 1} | xargs -r rm -rf; cd $D/old\nif command -v apt-get >/dev/null; then\n" + Apt + $"echo \"$G {apt} {n}\" > $D/cmd\n$G -s {apt} {n} > $D/sim 2>&1 || {{ echo @@fail; tail -n 12 $D/sim; exit 0; }}\n" + SaveDeb + $@"
+            plan.Script = $"D={Root}/{plan.Stamp}; umask 077; mkdir -p $D/old $D/new; ls -1d {Root}/2*/ | sort -r | tail -n +{int.Parse(Keep) + 1} | while read -r o; do [ -e $o/wait ] || rm -rf $o; done; cd $D/old\nif command -v apt-get >/dev/null; then\n" + Apt + $"echo \"$G {apt} {n}\" > $D/cmd\n$G -s {apt} {n} > $D/sim 2>&1 || {{ echo @@fail; tail -n 12 $D/sim; exit 0; }}\n" + SaveDeb + $@"
 echo @@remove; sed -nE 's/^Remv ([^ ]+).*/\1/p' $D/sim
 sed -nE 's/^Inst ([^ ]+) \[([^]]+)\] \(([^ ]+) .*/\1 \2 \3/p' $D/sim > $D/info; sed -nE 's/^Inst ([^ ]+) \(.*/\1/p' $D/sim > $D/added
 need=$(cut -d' ' -f1 $D/info | xargs -r dpkg-query -W -f '${{Installed-Size}}\n' | awk '{{s+=$1}} END {{print s*2+51200}}'); have=$(df -Pk $D | awk 'NR==2{{print $4}}'); [ ""$have"" -gt ""$need"" ] || {{ echo @@fail; echo ""พื้นที่ว่างใน /var ไม่พอสำหรับเก็บแพ็กเกจเดิม (ต้องการ $((need/1024)) MB)""; exit 0; }}
@@ -121,7 +121,7 @@ rpm -qp --qf '%{{NAME}} %{{ARCH}} %{{EVR}}\n' $D/new/*.rpm 2>/dev/null | while r
 # dnf จดไฟล์ที่ดาวน์โหลดไว้ และลบทิ้งเมื่อติดตั้งครั้งถัดไปสำเร็จ จึงต้องย้ายออกมา
 echo @@miss; while read -r p v w; do r=${{v#*:}}; dnf -y reinstall --downloadonly --setopt=destdir=$D/dl ""$p-$v"" >/dev/null 2>&1 </dev/null; mv $D/dl/*.rpm $D/old/ 2>/dev/null; ls $D/old/$p-$r.*.rpm >/dev/null 2>&1 || echo ""$p $v""; done < $D/info
 fi
-echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true", x, 1800, true));
+echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true"; var p = new Lin.Parts(Ssh.Run(t, plan.Script, x, 1800, true));
             if (p["fail"].Count > 0) throw new UserError($"เครื่องปลายทาง{(apt == "install" ? "ติดตั้ง" : "อัปเดต")}ชุดนี้ไม่ได้:\n" + string.Join("\n", p["fail"]));
             plan.Changes = p["info"].Select(l => l.Split(' ')).Where(f => f.Length == 3).Select(f => (f[0], f[1], f[2])).ToList(); plan.Missing = p["miss"]; plan.Removed = p["remove"]; plan.Added = p["add"]; return plan;
         }
@@ -163,7 +163,45 @@ echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true", x, 1800, 
             RunJob(t, plan.Stamp, "up", $"eval \"$(cat {Root}/{Stamp(plan.Stamp)}/cmd)\"", x); var now = plan.Changes.Count == 0 ? new Dictionary<string, string>() : Versions(t, plan.Changes.Select(c => c.name), x); var bad = plan.Changes.Where(c => !now.TryGetValue(c.name, out var v) || V(v) != V(c.to)).Select(c => c.name).ToList();
             if (bad.Count > 0) throw new UserError("ติดตั้งจบแล้ว แต่เวอร์ชันไม่เปลี่ยนตามแผน: " + string.Join(", ", bad)); return $"อัปเดตแล้ว {plan.Changes.Count + plan.Added.Count} แพ็กเกจ" + (NeedReboot(t) ? "\nต้องรีสตาร์ตเครื่องปลายทางจึงจะมีผลครบ" : "");
         }
-        static bool NeedReboot(Target t) => Ssh.Run(t, "[ -e /run/reboot-required ] && echo yes || { command -v needs-restarting >/dev/null && ! needs-restarting -r >/dev/null 2>&1 && echo yes || echo no; }").Trim() == "yes";
+        const string Boot = "[ -e /run/reboot-required ] && echo yes || { command -v needs-restarting >/dev/null && ! needs-restarting -r >/dev/null 2>&1 && echo yes || echo no; }";
+        static bool NeedReboot(Target t) => Ssh.Run(t, Boot).Trim() == "yes";
+
+        // ---------- ตั้งเวลา ----------
+        /// <summary>systemd timer ปลุกทุก 5 นาที script ตรวจเวลาเอง แล้วคำนวณและเก็บแพ็กเกจเดิมใหม่ก่อนลงมือ เพราะเครื่องอาจเปลี่ยนไปหลังวันที่ตั้งเวลา</summary>
+        public static void Later(Target t, Plan plan, When w, Ctx x)
+        {
+            string s = Stamp(plan.Stamp), d = $"{Root}/{s}", u = "ittb-later-" + s; long Unix(DateTime v) => new DateTimeOffset(v).ToUnixTimeSeconds();
+            var off = Math.Abs(Unix(DateTime.UtcNow) - Lin.N(Ssh.Run(t, "date -u +%s", x))) / 60; if (off > 5) throw new UserError($"นาฬิกาของเครื่องนั้นต่างจากเครื่องนี้ {off:N0} นาที งานจะเริ่มผิดเวลา ตั้งนาฬิกาให้ตรงก่อน");
+            var run = Apt + @"D=@D@; cd $D || exit 0; [ -e done ] || [ -e cancel ] && exit 0
+open() { n=$(($(date -u +%s) - @FROM@)); [ $n -ge 0 ] && [ $((n / 86400)) -lt @DAYS@ ] && [ $((n % 86400)) -lt @LEN@ ]; }
+end() { echo ""$1"" > state; date -u +%s > at; touch done; rm -f wait; systemctl disable -q @U@.timer; rm -f /etc/systemd/system/@U@.timer /etc/systemd/system/@U@.service; systemctl daemon-reload; }
+open || exit 0
+if [ -e begun ]; then echo 'งานหยุดกลางคัน เครื่องอาจดับหรือรีสตาร์ตระหว่างทำ ตรวจที่เครื่องนั้นแล้วตั้งเวลาใหม่' > why; end fail; exit 0; fi
+touch begun; rm -rf old added info; find new -type f ! -name 'p.*' -delete
+command -v apt-get >/dev/null && timeout 300 apt-get -q update >/dev/null 2>&1
+sh prep.sh > plan.txt 2>&1
+part() { awk -v k=""@@$1"" '/^@@/{s=($0==k);next} s' plan.txt; }
+if grep -q '^@@fail' plan.txt; then part fail > why; end fail; exit 0; fi
+if [ -n ""$(part remove)"" ]; then { echo 'ไม่ทำให้ เพราะแพ็กเกจอื่นจะถูกถอนออก:'; part remove; } > why; end fail; exit 0; fi
+{ eval ""$(cat cmd)""; } > up.log 2>&1; c=$?; echo $c > up.code
+if [ $c != 0 ]; then { echo ""ทำไม่สำเร็จ (รหัส $c)""; tail -n 8 up.log; echo ""log ฉบับเต็ม: $D/up.log""; } > why; end fail; exit 0; fi
+bad=; while read -r p v w; do if command -v dpkg-query >/dev/null; then n=$(dpkg-query -W -f '${Version}' ""$p""); else n=$(rpm -q --qf '%{EVR}\n' ""$p"" | tail -n 1 | sed 's/^(none)://'); fi; [ ""${n#0:}"" = ""${w#0:}"" ] || bad=""$bad $p""; done < info
+if [ -n ""$bad"" ]; then echo ""จบแล้ว แต่เวอร์ชันไม่เปลี่ยนตามแผน:$bad"" > why; end fail; exit 0; fi
+: > why; [ -s info ] || [ -s added ] || echo 'ไม่มีอะไรต้องเปลี่ยน' > why; go=
+if [ ""$(@BOOT@)"" = yes ]; then if [ @RE@ = 0 ]; then echo 'ต้องรีสตาร์ตเครื่องนั้นจึงจะมีผลครบ' >> why; elif open; then echo 'รีสตาร์ตเครื่องให้แล้ว' >> why; go=1; else echo 'ยังไม่ได้รีสตาร์ต เพราะทำเสร็จหลังช่วงเวลาที่กำหนด ต้องรีสตาร์ตเอง' >> why; fi; fi
+end ok; [ -z ""$go"" ] || shutdown -r +1 'IT Toolbox'"
+                .Replace("@DAYS@", When.Days.ToString()).Replace("@FROM@", Unix(w.From).ToString()).Replace("@LEN@", ((long)(w.Until - w.From).TotalSeconds).ToString()).Replace("@BOOT@", Boot).Replace("@RE@", w.Reboot ? "1" : "0").Replace("@D@", d).Replace("@U@", u);
+            string Put(string f, string body) => $"cat > {f} <<'ITTB_LATER'\n{body}\nITTB_LATER\n";
+            Ssh.Run(t, $"set -e; umask 077; cd {d}\n" + Put("prep.sh", plan.Script) + Put("later.sh", run)
+                + Put($"/etc/systemd/system/{u}.service", $"[Unit]\nDescription=IT Toolbox {s}\n[Service]\nType=oneshot\nEnvironment=HOME=/root LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nExecStart=/bin/sh {d}/later.sh")
+                + Put($"/etc/systemd/system/{u}.timer", "[Unit]\nDescription=IT Toolbox\n[Timer]\nOnCalendar=*:0/5\nAccuracySec=5s\n[Install]\nWantedBy=timers.target") + $"chmod 644 /etc/systemd/system/{u}.*; touch wait; systemctl daemon-reload; systemctl enable -q --now {u}.timer", x, 60, true);
+        }
+        /// <summary>state: wait, begun, ok, fail หรือว่างเมื่อไม่มีงานนี้แล้ว</summary>
+        public static Lin.Parts LaterState(Target t, string stamp, Ctx x) => new Lin.Parts(Ssh.Run(t, $"cd {Root}/{Stamp(stamp)} 2>/dev/null && [ -e later.sh ] || exit 0; echo @@state; if [ -e done ]; then cat state; elif [ -e begun ]; then echo begun; else echo wait; fi; echo @@at; cat at 2>/dev/null; echo @@why; cat why 2>/dev/null; echo @@info; cat info 2>/dev/null; echo @@add; cat added 2>/dev/null; echo @@miss; awk '/^@@/{{s=($0==\"@@miss\");next}} s' plan.txt 2>/dev/null; true", x, 60, true));
+        public static void LaterStop(Target t, string stamp, Ctx x)
+        {
+            string d = $"{Root}/{Stamp(stamp)}", u = "ittb-later-" + stamp; if (Ssh.Run(t, $"cd {d} 2>/dev/null || exit 0; touch cancel; sleep 1; if [ -e begun ]; then echo busy; exit 0; fi; systemctl disable -q --now {u}.timer; rm -f /etc/systemd/system/{u}.timer /etc/systemd/system/{u}.service; systemctl daemon-reload; cd /; rm -rf {d}", x, 60, true).Contains("busy")) throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล");
+        }
 
         // ---------- ประวัติและย้อนกลับ ----------
         public static DataTable History(Target t, Ctx x)

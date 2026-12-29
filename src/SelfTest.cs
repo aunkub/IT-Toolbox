@@ -101,6 +101,22 @@ namespace ITToolbox
                     using (var c = new System.Threading.CancellationTokenSource()) No<OperationCanceledException>(() => p1.Send(me, to, true, new Ctx { Ct = c.Token }, n => c.Cancel()), "ยกเลิก"); Eq(Directory.GetFiles(to, ".ittb-*", SearchOption.AllDirectories).Length, 0, "ไฟล์ชั่วคราวค้าง");
                     var j = Path.Combine(dir, "ทางลัด"); Junction(j, R("a")); No<UserError>(() => p1.Send(me, j, true, x), "ปลายทางเป็นลิงก์"); foreach (var d in new[] { @"C:\Windows", @"C:\Windows\Temp", @"C:\x\..\Windows", "Deploy", @"C:Deploy", @"\\srv\c$\x", @"C:\a:b", @"C:\a.\b" }) No<UserError>(() => p1.Send(me, d, true, x), d); foreach (var d in new[] { j, Path.Combine(src, "ลิงก์") }) Directory.Delete(d); Eq(Directory.GetFileSystemEntries(R("a")).Length, 2, "ของหลังลิงก์ต้องไม่ถูกแตะ"); return p1.Label;
                 });
+                T("ตั้งเวลา", "ช่วงเวลาที่เครื่องอื่น", () =>
+                {
+                    var now = new DateTime(2026, 12, 28, 15, 0, 0); var w = When.Parse("2026-12-28 22:00", "05:00", true, now); DateTime U(int day, int h, int m) => new DateTime(2026, 12, day, h, m, 0).ToUniversalTime(); bool O(DateTime d) => When.Open(w.From, w.Until, d);
+                    Is(!O(U(28, 21, 59)), "ก่อนเวลา"); Is(O(U(28, 22, 0)), "ตรงเวลา"); Is(O(U(29, 4, 59)), "ข้ามเที่ยงคืน"); Is(!O(U(29, 5, 0)), "เลยเวลา"); Is(!O(U(29, 12, 0)), "กลางวัน"); Is(O(U(29, 23, 0)), "คืนถัดไป"); Is(!O(U(28, 23, 0).AddDays(When.Days)), "ครบกำหนดวัน"); Is(!O(U(29, 5, 0).AddDays(When.Days - 1)) && O(U(29, 4, 59).AddDays(When.Days - 1)), "คืนสุดท้าย");
+                    foreach (var (a, b) in new[] { ("28/12/2026", "05:00"), ("2026-12-28 22:00", "5"), ("2026-12-28 22:00", "22:05"), ("2026-12-27 22:00", "05:00"), ("2027-06-01 22:00", "05:00") }) Bad(() => When.Parse(a, b, false, now), a + " " + b); return "ไม่เริ่มนอกช่วงเวลา ปฏิเสธค่าผิด 5 แบบ";
+                });
+                T("ตั้งเวลา", "รายการงานที่เครื่องอื่น", () =>
+                {
+                    Later.TestDir = Directory.CreateDirectory(Path.Combine(dir, "later")).FullName;
+                    try
+                    {
+                        Later L(string host, int h, string state, int ended) { var l = new Later { Host = host, What = "อัปเดต", State = state, When = new When { From = DateTime.UtcNow.AddHours(h), Until = DateTime.UtcNow.AddHours(h + 1) }, Ended = state == Later.Wait ? (DateTime?)null : DateTime.UtcNow.AddDays(ended), App = new Done { Name = "x" } }; l.Save(); l.Save(); return l; }
+                        L("b", 9, Later.Wait, 0); L("a", -1, Later.Wait, 0); L("c", -50, Audit.Ok, -2); L("d", -900, Audit.Ok, -31); var all = Later.All(); Eq(string.Join(",", all.Select(l => l.Host)), "a,b,c", "ลำดับ และเอางานเก่าเกิน 30 วันออก"); Is(all[0].Due && !all[1].Due && !all[2].Due, "ถึงเวลา"); Eq(all[0].App.Name, "x", "ข้อมูลย้อนกลับ"); Eq(Later.Table(all).Rows.Count, 3, "ตาราง"); all[2].Cancel(new Target(), new Ctx()); Eq(Later.All().Count, 2, "เอาออก"); return "จดและอ่านกลับได้ครบ";
+                    }
+                    finally { Later.TestDir = null; }
+                });
                 T("บันทึกการทำงาน", "แยกหัวข้อ", () => { foreach (var (i, w) in new[] { (1, "ติดตั้งโปรแกรม|ย้อนกลับโปรแกรม|ถอน 7-Zip|ลบสิ่งตกค้าง"), (2, "อัปเดต|อัปเดต 10.0.0.5|ย้อนกลับ|ย้อนไดรเวอร์"), (3, "ส่งไฟล์"), (4, "ลบไฟล์|ล้างไฟล์ขยะ|ล้างไฟล์ขยะ (ตั้งเวลา)|ย้อนไฟล์"), (5, "สร้างงานตั้งเวลา|ลบงานตั้งเวลา") }) foreach (var k in w.Split('|')) Eq(Audit.Topic(k), Audit.Topics[i], k); Eq(Audit.Topic("เปลี่ยนระยะเก็บบันทึก"), "", "งานอื่น"); return "งานทุกชนิดอยู่ถูกหัวข้อ"; });
                 T("บันทึกการทำงาน", "เลือกช่วงวัน", () => { var t = Util.Tab("เมื่อ:d"); foreach (var d in new[] { "2026-11-30 23:59:59", "2026-12-01 00:00:00", "2026-12-02 23:59:59", "2026-12-03 00:00:00" }) t.Rows.Add(DateTime.Parse(d, System.Globalization.CultureInfo.InvariantCulture)); Eq(t.Select(Audit.Between(new DateTime(2026, 12, 1), new DateTime(2026, 12, 2))).Length, 2, "รวมวันแรกและวันสุดท้ายทั้งวัน"); return "ตัดที่ต้นวันและสิ้นวัน"; });
                 T("บันทึกการทำงาน", "รู้เมื่อถูกแก้ไข และลบเดือนเก่าตามกำหนด", () =>
