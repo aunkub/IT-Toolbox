@@ -10,8 +10,10 @@ if ($winget) { winget install --id $id -e -v $old --force --silent --accept-pack
 
 $script:list = @()
 T 'find updates' {
-  $f = $U::Find($me, $x); $script:list = $f.Item1; $s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and DeploymentAction=*").Updates
-  $wu = @($list | Where-Object Via -eq 'wu').Count; if ($wu -ne $s.Count) { throw "Windows Update: app $wu, windows $($s.Count)" }
+  for ($i = 0; $i -lt 3 -and ($i -eq 0 -or $wu -ne $s.Count); $i++) { # Defender อัปเดตตัวเองระหว่างค้นสองครั้งได้ จึงเทียบใหม่เมื่อจำนวนไม่ตรง
+    $f = $U::Find($me, $x); $script:list = $f.Item1; $s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and DeploymentAction=*").Updates; $wu = @($list | Where-Object Via -eq 'wu').Count
+  }
+  if ($wu -ne $s.Count) { throw "Windows Update: app $wu, windows $($s.Count)" }
   if ($winget) { $say = (winget upgrade --include-unknown --accept-source-agreements --disable-interactivity | Select-String '^(\d+) upgrades available').Matches.Groups[1].Value; $app = @($list | Where-Object Via -eq 'winget').Count; if ($app -ne $say) { throw "winget: app $app, winget $say" } }
   elseif ($f.Item2 -notmatch 'winget') { throw "should say winget is missing: $($f.Item2)" }
   "$wu + $app  $($f.Item2)"; $s | ForEach-Object { "`n      size: $([int]($_.MinDownloadSize / 1MB)) to $([int]($_.MaxDownloadSize / 1MB)) MB  $($_.Title)" }; $list | ForEach-Object { "`n      $($_.Need) | $($_.Kind) | $($_.Name) | $($_.From) -> $($_.To) | $($_.What) | $([int]$_.SizeMb) MB | $($_.Reboot) | $($_.Url)" }
