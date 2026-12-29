@@ -57,8 +57,10 @@ T 'schedule: windows update installs for real' {
 T 'schedule: windows update that is no longer offered' { $u = New-Object ITToolbox.Upd; $u.Name = 'ittb'; $u.Uid = 'none'; $p = New-Object 'Collections.Generic.List[ITToolbox.Upd]'; $p.Add($u); $w = New-Object ITToolbox.When; $w.From = [DateTime]::UtcNow.AddSeconds(10); $w.Until = $w.From.AddMinutes(30); $was = @([ITToolbox.Later]::All() | ForEach-Object Id); $null = [ITToolbox.Later]::Update($t, $p, $null, $w, $x); $l = New1 $was; Eq (Done $l 400) 'ไม่สำเร็จ' 'state'; if ($l.Text -notlike '*ไม่เสนอรายการนี้แล้ว*') { throw $l.Text }; $l.Text }
 T 'windows update: a refused rollback says why' { Fails 'DISM' { [ITToolbox.Updates]::Undo($t, "kb`tPackage_for_ittb~0~amd64~~1.0", $x) } }
 T 'nothing left on the other machine' { $d = "$($t.Root)\ProgramData\ITToolbox\Deploy"; if ($l = Get-ChildItem $d, "$($t.Root)\ProgramData\ITToolbox\Planned") { throw "left: $l" }; $a = (Get-Acl (Split-Path $d)).Access | ForEach-Object { $_.IdentityReference.Value }; if (@($a | Where-Object { $_ -notmatch 'SYSTEM|Administrators' }).Count) { throw "$a" }; "$a" }
-T 'check before install needs the file share too' { # ท้ายสุด เพราะปิดแชร์ C$ ชั่วคราว
-  $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$ /delete /y'); Start-Sleep 3; try { Fails 'เข้าแชร์' { Look (Pkg 'app1.msi') } } finally { $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$=C:\') } # ต้องระบุ =C:\ ไม่อย่างนั้น net share แค่แสดงแชร์
+T 'no file share: checked before install, and a planned job is not taken for gone' { # ท้ายสุด เพราะปิดแชร์ C$ ชั่วคราว
+  $l = Plan (Pkg 'app1.msi') 120 60
+  $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$ /delete /y'); Start-Sleep 3; try { Fails 'เข้าแชร์' { Look (Pkg 'app1.msi') }; Fails 'เข้าแชร์' { $l.Fetch($t, $x) }; Fails 'เข้าแชร์' { $l.Cancel($t, $x) } } finally { $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$=C:\') } # ต้องระบุ =C:\ ไม่อย่างนั้น net share แค่แสดงแชร์
   for ($i = 0; $i -lt 30 -and -not (Test-Path $t.Root); $i++) { Start-Sleep 1 }; Eq (Look (Pkg 'app1.msi')).Back 'ถอนออก' 'works again'
+  $l = @([ITToolbox.Later]::All() | Where-Object Id -eq $l.Id)[0]; Eq $l.State 'รอเวลา' 'kept'; $l.Fetch($t, $x); Eq $l.State 'รอเวลา' 'still there'; $l.Cancel($t, $x); if (Get-ChildItem "$($t.Root)\ProgramData\ITToolbox\Planned") { throw 'left behind' }
 }
 exit $bad

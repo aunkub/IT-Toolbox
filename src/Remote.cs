@@ -29,8 +29,11 @@ namespace ITToolbox
         {
             Groups.Reach(t, 135); Groups.Reach(t, 445); if (t.IsLocal) return;
             if ((new Reg(t).Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) < 461808) throw new UserError($"{t.Host} ต้องมี .NET Framework 4.7.2 ขึ้นไป (Windows 10 รุ่น 1803 และ Server 2019 ขึ้นไปมีมาให้แล้ว)");
-            t.ConnectShare(); if (!Directory.Exists(t.Root)) throw new UserError($"เข้าแชร์ {t.Root} ไม่ได้ ต้องใช้บัญชีผู้ดูแลของเครื่องนั้น และเครื่องนั้นต้องเปิดแชร์ C$ ไว้");
+            Open(t);
         }
+        /// <summary>Directory.Exists ตอบ false ทั้งเมื่อไม่มีจริงและเมื่อเข้าไม่ได้ จึงต้องแยกให้ออกก่อนสรุปว่างานหายไป</summary>
+        static void Open(Target t) { t.ConnectShare(); if (!Directory.Exists(t.Root)) throw new UserError($"เข้าแชร์ {t.Root} ไม่ได้ ต้องใช้บัญชีผู้ดูแลของเครื่องนั้น และเครื่องนั้นต้องเปิดแชร์ C$ ไว้"); }
+        static bool There(string dir) { try { File.GetAttributes(dir); return true; } catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException) { return false; } }
 
         static (string dir, string local) At(Target t, string part, string id) => ($@"{t.Root}\{Home}\{part}\{id}", $@"{(t.IsLocal ? t.Root : "C:")}\{Home}\{part}\{id}");
         /// <summary>ส่งโปรแกรมนี้และไฟล์งานไปไว้ในโฟลเดอร์ที่ล็อกสิทธิ์ และลบโฟลเดอร์ที่ค้างเกิน days วัน</summary>
@@ -58,23 +61,24 @@ namespace ITToolbox
             Wmi.Start(t, $"\"{local}\\ITToolbox.exe\" {cmd} {id}"); for (int i = 0; i < 120; i++) { Thread.Sleep(500); if (Directory.GetFiles(dir, answer).Length > 0) return Load<Outcome>(Outcomes, dir + "\\" + answer); }
             throw new UserError($"{t.Label} ไม่ตอบใน 60 วินาที");
         }
-        /// <summary>state: wait, begun, done หรือว่างเมื่อไม่มีงานนี้แล้ว; อ่านผลแล้วลบงานทิ้ง</summary>
+        /// <summary>state: wait, begun, done หรือว่างเมื่อไม่มีงานนี้แล้ว; จดผลแล้วจึงเรียก Tidy</summary>
         public static (string state, Outcome r) Planned(Target t, string id)
         {
-            t.ConnectShare(); var (dir, _) = At(t, "Planned", id);
+            Open(t); var (dir, _) = At(t, "Planned", id);
             try
             {
-                if (!Directory.Exists(dir)) return ("", null); if (File.Exists(dir + @"\result.xml")) { var r = Load<Outcome>(Outcomes, dir + @"\result.xml"); Clear(dir); return ("done", r); }
+                if (!There(dir)) return ("", null); if (File.Exists(dir + @"\result.xml")) return ("done", Load<Outcome>(Outcomes, dir + @"\result.xml"));
                 return (File.Exists(dir + @"\begun") ? "begun" : "wait", null);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
         }
+        public static void Tidy(Target t, string id) => Clear(At(t, "Planned", id).dir);
         public static void Unplan(Target t, string id, Ctx x)
         {
-            t.ConnectShare(); var (dir, local) = At(t, "Planned", id);
+            Open(t); var (dir, local) = At(t, "Planned", id);
             try
             {
-                if (!Directory.Exists(dir)) return; File.WriteAllText(dir + @"\cancel", ""); Thread.Sleep(1000); if (File.Exists(dir + @"\begun")) { File.Delete(dir + @"\cancel"); throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล"); } // cancel ที่ค้างจะทำให้งานที่หยุดกลางคันไม่รายงานผล
+                if (!There(dir)) return; File.WriteAllText(dir + @"\cancel", ""); Thread.Sleep(1000); if (File.Exists(dir + @"\begun")) { File.Delete(dir + @"\cancel"); throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล"); } // cancel ที่ค้างจะทำให้งานที่หยุดกลางคันไม่รายงานผล
                 Ok(Tell(t, dir, local, id, "/forget", "gone.xml")); Clear(dir);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }

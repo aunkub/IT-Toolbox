@@ -81,7 +81,7 @@ namespace ITToolbox
         /// <summary>อ่านผลจากปลายทาง; จบแล้วจึงลงบันทึกและประวัติย้อนกลับ แล้วลบงานที่ปลายทาง</summary>
         public void Fetch(Target t, Ctx x)
         {
-            Groups.Reach(t, 445); string was = State; State = Wait;
+            Groups.Reach(t, 445); string was = State; State = Wait; bool read = false;
             if (Linux)
             {
                 var p = LinUpdates.LaterState(t, Stamp, x); var s = p.One("state");
@@ -98,14 +98,14 @@ namespace ITToolbox
                 var (s, r) = Remote.Planned(t, Id);
                 if (r != null)
                 {
-                    Ended = r.At; var bad = r.Rows.Where(i => i[0] != Audit.Ok).ToList(); State = r.Error == "" && bad.Count == 0 ? Audit.Ok : Audit.Fail; Text = r.Error;
+                    read = true; Ended = r.At; var bad = r.Rows.Where(i => i[0] != Audit.Ok).ToList(); State = r.Error == "" && bad.Count == 0 ? Audit.Ok : Audit.Fail; Text = r.Error;
                     if (What == "อัปเดต") Text = string.Join("\n", new[] { r.Error }.Concat((bad.Count > 0 ? bad : r.Rows).Select(i => $"{i[1]}: {i[2]}")).Concat(new[] { r.Text }).Where(i => i != ""));
                     else { App.When = r.At.ToLocalTime(); var done = Installer.Finish(App, r); if (r.Error == "") Text = done; }
                 }
                 else if (s == "begun") State = Now; else if (s == "") (State, Text, Ended) = (Late, "ไม่พบงานนี้ที่เครื่องปลายทางแล้ว", DateTime.UtcNow);
             }
             if (State == Wait && DateTime.UtcNow > When.End) { Remove(t, x); (State, Text, Ended) = (Late, $"ไม่ได้เริ่มภายใน {When.Days} วัน เครื่องอาจปิดอยู่ในช่วงเวลานั้น", DateTime.UtcNow); }
-            if (Over) Audit.Add(What, t, $"{Detail} · ตั้งเวลา {When}", State == Audit.Ok ? Audit.Ok : Audit.Fail, (State == Late ? "" : $"เสร็จเมื่อ {Ended.Value.ToLocalTime():yyyy-MM-dd HH:mm} · ") + Text); if (State != was) Save();
+            if (Over) Audit.Add(What, t, $"{Detail} · ตั้งเวลา {When}", State == Audit.Ok ? Audit.Ok : Audit.Fail, (State == Late ? "" : $"เสร็จเมื่อ {Ended.Value.ToLocalTime():yyyy-MM-dd HH:mm} · ") + Text); if (State != was) Save(); if (read) Remote.Tidy(t, Id); // ลบต้นฉบับหลังจดครบ ถ้าจดไม่สำเร็จจะดึงซ้ำได้
         }
         void Remove(Target t, Ctx x) { if (Linux) LinUpdates.LaterStop(t, Stamp, x); else Remote.Unplan(t, Id, x); }
         /// <summary>งานที่ยังไม่เริ่มเท่านั้น; งานที่จบแล้วเอาออกจากรายการโดยไม่ต้องต่อเครื่อง</summary>
