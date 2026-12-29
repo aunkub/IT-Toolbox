@@ -38,13 +38,14 @@ namespace ITToolbox
             P("audit", "ดูแลรักษา", "บันทึกการทำงาน", "บันทึกการทำงาน", "ใครทำอะไรกับเครื่องใด เมื่อไร และผลเป็นอย่างไร", "#1D4ED8", "#101F45", false, AuditPage),
         };
         /// <summary>ช่องเลือกว่าทำทันทีหรือตามเวลา; get คืน null เมื่อทำทันที</summary>
-        static (FrameworkElement ui, Func<When> get) WhenBox(Action<bool> changed = null)
+        static (FrameworkElement ui, Func<When> get) WhenBox(Action<bool> changed = null, int machines = 1)
         {
+            var gaps = new[] { 0, 1, 2, 5, 10 }; var gap = UI.Combo(210, 1, gaps.Select(g => g == 0 ? "เริ่มพร้อมกันทุกเครื่อง" : $"เว้นเครื่องละ {g} นาที").ToArray()); var wave = UI.Bar(UI.Field("ทยอยเริ่ม", gap));
             var pick = UI.Combo(150, 0, "ทันที", "ตามเวลาที่กำหนด"); var from = UI.Box(DateTime.Today.AddHours(22).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), 150); var until = UI.Box("05:00", 90); var boot = UI.Check("รีสตาร์ตเองเมื่อจำเป็น"); boot.Margin = new Thickness(0, 0, 0, 10);
             var more = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom }; foreach (var c in new UIElement[] { UI.Field("เริ่มได้ตั้งแต่", from), UI.Field("เริ่มได้ถึงเวลา", until), boot }) more.Children.Add(c); var tip = UI.Text($"งานที่เริ่มแล้วจะทำจนจบ · ถ้าเครื่องปิดอยู่จะลองใหม่ช่วงเดิมของวันถัดไป รวม {When.Days} วัน · ปิด IT Toolbox ได้ ผลดูที่ ตั้งเวลา > เครื่องอื่น", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 0, 0, 4);
-            var ui = new StackPanel(); ui.Children.Add(UI.Bar(UI.Field("ทำเมื่อ", pick), more)); ui.Children.Add(tip); more.Visibility = tip.Visibility = Visibility.Collapsed;
-            pick.SelectionChanged += (o, e) => { bool on = pick.SelectedIndex == 1; more.Visibility = tip.Visibility = on ? Visibility.Visible : Visibility.Collapsed; changed?.Invoke(on); };
-            return (ui, () => pick.SelectedIndex == 0 ? null : When.Parse(from.Text, until.Text, boot.IsChecked == true, DateTime.Now));
+            var ui = new StackPanel(); ui.Children.Add(UI.Bar(UI.Field("ทำเมื่อ", pick), more)); if (machines > 1) ui.Children.Add(wave); ui.Children.Add(tip); wave.Visibility = more.Visibility = tip.Visibility = Visibility.Collapsed;
+            pick.SelectionChanged += (o, e) => { bool on = pick.SelectedIndex == 1; wave.Visibility = more.Visibility = tip.Visibility = on ? Visibility.Visible : Visibility.Collapsed; changed?.Invoke(on); };
+            return (ui, () => { if (pick.SelectedIndex == 0) return null; var w = When.Parse(from.Text, until.Text, boot.IsChecked == true, DateTime.Now); w.Gap = gaps[gap.SelectedIndex]; w.For(machines - 1); return w; });
         }
         static Grid TableCard(TableView t)
         {
@@ -358,7 +359,7 @@ namespace ITToolbox
                 f.LostFocus += (o, e) => { if (f.Text.Trim() != pkg) Known(); };
                 b.Children.Add(UI.Bar(UI.Field("ไฟล์ติดตั้ง", f), UI.Btn("เลือกไฟล์", () => { var d = new Microsoft.Win32.OpenFileDialog { Filter = hasL ? "Linux (*.deb;*.rpm)|*.deb;*.rpm" : "Windows (*.msi;*.exe)|*.msi;*.exe" }; if (d.ShowDialog() == true) { f.Text = d.FileName; a.Text = ""; Known(); } }, "Ghost")));
                 if (hasL) b.Children.Add(UI.Bar(UI.Field("หรือชื่อแพ็กเกจจาก repository (คั่นด้วยช่องว่าง)", n))); else { b.Children.Add(UI.Bar(UI.Field("คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)", a))); b.Children.Add(dir); } b.Children.Add(tip);
-                var try1 = UI.Check($"ลองกับ {on[0].Label} เครื่องเดียวก่อน แล้วถามก่อนทำที่เหลือ", true); var limits = new[] { 1, 3, 5, 0 }; var lim = UI.Combo(170, stop, "ไม่สำเร็จ 1 เครื่อง", "ไม่สำเร็จ 3 เครื่อง", "ไม่สำเร็จ 5 เครื่อง", "ไม่หยุดเอง"); var many = UI.Bar(UI.Field("หยุดเมื่อ", lim), try1); var (box, get) = WhenBox(on1 => many.Visibility = on1 ? Visibility.Collapsed : Visibility.Visible); b.Children.Add(box); if (on.Count > 1) b.Children.Add(many);
+                var try1 = UI.Check($"ลองกับ {on[0].Label} เครื่องเดียวก่อน แล้วถามก่อนทำที่เหลือ", true); var limits = new[] { 1, 3, 5, 0 }; var lim = UI.Combo(170, stop, "ไม่สำเร็จ 1 เครื่อง", "ไม่สำเร็จ 3 เครื่อง", "ไม่สำเร็จ 5 เครื่อง", "ไม่หยุดเอง"); var many = UI.Bar(UI.Field("หยุดเมื่อ", lim), try1); var (box, get) = WhenBox(on1 => many.Visibility = on1 ? Visibility.Collapsed : Visibility.Visible, on.Count); b.Children.Add(box); if (on.Count > 1) b.Children.Add(many);
                 var who = UI.Text($"ติดตั้งที่: {Lines(on.Select(t => t.Label), 12).Replace("\n", ", ")}", 13); who.Margin = new Thickness(0, 10, 0, 0); b.Children.Add(who);
                 bool go = Dlg.Custom($"ติดตั้งโปรแกรมที่ {on.Count} เครื่อง", b, "ตรวจก่อนติดตั้ง", "groups"); pkg = f.Text.Trim(); args = a.Text.Trim(); names = n.Text.Trim(); stop = lim.SelectedIndex; if (!go) return; if (hasL && pkg != "" && names != "") throw new UserError("เลือกอย่างเดียว: ไฟล์ติดตั้ง หรือชื่อแพ็กเกจ"); var when = get(); bool whole = dir.IsChecked == true, pilot = on.Count > 1 && try1.IsChecked == true; int max = limits[stop];
                 s.Run("ตรวจก่อนติดตั้ง", x =>
@@ -369,12 +370,12 @@ namespace ITToolbox
                     var p = r.p; var t = Util.Tab("เครื่อง", "สถานะ", "เวอร์ชันเดิม", "หลังติดตั้ง", "ย้อนกลับ", "รายละเอียดผล"); var ok = new List<int>();
                     for (int i = 0; i < on.Count; i++) { var (c, e) = r.c[i]; bool can = e == null && !c.Skip; if (can) ok.Add(i); t.Rows.Add(on[i].Label, e != null ? "ทำไม่ได้" : c.Skip ? "ข้าม" : "พร้อม", c?.Now ?? "", c?.After ?? "", c?.Back ?? "", e?.Message ?? ""); Mark(rows[i], e != null ? "ทำไม่ได้" : c.Skip ? "ข้าม" : "พร้อม", e?.Message ?? c.After, can || e != null); }
                     tv.Changed(); var info = new StackPanel(); info.Children.Add(UI.Text($"{p.Label}{(p.Files == null ? "" : " · " + Util.Size(p.Files.Bytes))}", 14, null, true)); info.Children.Add(UI.Text(p.Signer, 13, p.Trusted ? UI.Br("Ink") : new SolidColorBrush(Iso.C("#FBBF24")))); if (p.Files != null) info.Children.Add(UI.Text("SHA-256 " + p.Files.Id, 12, UI.Br("Mute")));
-                    var v = new TableView("groups", "") { Title = "install-check", Height = 260 }; v.Set(t); info.Children.Add(v); info.Children.Add(UI.Text("ติดตั้งแบบเงียบ ไม่รีสตาร์ตเครื่องให้ และย้อนกลับไม่คืนข้อมูลที่เวอร์ชันใหม่แปลงไปแล้ว", 12.5, UI.Br("Mute")));
+                    var v = new TableView("groups", "") { Title = "install-check", Height = 260 }; v.Set(t); info.Children.Add(v); info.Children.Add(UI.Text((when?.Reboot == true ? "ติดตั้งแบบเงียบ รีสตาร์ตเองเมื่อจำเป็น" : "ติดตั้งแบบเงียบ ไม่รีสตาร์ตเครื่องให้") + " และย้อนกลับไม่คืนข้อมูลที่เวอร์ชันใหม่แปลงไปแล้ว", 12.5, UI.Br("Mute")));
                     void Drop() { if (hasL) s.Run("ลบไฟล์ที่เตรียมไว้", x => Groups.Each(ok.Select(i => on[i]).ToList(), 8, m => { LinUpdates.Forget(m, r.c[on.IndexOf(m)].value.Plan); return 0; }, x), _ => { }); }
-                    if (ok.Count == 0) { Dlg.Custom("ไม่มีเครื่องที่ต้องติดตั้ง", info, "ตกลง", "groups", null); return; } if (when != null) info.Children.Add(UI.Text("เริ่มได้ " + when, 14, null, true)); if (!Dlg.Custom(when != null ? $"ตั้งเวลาติดตั้งที่ {ok.Count} เครื่อง?" : $"ติดตั้งที่ {ok.Count} เครื่อง?", info, when != null ? "ตั้งเวลา" : pilot && ok.Count > 1 ? "ลองเครื่องแรก" : "ติดตั้ง", "groups")) { Drop(); return; }
+                    if (ok.Count == 0) { Dlg.Custom("ไม่มีเครื่องที่ต้องติดตั้ง", info, "ตกลง", "groups", null); return; } if (when != null) info.Children.Add(UI.Text("เริ่มได้ " + when.All(ok.Count), 14, null, true)); if (!Dlg.Custom(when != null ? $"ตั้งเวลาติดตั้งที่ {ok.Count} เครื่อง?" : $"ติดตั้งที่ {ok.Count} เครื่อง?", info, when != null ? "ตั้งเวลา" : pilot && ok.Count > 1 ? "ลองเครื่องแรก" : "ติดตั้ง", "groups")) { Drop(); return; }
                     if (when != null)
                     {
-                        s.Run("ตั้งเวลาติดตั้ง " + p.Label, x => { Installer.Keep(p, x); return Groups.Each(ok.Select(i => on[i]).ToList(), 4, m => Later.Install(m, p, r.c[on.IndexOf(m)].value, when, x), x); }, o =>
+                        s.Run("ตั้งเวลาติดตั้ง " + p.Label, x => { Installer.Keep(p, x); var go2 = ok.Select(i => on[i]).ToList(); return Groups.Each(go2, 4, m => Later.Install(m, p, r.c[on.IndexOf(m)].value, when.For(go2.IndexOf(m)), x), x); }, o =>
                         {
                             for (int i = 0; i < ok.Count; i++) Mark(rows[ok[i]], o[i].error == null ? "ตั้งเวลาแล้ว" : State(o[i].error), o[i].error?.Message ?? o[i].value, o[i].error != null); tv.Changed(); Results("ตั้งเวลา", ok.Select((n1, i) => (on[n1].Label, o[i].error, o[i].value)).ToList(), "เครื่องที่ยังไม่สำเร็จถูกติ๊กไว้ให้แล้ว แก้สาเหตุแล้วกดติดตั้งโปรแกรมอีกครั้ง");
                         });

@@ -194,7 +194,7 @@ end ok; [ -z ""$go"" ] || shutdown -r +1 'IT Toolbox'"
             string Put(string f, string body) => $"cat > {f} <<'ITTB_LATER'\n{body}\nITTB_LATER\n";
             Ssh.Run(t, $"set -e; umask 077; cd {d}\n" + Put("prep.sh", plan.Script) + Put("later.sh", run)
                 + Put($"/etc/systemd/system/{u}.service", $"[Unit]\nDescription=IT Toolbox {s}\n[Service]\nType=oneshot\nEnvironment=HOME=/root LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nExecStart=/bin/sh {d}/later.sh")
-                + Put($"/etc/systemd/system/{u}.timer", "[Unit]\nDescription=IT Toolbox\n[Timer]\nOnCalendar=*:0/5\nAccuracySec=5s\n[Install]\nWantedBy=timers.target") + $"chmod 644 /etc/systemd/system/{u}.*; touch wait; systemctl daemon-reload; systemctl enable -q --now {u}.timer", x, 60, true);
+                + Put($"/etc/systemd/system/{u}.timer", $"[Unit]\nDescription=IT Toolbox\n[Timer]\nOnCalendar=*:{w.From.Minute % 5}/5\nAccuracySec=5s\n[Install]\nWantedBy=timers.target") + $"chmod 644 /etc/systemd/system/{u}.*; touch wait; systemctl daemon-reload; systemctl enable -q --now {u}.timer", x, 60, true);
         }
         /// <summary>state: wait, begun, ok, fail หรือว่างเมื่อไม่มีงานนี้แล้ว</summary>
         public static Lin.Parts LaterState(Target t, string stamp, Ctx x) => new Lin.Parts(Ssh.Run(t, $"cd {Root}/{Stamp(stamp)} 2>/dev/null && [ -e later.sh ] || exit 0; echo @@state; if [ -e done ]; then cat state; elif [ -e begun ]; then echo begun; else echo wait; fi; echo @@at; cat at 2>/dev/null; echo @@why; cat why 2>/dev/null; echo @@info; cat info 2>/dev/null; echo @@add; cat added 2>/dev/null; echo @@miss; awk '/^@@/{{s=($0==\"@@miss\");next}} s' plan.txt 2>/dev/null; true", x, 60, true));

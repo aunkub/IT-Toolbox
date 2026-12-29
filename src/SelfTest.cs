@@ -108,6 +108,11 @@ namespace ITToolbox
                     Is(!O(U(28, 21, 59)), "ก่อนเวลา"); Is(O(U(28, 22, 0)), "ตรงเวลา"); Is(O(U(29, 4, 59)), "ข้ามเที่ยงคืน"); Is(!O(U(29, 5, 0)), "เลยเวลา"); Is(!O(U(29, 12, 0)), "กลางวัน"); Is(O(U(29, 23, 0)), "คืนถัดไป"); Is(!O(U(28, 23, 0).AddDays(When.Days)), "ครบกำหนดวัน"); Is(!O(U(29, 5, 0).AddDays(When.Days - 1)) && O(U(29, 4, 59).AddDays(When.Days - 1)), "คืนสุดท้าย");
                     foreach (var (a, b) in new[] { ("28/12/2026", "05:00"), ("2026-12-28 22:00", "5"), ("2026-12-28 22:00", "22:05"), ("2026-12-27 22:00", "05:00"), ("2027-06-01 22:00", "05:00") }) Bad(() => When.Parse(a, b, false, now), a + " " + b); return "ไม่เริ่มนอกช่วงเวลา ปฏิเสธค่าผิด 5 แบบ";
                 });
+                T("ตั้งเวลา", "ทยอยเริ่มหลายเครื่อง", () =>
+                {
+                    var w = When.Parse("2026-12-28 22:00", "05:00", true, new DateTime(2026, 12, 28, 15, 0, 0)); w.Gap = 1; var last = w.For(99); Eq(last.From.ToLocalTime().ToString("HH:mm"), "23:39", "เครื่องที่ 100"); Is(last.Until == w.Until && last.Reboot && last.Gap == 0, "ค่าอื่นเหมือนเดิม"); Eq(w.For(0).From, w.From, "เครื่องแรก");
+                    w.Gap = 5; Bad(() => w.For(99), "ไม่พอในช่วงเวลา"); w.Gap = 0; Eq(w.For(99).From, w.From, "พร้อมกัน"); return "100 เครื่อง เว้น 1 นาที เริ่ม 22:00 ถึง 23:39";
+                });
                 T("ตั้งเวลา", "รายการงานที่เครื่องอื่น", () =>
                 {
                     Later.TestDir = Directory.CreateDirectory(Path.Combine(dir, "later")).FullName;

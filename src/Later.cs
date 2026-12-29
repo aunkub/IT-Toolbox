@@ -13,7 +13,7 @@ namespace ITToolbox
     public class When
     {
         public const int Days = 7; const string F = "yyyy-MM-dd HH:mm"; // shortcut: ช่วงเลื่อนทีละ 24 ชั่วโมงพอดี, แปลงตามเขตเวลาเมื่อใช้ในประเทศที่ปรับเวลาตามฤดูกาล
-        public DateTime From, Until; public bool Reboot;
+        public DateTime From, Until; public bool Reboot; public int Gap; // Gap = เว้นกี่นาทีต่อเครื่อง ไม่ให้เครื่องที่ใช้ host หรือ storage เดียวกันทำงานหนักพร้อมกัน
         public static bool Open(DateTime from, DateTime until, DateTime now) { var n = now - from; return n >= TimeSpan.Zero && n.Days < Days && n - TimeSpan.FromDays(n.Days) < until - from; }
         public DateTime End => Until.AddDays(Days - 1);
         /// <summary>from = วันที่และเวลา, until = เวลา; น้อยกว่าหรือเท่ากับเวลาเริ่มคือวันถัดไป</summary>
@@ -25,6 +25,13 @@ namespace ITToolbox
             if (b - a < TimeSpan.FromMinutes(10) || b - a > TimeSpan.FromHours(23)) throw new UserError("ช่วงเวลาต้องยาว 10 นาที ถึง 23 ชั่วโมง"); if (b <= now) throw new UserError("ช่วงเวลานี้ผ่านไปแล้ว"); if (a > now.AddDays(60)) throw new UserError("ตั้งล่วงหน้าได้ไม่เกิน 60 วัน");
             return new When { From = a.ToUniversalTime(), Until = b.ToUniversalTime(), Reboot = reboot };
         }
+        /// <summary>ช่วงเวลาของเครื่องลำดับที่ n (เริ่มที่ 0); ลำดับเดิมทุกคืน จึงยังเหลื่อมกันเมื่อต้องรอคืนถัดไป</summary>
+        public When For(int n)
+        {
+            var w = new When { From = From.AddMinutes(n * Gap), Until = Until, Reboot = Reboot }; if (n * Gap == 0 || Until - w.From >= TimeSpan.FromMinutes(10)) return w;
+            throw new UserError($"{n + 1} เครื่อง เว้นเครื่องละ {Gap} นาที เกินช่วงเวลาที่กำหนด\nลดเวลาที่เว้น ขยายช่วงเวลา หรือแบ่งเป็นกลุ่มย่อย");
+        }
+        public string All(int count) => count < 2 || Gap == 0 ? ToString() : $"{this}\nเว้นเครื่องละ {Gap} นาที เครื่องสุดท้ายเริ่มได้ {For(count - 1).From.ToLocalTime():yyyy-MM-dd HH:mm}";
         public override string ToString() => $"{From.ToLocalTime():yyyy-MM-dd HH:mm} ถึง {Until.ToLocalTime():HH:mm}" + (Reboot ? " · รีสตาร์ตเองเมื่อจำเป็น" : "");
     }
 
