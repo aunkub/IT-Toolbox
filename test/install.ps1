@@ -59,7 +59,7 @@ T 'windows update: a refused rollback says why' { Fails 'DISM' { [ITToolbox.Upda
 T 'nothing left on the other machine' { $d = "$($t.Root)\ProgramData\ITToolbox\Deploy"; if ($l = Get-ChildItem $d, "$($t.Root)\ProgramData\ITToolbox\Planned") { throw "left: $l" }; $a = (Get-Acl (Split-Path $d)).Access | ForEach-Object { $_.IdentityReference.Value }; if (@($a | Where-Object { $_ -notmatch 'SYSTEM|Administrators' }).Count) { throw "$a" }; "$a" }
 T 'no file share: checked before install, and a planned job is not taken for gone' { # ท้ายสุด เพราะปิดแชร์ C$ ชั่วคราว
   $l = Plan (Pkg 'app1.msi') 120 60
-  $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$ /delete /y'); Start-Sleep 3; try { Fails 'เข้าแชร์' { Look (Pkg 'app1.msi') }; Fails 'เข้าแชร์' { $l.Fetch($t, $x) }; Fails 'เข้าแชร์' { $l.Cancel($t, $x) } } finally { $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$=C:\') } # ต้องระบุ =C:\ ไม่อย่างนั้น net share แค่แสดงแชร์
+  $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$ /delete /y'); Start-Sleep 3; try { Fails 'เข้าแชร์' { Look (Pkg 'app1.msi') }; Fails 'เข้าแชร์' { $l.Fetch($t, $x) }; Fails 'เข้าแชร์' { $l.Cancel($t, $x) } } finally { $null = [ITToolbox.Wmi]::Start($t, 'cmd.exe /c net share C$=C:\ /grant:Administrators,FULL') } # ไม่ระบุ =C:\ จะแค่แสดงแชร์, ไม่ระบุ /grant จะได้สิทธิ์แค่อ่าน
   for ($i = 0; $i -lt 30 -and -not (Test-Path $t.Root); $i++) { Start-Sleep 1 }; Eq (Look (Pkg 'app1.msi')).Back 'ถอนออก' 'works again'
   $l = @([ITToolbox.Later]::All() | Where-Object Id -eq $l.Id)[0]; Eq $l.State 'รอเวลา' 'kept'; $l.Fetch($t, $x); Eq $l.State 'รอเวลา' 'still there'; $l.Cancel($t, $x); if (Get-ChildItem "$($t.Root)\ProgramData\ITToolbox\Planned") { throw 'left behind' }
 }
