@@ -50,6 +50,19 @@ namespace ITToolbox
         public object ConvertBack(object v, Type t, object p, CultureInfo c) => null;
     }
 
+    /// <summary>รหัสผ่านที่แสดงขณะกดปุ่มรูปตาค้าง ปล่อยแล้วไม่เหลือข้อความ</summary>
+    public class PeekConverter : IMultiValueConverter
+    {
+        public object Convert(object[] v, Type t, object p, CultureInfo c) => v[1] is true && v[0] is PasswordBox b ? b.Password == "" ? "ยังไม่ได้ใส่รหัสผ่าน" : b.Password : "";
+        public object[] ConvertBack(object v, Type[] t, object p, CultureInfo c) => null;
+    }
+
+    public class EyeButton : Button
+    {
+        // ปุ่มอยู่ในช่องรหัสผ่าน: กด Spacebar ค้าง ต้องไม่กลายเป็นช่องว่างในรหัสผ่าน
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.Key == Key.Space) e.Handled = true; }
+    }
+
     public static class UI
     {
         // ตัวไทยของ Leelawadee UI เล็กกว่าตัวอังกฤษของ Segoe UI ที่ขนาดเดียวกัน จึงขยายเฉพาะช่วงอักขระไทย
