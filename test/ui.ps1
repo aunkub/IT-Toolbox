@@ -104,6 +104,7 @@ Step '15-peek' { # กดปุ่มรูปตาค้าง ต้องม
   Fill 'รหัสผ่าน Windows' 'Il1O0_&ก '; $r = (Find 'รหัสผ่าน Windows' $Edit).Current.BoundingRectangle; $h = $r.Height; $under = New-Object Drawing.Point ([int]($r.X + $h * 0.6)), ([int]($r.Bottom + $h * 0.6)); $main = [T.M]::WindowFromPoint($under)
   [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ([int]($r.Right - $h * 0.35)), ([int]($r.Y + $h / 2)); Start-Sleep 1
   try { [T.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1; Shot '15-peek-held'; $held = [T.M]::WindowFromPoint($under) } finally { [T.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+  "rect $r under $under main $main held $held win $((Wins | ForEach-Object { "$($_.Current.Name) $($_.Current.BoundingRectangle) $($_.Current.NativeWindowHandle)" }) -join '; ')"
   Start-Sleep 1; if ($held -eq $main) { throw 'not shown' }; if ([T.M]::WindowFromPoint($under) -ne $main) { throw 'still shown' }
   try { 1..5 | ForEach-Object { [T.M]::keybd_event(32, 57, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100 }; Shot '15-peek-key'; $held = [T.M]::WindowFromPoint($under) } finally { [T.M]::keybd_event(32, 57, 2, [UIntPtr]::Zero) } # ในภาพต้องไม่มีช่องว่างเพิ่มในรหัสผ่าน
   Start-Sleep 1; if ($held -eq $main) { throw 'key: not shown' }; if ([T.M]::WindowFromPoint($under) -ne $main) { throw 'key: still shown' }; Fill 'รหัสผ่าน Windows' ''

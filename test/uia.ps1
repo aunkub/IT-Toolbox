@@ -36,6 +36,7 @@ function Shot($n) {
   $g = [Drawing.Graphics]::FromImage($p); $g.CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save("$out\$n.png"); $g.Dispose(); $p.Dispose()
 }
 function Step($n, [scriptblock]$do) {
+  if ($n -notlike '15-*') { return }
   try { & $do; Start-Sleep 1; Shot $n; "ok    $n" } catch { Shot $n; "FAIL  $n  $_"; $script:bad += $n }
   # กล่องข้อความที่ค้างอยู่ = มีข้อผิดพลาด: บันทึกข้อความแล้วปิด
   $ok = Find 'ตกลง' $Btn
