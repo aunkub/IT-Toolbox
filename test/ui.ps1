@@ -99,6 +99,10 @@ Step '15-install' { # เครื่องที่ปิดอยู่ถู�
   $k = 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\ITTBExe'; if ((Get-ItemProperty $k).DisplayVersion -ne '1.0.0') { throw 'not installed' }
   Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ITTB Exe'; Shot '15-undo-list'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Shot '15-undo-ask'; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if (Test-Path $k) { throw 'still installed' }; $t = Text; if ($t -notcontains 'ย้อนกลับแล้ว' -or $t -contains 'ติดตั้งแล้ว') { throw "row: $($t -join ' | ')" }
 }
+Step '15-narrow' { # หน้าต่างแคบสุด: ช่องค้นหาต้องยังเห็นและกว้างพอ
+  $w = (Wins | Where-Object { $_.Current.Name -eq 'IT Toolbox' }).GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern); $r = (Wins)[0].Current.BoundingRectangle; $w.Resize(1000, 700); Start-Sleep 1; Shot '15-narrow-window'
+  $f = (Find 'ค้นหาในตาราง' $Edit).Current; $w.Resize($r.Width, $r.Height); Start-Sleep 1; if ($f.IsOffscreen -or $f.BoundingRectangle.Width -lt 200) { throw "search box $($f.BoundingRectangle)" }
+}
 Step '15-peek' { # กดปุ่มรูปตาค้าง ต้องมีหน้าต่างรหัสผ่านขึ้นใต้ช่อง ปล่อยแล้วต้องหาย
   Add-Type -Namespace T -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint f); [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);' -ReferencedAssemblies System.Drawing
   $app.Refresh(); $front = { [T.M]::SetWindowPos($app.MainWindowHandle, [IntPtr][int]$args[0], 0, 0, 0, 0, 3) | Out-Null }; & $front -1; [T.M]::keybd_event(27, 1, 0, [UIntPtr]::Zero); [T.M]::keybd_event(27, 1, 2, [UIntPtr]::Zero); Start-Sleep 1 # Windows 11 เปิด Start กับ Terminal บังอยู่

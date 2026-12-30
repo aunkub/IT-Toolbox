@@ -195,7 +195,8 @@ namespace ITToolbox
             var left = new WrapPanel(); left.Children.Add(_find); left.Children.Add(_count); left.Children.Add(_filters);
             var right = _right; foreach (var a in actions) right.Children.Add(a);
             right.VerticalAlignment = VerticalAlignment.Top; right.Children.Add(UI.Copy(() => Table == null ? "" : Util.Tsv(Table))); var ex = UI.Btn("ส่งออก", Export, "Ghost"); ex.ToolTip = "ส่งออกเฉพาะแถวที่แสดงอยู่ (หลังกรอง)"; ex.Margin = new Thickness(0); right.Children.Add(ex);
-            DockPanel.SetDock(right, Dock.Right); _bar.Children.Add(right); _bar.Children.Add(left); _note.Margin = new Thickness(16, 0, 12, 10); Note = ""; var head = new StackPanel(); head.Children.Add(_bar); head.Children.Add(_note); Children.Add(head);
+            DockPanel.SetDock(right, Dock.Right); _bar.Children.Add(right); _bar.Children.Add(left); _bar.SizeChanged += (o, e) => DockPanel.SetDock(right, _bar.ActualWidth < right.DesiredSize.Width + _find.Width ? Dock.Top : Dock.Right); // หน้าต่างแคบ: ปุ่มขึ้นบรรทัดบน ช่องค้นหาต้องไม่หาย
+ _note.Margin = new Thickness(16, 0, 12, 10); Note = ""; var head = new StackPanel(); head.Children.Add(_bar); head.Children.Add(_note); Children.Add(head);
 
             Grid = new DataGrid { AutoGenerateColumns = true, EnableRowVirtualization = true, ClipboardCopyMode = DataGridClipboardCopyMode.IncludeHeader };
             VirtualizingPanel.SetScrollUnit(Grid, ScrollUnit.Pixel);
