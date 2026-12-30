@@ -110,7 +110,8 @@ Step '15-peek' { # กดปุ่มรูปตาค้าง ต้องม
   [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ([int]($r.Right - $h * 0.35)), ([int]($r.Y + $h / 2)); Start-Sleep 1
   try { [T.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1; Shot '15-peek-held'; $held = [T.M]::WindowFromPoint($under) } finally { [T.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
   Start-Sleep 1; if ($held -eq $main) { throw 'not shown' }; if ([T.M]::WindowFromPoint($under) -ne $main) { throw 'still shown' }
-  try { 1..5 | ForEach-Object { [T.M]::keybd_event(32, 57, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100 }; Shot '15-peek-key'; $held = [T.M]::WindowFromPoint($under) } finally { [T.M]::keybd_event(32, 57, 2, [UIntPtr]::Zero) } # ในภาพต้องไม่มีช่องว่างเพิ่มในรหัสผ่าน
+  for ($n = 0; $n -lt 3 -and ($n -eq 0 -or $held -eq $main); $n++) { [T.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [T.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1 # หน้าต่างอื่นของเครื่องทดสอบแย่ง focus ได้ จึงคลิกปุ่มแล้วลองใหม่
+  try { 1..5 | ForEach-Object { [T.M]::keybd_event(32, 57, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100 }; Shot '15-peek-key'; $held = [T.M]::WindowFromPoint($under) } finally { [T.M]::keybd_event(32, 57, 2, [UIntPtr]::Zero) } } # ในภาพต้องไม่มีช่องว่างเพิ่มในรหัสผ่าน
   Start-Sleep 1; if ($held -eq $main) { throw 'key: not shown' }; if ([T.M]::WindowFromPoint($under) -ne $main) { throw 'key: still shown' }; Fill 'รหัสผ่าน Windows' ''; & $front -2
 }
 Step '15-account' { # ใส่บัญชีที่หน้าเดียว หน้าอื่นต้องเปลี่ยนตาม และ Windows กับ Linux ไม่ปนกัน

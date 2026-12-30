@@ -87,7 +87,7 @@ namespace ITToolbox
         static extern int WNetAddConnection2(ref NETRESOURCE r, string pass, string user, int flags);
         [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
         static extern int WNetCancelConnection2(string name, int flags, bool force);
-        static readonly HashSet<string> Opened = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // เครื่องที่โปรแกรมเปิด session ไว้เอง
+        static readonly Dictionary<string, string> Opened = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // เครื่องที่โปรแกรมเปิด session ไว้เอง → บัญชี
 
         /// <summary>ตัด session ที่โปรแกรมเปิดไว้ด้วยบัญชีก่อนหน้า ไม่แตะการเชื่อมต่อที่ผู้ใช้เปิดเอง</summary>
         bool Drop()
@@ -99,12 +99,17 @@ namespace ITToolbox
         /// <summary>เปิด session SMB ด้วยบัญชีที่กรอก เพื่อให้เข้า \\host\C$ ได้</summary>
         public void ConnectShare()
         {
-            bool own = User == ""; if (IsLocal || own && !Drop()) return; string user = own ? null : User, pass = own ? null : Pass; // เว้นว่าง = บัญชีที่เปิดโปรแกรม: ต่อเองเฉพาะเมื่อเพิ่งเลิกใช้บัญชีอื่น
+            if (IsLocal) return;
+            if (User == "") // เว้นว่าง = บัญชีที่เปิดโปรแกรม แต่ Windows ยังใช้ session ของบัญชีก่อนหน้าต่อแม้สั่งตัดแล้ว จึงต้องบอก ไม่ใช้บัญชีผิดเงียบๆ
+            {
+                string was; lock (Opened) Opened.TryGetValue(Host, out was); if (was == null || was.Equals(Environment.UserDomainName + "\\" + Environment.UserName, StringComparison.OrdinalIgnoreCase)) return;
+                throw new UserError($"{Host} ยังเชื่อมต่อด้วยบัญชี {was} ที่ใส่ไว้ก่อนหน้า: ใส่บัญชีที่ต้องการใช้ให้ชัดเจนแทนการเว้นว่าง");
+            }
             var r = new NETRESOURCE { Type = 0, Remote = @"\\" + Host + @"\IPC$" };
-            int e = WNetAddConnection2(ref r, pass, user, 0);
-            if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, pass, user, 0); // เปลี่ยนบัญชีจากครั้งก่อน
+            int e = WNetAddConnection2(ref r, Pass, User, 0);
+            if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, Pass, User, 0); // เปลี่ยนบัญชีจากครั้งก่อน
             if (e == 1219) return; // ผู้ใช้เปิด session กับเครื่องนี้ไว้เอง ใช้ต่อ
-            if (e == 0) lock (Opened) Opened.Add(Host);
+            if (e == 0) lock (Opened) Opened[Host] = User;
             if (e != 0) throw new UserError($"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""));
         }
     }

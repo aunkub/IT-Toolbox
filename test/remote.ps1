@@ -22,8 +22,7 @@ T 'share' { $t.ConnectShare(); $s = [ITToolbox.Disk]::Scan("$($t.Root)\lab", $x)
 T 'share follows the account' { # บัญชีที่ไม่ใช่ผู้ดูแลต้องไม่ได้ใช้ session ของบัญชีก่อนหน้า
   $o = New-Object ITToolbox.Target; $o.Host = $Computer; $o.Pass = $env:PW; $o.User = $User -replace 'labadmin', 'labother'
   $o.ConnectShare(); if ([IO.Directory]::Exists($t.Root)) { throw 'still the old account' }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back' }; 
-  $o.User = ''; try { $o.ConnectShare(); $s = 'connected' } catch { $s = $_.Exception.InnerException.Message }; $c = [Diagnostics.Stopwatch]::StartNew(); while ([IO.Directory]::Exists($t.Root) -and $c.Elapsed.TotalSeconds -lt 40) { Start-Sleep 1 }; $s += ", old access ended after $([int]$c.Elapsed.TotalSeconds) s"
-  if ($c.Elapsed.TotalSeconds -ge 40) { throw "blank kept the old account: $s" }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back after blank' }; $s
+  $o.User = ''; $said = ''; try { $o.ConnectShare() } catch { $said = $_.Exception.InnerException.Message }; if ($said -notlike '*ที่ใส่ไว้ก่อนหน้า*') { throw "blank: $said" }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back after blank' }
 }
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return }; throw "should fail: $part" }
 T 'send a folder' {
