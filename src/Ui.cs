@@ -57,6 +57,18 @@ namespace ITToolbox
         public object[] ConvertBack(object v, Type[] t, object p, CultureInfo c) => null;
     }
 
+    /// <summary>บัญชีชุดเดียวใช้ร่วมกันทุกหน้า แยก Windows กับ Linux: แก้ที่ช่องไหน ช่องอื่นเปลี่ยนตาม อยู่ในหน่วยความจำจนปิดโปรแกรมเท่านั้น</summary>
+    public static class Account
+    {
+        static readonly string[] Users = { "", "" }, Words = { "", "" }; static event Action Changed;
+        /// <summary>ผูกช่องคู่หนึ่ง คืนคำสั่งแสดงค่าใหม่ ไว้เรียกเมื่อ linux เปลี่ยน</summary>
+        public static Action Bind(TextBox u, PasswordBox p, Func<bool> linux)
+        {
+            int At() => linux() ? 1 : 0; void Show() { if (u.Text != Users[At()]) u.Text = Users[At()]; if (p.Password != Words[At()]) p.Password = Words[At()]; }
+            u.TextChanged += (o, e) => { Users[At()] = u.Text; Changed(); }; p.PasswordChanged += (o, e) => { Words[At()] = p.Password; Changed(); }; Changed += Show; Show(); return Show;
+        }
+    }
+
     public class EyeButton : Button
     {
         // ปุ่มอยู่ในช่องรหัสผ่าน: กด Spacebar ค้าง ต้องไม่กลายเป็นช่องว่างในรหัสผ่าน

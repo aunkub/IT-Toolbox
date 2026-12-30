@@ -42,7 +42,7 @@ namespace ITToolbox
             _cancel = UI.Btn("ยกเลิก", () => _cts?.Cancel(), "Ghost"); _cancel.Padding = new Thickness(12, 3, 12, 3); _cancel.Visibility = Visibility.Hidden;
 
             var root = new Grid(); root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) }); root.ColumnDefinitions.Add(new ColumnDefinition()); root.Children.Add(Side());
-            Os.SelectionChanged += (o, e) => { bool l = Linux; Host.Tag = l ? "IP หรือชื่อเครื่อง" : "เครื่องนี้"; User.Tag = l ? "root หรือผู้ใช้ sudo" : @"DOMAIN\admin"; Stale(); }; Host.TextChanged += (o, e) => Stale(); _stale.Visibility = Visibility.Collapsed;
+            var account = Account.Bind(User, Pass, () => Linux); Os.SelectionChanged += (o, e) => { account(); bool l = Linux; Host.Tag = l ? "IP หรือชื่อเครื่อง" : "เครื่องนี้"; User.Tag = l ? "root หรือผู้ใช้ sudo" : @"DOMAIN\admin"; Stale(); }; Host.TextChanged += (o, e) => Stale(); _stale.Visibility = Visibility.Collapsed;
             // ถามทีละเครื่อง: แผนภาพต่อหลายเครื่องพร้อมกัน
             Ssh.Confirm = (h, key) => { lock (Asking) return Dispatcher.Invoke(() => Dlg.Ask($"เชื่อมต่อ {h} ครั้งแรก", $"ลายนิ้วมือ (host key) ของเครื่องนี้คือ\n{key}\n\nเทียบให้ตรงได้โดยรันที่เครื่องนั้น\nssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\nโปรแกรมจะจำไว้ และหยุดทันทีถ้าครั้งหน้าไม่ตรง", "เชื่อถือและเชื่อมต่อ", "firewall", false)); };
             // ชั้น hero

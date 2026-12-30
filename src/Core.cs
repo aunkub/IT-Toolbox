@@ -62,14 +62,26 @@ namespace ITToolbox
         struct NETRESOURCE { public int Scope, Type, Display, Usage; public string Local, Remote, Comment, Provider; }
         [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
         static extern int WNetAddConnection2(ref NETRESOURCE r, string pass, string user, int flags);
+        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+        static extern int WNetCancelConnection2(string name, int flags, bool force);
+        static readonly HashSet<string> Opened = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // เครื่องที่โปรแกรมเปิด session ไว้เอง
+
+        /// <summary>ตัด session ที่โปรแกรมเปิดไว้ด้วยบัญชีก่อนหน้า ไม่แตะการเชื่อมต่อที่ผู้ใช้เปิดเอง</summary>
+        bool Drop()
+        {
+            lock (Opened) if (!Opened.Remove(Host)) return false;
+            foreach (var s in Enumerable.Range('A', 26).Select(c => (char)c + "$").Concat(new[] { "IPC$" })) WNetCancelConnection2($@"\\{Host}\{s}", 0, true); return true;
+        }
 
         /// <summary>เปิด session SMB ด้วยบัญชีที่กรอก เพื่อให้เข้า \\host\C$ ได้</summary>
         public void ConnectShare()
         {
-            if (IsLocal || User == "") return;
+            if (IsLocal) return; if (User == "") { Drop(); return; }
             var r = new NETRESOURCE { Type = 0, Remote = @"\\" + Host + @"\IPC$" };
             int e = WNetAddConnection2(ref r, Pass, User, 0);
-            if (e == 1219) return; // มี session เดิมกับเครื่องนี้อยู่แล้ว ใช้ต่อ
+            if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, Pass, User, 0); // เปลี่ยนบัญชีจากครั้งก่อน
+            if (e == 1219) return; // ผู้ใช้เปิด session กับเครื่องนี้ไว้เอง ใช้ต่อ
+            if (e == 0) lock (Opened) Opened.Add(Host);
             if (e != 0) throw new UserError($"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""));
         }
     }

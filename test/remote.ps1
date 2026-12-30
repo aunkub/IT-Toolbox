@@ -19,6 +19,10 @@ T 'event log' { # [NullString]: PowerShell แปลง $null เป็น "" �
 T 'firewall rules' { $r = [ITToolbox.Sys]::FirewallRules($t, [ITToolbox.Sys]::Firewall($t).Item1, $x); if ($r.Select("[ชื่อกฎ]='IT Toolbox remote'").Count -ne 4) { throw 'our 4 rules not listed' }; "$($r.Rows.Count) rules" }
 T 'compare services' { $g = ([ITToolbox.Sys]::Inventory | Where-Object Item1 -eq Services).Item2; $r = [ITToolbox.Sys]::CompareServices($g.Invoke((New-Object ITToolbox.Target)), $g.Invoke($t), 'container', 'host'); $r.Item2 }
 T 'share' { $t.ConnectShare(); $s = [ITToolbox.Disk]::Scan("$($t.Root)\lab", $x); if ($s.Files -ne 1) { throw "$($s.Files) files" }; $t.Root }
+T 'share follows the account' { # บัญชีที่ไม่ใช่ผู้ดูแลต้องไม่ได้ใช้ session ของบัญชีก่อนหน้า
+  $o = New-Object ITToolbox.Target; $o.Host = $Computer; $o.Pass = $env:PW; $o.User = $User -replace 'labadmin', 'labother'
+  $o.ConnectShare(); if (Test-Path $t.Root) { throw 'still the old account' }; $t.ConnectShare(); if (!(Test-Path $t.Root)) { throw 'not back' }; $o.User = ''; $o.ConnectShare(); if (Test-Path $t.Root) { throw 'blank kept the old account' }; $t.ConnectShare(); if (!(Test-Path $t.Root)) { throw 'not back after blank' }
+}
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return }; throw "should fail: $part" }
 T 'send a folder' {
   $null = New-Item -ItemType Directory -Force 'C:\src\งาน 1\ว่าง', 'C:\src\งาน 1\sub'; $b = New-Object byte[] 30000001; (New-Object Random 7).NextBytes($b); [IO.File]::WriteAllBytes('C:\src\งาน 1\sub\big.bin', $b); Set-Content 'C:\src\งาน 1\a.txt' 'new'

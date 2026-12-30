@@ -114,7 +114,7 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $pw = "Aa1!" + [guid]::NewGuid().ToString('N'); "::add-mask::$pw"; $env:PW = $pw
-          New-LocalUser labadmin -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Administrators labadmin
+          New-LocalUser labadmin -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Administrators labadmin; New-LocalUser labother -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
           Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1 -Type DWord
           Start-Service docker; for ($i = 0; $i -lt 30 -and !(Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4 -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 } # บางเครื่องของ GitHub ยังไม่เปิด docker
           $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'; docker pull -q $img
