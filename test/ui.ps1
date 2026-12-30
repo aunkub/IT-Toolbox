@@ -101,7 +101,7 @@ Step '15-install' { # เครื่องที่ปิดอยู่ถู�
 }
 Step '15-narrow' { # หน้าต่างแคบสุด: ช่องค้นหาต้องยังเห็นและกว้างพอ
   $w = (Wins | Where-Object { $_.Current.Name -eq 'IT Toolbox' }).GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern); $r = (Wins)[0].Current.BoundingRectangle; $w.Resize(1000, 700); Start-Sleep 1; Shot '15-narrow-window'
-  $f = (Find 'ค้นหาในตาราง' $Edit).Current; $w.Resize($r.Width, $r.Height); Start-Sleep 1; if ($f.IsOffscreen -or $f.BoundingRectangle.Width -lt 200) { throw "search box $($f.BoundingRectangle)" }
+  $f = (Find 'ค้นหาในตาราง' $Edit).Current; $off = $f.IsOffscreen; $box = $f.BoundingRectangle; $w.Resize($r.Width, $r.Height); Start-Sleep 1; if ($off -or $box.Width -lt 200) { throw "search box $box" }
 }
 Step '15-peek' { # กดปุ่มรูปตาค้าง ต้องมีหน้าต่างรหัสผ่านขึ้นใต้ช่อง ปล่อยแล้วต้องหาย
   Add-Type -Namespace T -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint f); [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);' -ReferencedAssemblies System.Drawing
