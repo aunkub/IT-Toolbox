@@ -46,6 +46,8 @@ namespace ITToolbox
         static readonly DataContractSerializer Xml = new DataContractSerializer(typeof(Later));
         [ThreadStatic] internal static string TestDir; static string Home => TestDir ?? Util.DataDir("Later"); string File1 => Path.Combine(Home, Id + ".xml");
         internal void Save() { var f = File1; using (var w = File.Create(f + ".new")) Xml.WriteObject(w, this); if (File.Exists(f)) File.Replace(f + ".new", f, null); else File.Move(f + ".new", f); }
+        /// <summary>ตั้งงานใหม่เสร็จ (เรียกจาก background thread): หน้าตั้งเวลาอาจเปิดรออยู่ก่อนแล้ว</summary>
+        internal static Action Added;
         void Drop() => File.Delete(File1);
         /// <summary>เรียงงานที่ใกล้ถึงเวลาก่อน แล้วจึงงานที่จบแล้ว ใหม่ไปเก่า; งานที่จบเกิน 30 วันเอาออก (ผลอยู่ในบันทึกการทำงานแล้ว)</summary>
         public static List<Later> All()
@@ -72,7 +74,7 @@ namespace ITToolbox
         string Start(Target t, When w, LinUpdates.Plan plan, Order o, Parcel files, Ctx x)
         {
             Host = t.IsLocal ? "" : t.Host; Linux = t.Linux; When = w; if (Linux) Stamp = plan.Stamp; string say = $"{What}: {Detail} · {w}";
-            try { Groups.Reach(t, 135); if (Linux) LinUpdates.Later(t, plan, w, x); else { o.From = w.From; o.Until = w.Until; o.Reboot = w.Reboot; Remote.Plan(t, Id, o, files, x); } Save(); }
+            try { Groups.Reach(t, 135); if (Linux) LinUpdates.Later(t, plan, w, x); else { o.From = w.From; o.Until = w.Until; o.Reboot = w.Reboot; Remote.Plan(t, Id, o, files, x); } Save(); Added?.Invoke(); }
             catch (Exception e) { Audit.Add("สร้างงานตั้งเวลา", t, say, e is OperationCanceledException ? Audit.Stop : Audit.Fail, e.Message); throw; }
             Audit.Add("สร้างงานตั้งเวลา", t, say, Audit.Ok); return "ตั้งเวลาแล้ว " + w;
         }

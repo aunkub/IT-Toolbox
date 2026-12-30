@@ -695,7 +695,7 @@ namespace ITToolbox
                 var l = all[(int)(long)(tv.Selected ?? throw new UserError("คลิกเลือกงานในตารางก่อน"))["_i"]]; var t = At(l); if (l.Over) { l.Cancel(t, new Ctx()); Show(); return; } if (l.Linux && t.User == "") throw new UserError("ใส่บัญชีและรหัสผ่าน Linux ก่อน");
                 if (Dlg.Ask("ยกเลิกงานนี้?", $"{t.Label}\n{l.What}: {l.Detail}\n{l.When}\n\nงานและไฟล์ที่ส่งไปเตรียมไว้จะถูกลบออกจากเครื่องนั้น", "ยกเลิกงาน", "sched")) s.Run("ยกเลิกงานตั้งเวลา", x => { l.Cancel(t, x); return 0; }, _ => Show());
             });
-            tv = new TableView("sched", "", UI.Btn("ยกเลิกหรือเอาออก", Cancel, "Danger")) { Title = "remote-schedule" };
+            tv = new TableView("sched", "", UI.Btn("ยกเลิกหรือเอาออก", Cancel, "Danger")) { Title = "remote-schedule" }; Later.Added = () => s.Dispatcher.BeginInvoke(new Action(Show));
             return (UI.Rows((UI.Card(UI.Bar(UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ดึงผล", () => Fetch(false)))), false), (TableCard(tv), true)), () => Fetch(true));
         }
 

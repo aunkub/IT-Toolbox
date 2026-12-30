@@ -121,8 +121,9 @@ Step '15-account' { # ใส่บัญชีที่หน้าเดีย�
 }
 Step '15-later' { # ตั้งเวลาที่เครื่องนี้เองผ่านหน้ากลุ่ม แล้วยกเลิกจากหน้าตั้งเวลา; ต้องไม่ติดตั้งอะไร
   Tick $env:COMPUTERNAME; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'ไฟล์ติดตั้ง' 'C:\lab\ittb-app.exe'; Fill 'คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)' '/S'; Choose 'ทำเมื่อ' 'ตามเวลาที่กำหนด'; Start-Sleep 1; Fill 'เริ่มได้ตั้งแต่' "$((Get-Date).AddDays(1).ToString('yyyy-MM-dd')) 22:00"; Shot '15-later-ask'
-  Press 'ตรวจก่อนติดตั้ง'; Await 'ตั้งเวลา'; Start-Sleep 1; Shot '15-later-check'; Press 'ตั้งเวลา'; Start-Sleep 2; Idle 90; Start-Sleep 1; $t = Text; if ($t -notcontains 'ตั้งเวลาครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'
-  Page 'ตั้งเวลา'; Page 'เครื่องอื่น'; Start-Sleep 1; Shot '15-later-list'; if ((Text) -notcontains 'รอเวลา') { throw "list: $((Text) -join ' | ')" }; if (!(Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*')) { throw 'no task' }
+  Press 'ตรวจก่อนติดตั้ง'; Await 'ตั้งเวลา'; Start-Sleep 1; Shot '15-later-check'; Press 'ตั้งเวลา'; Start-Sleep -Milliseconds 300; Page 'ตั้งเวลา'; $early = (Text) -notcontains 'รอเวลา'; Idle 90; Start-Sleep 1; $t = Text; if ($t -notcontains 'ตั้งเวลาครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'
+  Start-Sleep 1; "      page was open before the job: $early"; Shot '15-later-list' # เปิดหน้านี้ก่อนตั้งเสร็จ งานต้องขึ้นเอง
+  if ((Text) -notcontains 'รอเวลา') { throw "list: $((Text) -join ' | ')" }; if (!(Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*')) { throw 'no task' }
   $row = Find 'รอเวลา' ([Windows.Automation.ControlType]::Text); $p = [Windows.Automation.TreeWalker]::ControlViewWalker; while ($row -and $row.Current.ControlType -ne [Windows.Automation.ControlType]::DataItem) { $row = $p.GetParent($row) }; $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
   Press 'ยกเลิกหรือเอาออก'; Start-Sleep 1; Press 'ยกเลิกงาน'; Start-Sleep 2; Idle; Start-Sleep 1; if ((Text) -contains 'รอเวลา') { throw 'still listed' }; if (Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*') { throw 'task left' }; if (Test-Path 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\ITTBExe') { throw 'installed too early' }
 }
