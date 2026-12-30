@@ -16,7 +16,7 @@ Step '03-flow' { Page 'แผนภาพเชื่อมต่อ'; Fill 'IP 
 Step '04-tracert' { Page 'ทดสอบเครือข่าย'; Fill 'ปลายทาง' '127.0.0.1'; Press 'Tracert'; Idle; Press 'IP Config'; Idle }
 Step '05-ports-used' { Page 'พอร์ต'; Press 'ดูพอร์ตที่ใช้งานในเครื่อง'; Idle }
 Step '06-inventory' { Page 'Inventory'; Press 'อ่านข้อมูล'; Idle }
-$n = 0; foreach ($t in 'เครือข่าย', 'โปรแกรมที่ทำงาน', 'ไดรฟ์', 'Services') { $n++; Step "06-inventory-$n" { $r = Find $t $Radio; if ($r) { $r.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() } else { Press $t }; Idle } }
+$n = 0; foreach ($t in 'เครือข่าย', 'โปรแกรมที่ทำงาน', 'ไดรฟ์', 'Services') { $n++; Step "06-inventory-$n" { Page $t; Idle } }
 Step '06-services-running' {
   $c = Find 'กรอง สถานะ' ([Windows.Automation.ControlType]::ComboBox); $x = $c.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern); $x.Expand(); Start-Sleep 1
   $i = $c.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like 'Running*' }; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $x.Collapse(); Start-Sleep 1
@@ -120,9 +120,10 @@ Step '15-account' { # ใส่บัญชีที่หน้าเดีย�
   Page 'ตั้งเวลา'; Page 'เครื่องอื่น'; Start-Sleep 1; User 'บัญชี Windows' 'LAB\two'; User 'บัญชี Linux' 'root'; Shot '15-account-later'; Fill 'บัญชี Windows' ''; Fill 'บัญชี Linux' ''; Page 'กลุ่มเครื่อง'; User 'บัญชี Windows' ''; User 'บัญชี Linux' ''
 }
 Step '15-later' { # ตั้งเวลาที่เครื่องนี้เองผ่านหน้ากลุ่ม แล้วยกเลิกจากหน้าตั้งเวลา; ต้องไม่ติดตั้งอะไร
-  Tick $env:COMPUTERNAME; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'ไฟล์ติดตั้ง' 'C:\lab\ittb-app.exe'; Fill 'คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)' '/S'; Choose 'ทำเมื่อ' 'ตามเวลาที่กำหนด'; Start-Sleep 1; Fill 'เริ่มได้ตั้งแต่' "$((Get-Date).AddDays(1).ToString('yyyy-MM-dd')) 22:00"; Shot '15-later-ask'
+  Tick $env:COMPUTERNAME; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Copy-Item C:\lab\ittb-app.exe C:\lab\ittb-slow.exe; $f = [IO.File]::OpenWrite('C:\lab\ittb-slow.exe'); $f.SetLength(2GB); $f.Close() # ไฟล์ใหญ่: การตั้งเวลาต้องนานพอให้เปิดอีกหน้าก่อนเสร็จ
+  Fill 'ไฟล์ติดตั้ง' 'C:\lab\ittb-slow.exe'; Fill 'คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)' '/S'; Choose 'ทำเมื่อ' 'ตามเวลาที่กำหนด'; Start-Sleep 1; Fill 'เริ่มได้ตั้งแต่' "$((Get-Date).AddDays(1).ToString('yyyy-MM-dd')) 22:00"; Shot '15-later-ask'
   Press 'ตรวจก่อนติดตั้ง'; Await 'ตั้งเวลา'; Start-Sleep 1; Shot '15-later-check'; Press 'ตั้งเวลา'; Start-Sleep -Milliseconds 300; Page 'ตั้งเวลา'; $early = (Text) -notcontains 'รอเวลา'; Idle 90; Start-Sleep 1; $t = Text; if ($t -notcontains 'ตั้งเวลาครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'
-  Start-Sleep 1; "      page was open before the job: $early"; Shot '15-later-list' # เปิดหน้านี้ก่อนตั้งเสร็จ งานต้องขึ้นเอง
+  Start-Sleep 1; if (!$early) { throw 'the job was saved before the page was open' }; Shot '15-later-list' # เปิดหน้านี้ก่อนตั้งเสร็จ งานต้องขึ้นเอง
   if ((Text) -notcontains 'รอเวลา') { throw "list: $((Text) -join ' | ')" }; if (!(Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*')) { throw 'no task' }
   $row = Find 'รอเวลา' ([Windows.Automation.ControlType]::Text); $p = [Windows.Automation.TreeWalker]::ControlViewWalker; while ($row -and $row.Current.ControlType -ne [Windows.Automation.ControlType]::DataItem) { $row = $p.GetParent($row) }; $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
   Press 'ยกเลิกหรือเอาออก'; Start-Sleep 1; Press 'ยกเลิกงาน'; Start-Sleep 2; Idle; Start-Sleep 1; if ((Text) -contains 'รอเวลา') { throw 'still listed' }; if (Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*') { throw 'task left' }; if (Test-Path 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\ITTBExe') { throw 'installed too early' }
