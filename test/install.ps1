@@ -28,6 +28,16 @@ T 'exe: failures are told apart' { Fails 'ตัวติดตั้งแจ�
 T 'no old installer: only removing is offered' { $null = Go (Pkg 'exe1.exe' '/S'); $null = Go (Pkg 'exe2.exe' '/S'); Remove-Item "$env:ProgramData\ITToolbox\Packages\files\*" -Recurse; Fails 'ทำได้เฉพาะถอนออก' { Back 'ITTB Exe' }; Eq (Ver 'ITTB Exe') '2.0.0' 'untouched'; $r = Back 'ITTB Exe' $true; Eq (Ver 'ITTB Exe') '' 'removed'; $r }
 T 'folder with companion files' { $p = [ITToolbox.Package]::Read('C:\w\pkg\app1.msi', $true, '', $x); if ($p.Files.Files.Count -lt 5) { throw "$($p.Files.Files.Count) files" }; $null = Go $p; Eq (Ver 'ITTB App') '1.0.0' 'version'; Back 'ITTB App' }
 T 'stops after too many failures' { $on = 1..8 | ForEach-Object { At "192.0.2.$_" }; $r = Go (Pkg 'exe1.exe' '/S') $on 1; $not = @($r | Where-Object { $_.Item2.Message -like 'ยังไม่ได้ทำ*' }).Count; if ($not -lt 3 -or $not -gt 7) { throw "$not not started" }; "$not of 8 not started" }
+T 'a wrong domain password is tried once, not on every machine' { # บัญชีของเครื่องนี้แทนบัญชีโดเมน เพราะเครื่องทดสอบไม่มีโดเมน
+  $pw = 'Aa1!' + [guid]::NewGuid().ToString('N'); $null = New-LocalUser labdom -Password (ConvertTo-SecureString $pw -AsPlainText -Force); [ITToolbox.Target]::Home = $env:COMPUTERNAME
+  function Try1($user, $pass) { $on = [ITToolbox.Target[]]@(1..6 | ForEach-Object { $o = At "192.0.2.$_"; $o.User = $user; $o.Pass = $pass; $o }); @((Go (Pkg 'exe1.exe' '/S') $on 0) | ForEach-Object { $_.Item2.Message }) }
+  function Wrong { ([adsi]"WinNT://$env:COMPUTERNAME/labdom,user").BadPasswordAttempts.Value }
+  try {
+    $m = Try1 "$env:COMPUTERNAME\labdom" 'wrong'; if (@($m -like 'โดเมนไม่รับชื่อผู้ใช้*1326*').Count -ne 6) { throw "$m" }; Eq (Wrong) 1 'attempts'
+    $m = Try1 "$env:COMPUTERNAME\labdom" $pw; if (@($m -like 'ติดต่อไม่ได้*').Count -ne 6) { throw "$m" }; $m = Try1 'ELSEWHERE\labdom' 'wrong'; if (@($m -like 'ติดต่อไม่ได้*').Count -ne 6) { throw "other domain: $m" }
+    Disable-LocalUser labdom; $m = Try1 "$env:COMPUTERNAME\labdom" $pw; if ($m[0] -notlike '*1331*') { throw $m[0] }
+  } finally { [ITToolbox.Target]::Home = $null; Remove-LocalUser labdom }; 'one attempt for 6 machines'
+}
 T 'signatures' {
   $p = [ITToolbox.Package]::Read('C:\w\pkg\signed.exe', $false, '/x', $x); if (!$p.Trusted -or $p.Signer -ne 'ลงลายเซ็นโดย .NET (ตรวจแล้วถูกต้อง)') { throw $p.Signer }
   $b = [IO.File]::ReadAllBytes('C:\w\pkg\signed.exe'); $b[$b.Length / 2] = $b[$b.Length / 2] -bxor 255; [IO.File]::WriteAllBytes('C:\w\changed.exe', $b); Fails 'ถูกแก้ไขหลังจาก' { [ITToolbox.Package]::Read('C:\w\changed.exe', $false, '/x', $x) }; $p.Signer

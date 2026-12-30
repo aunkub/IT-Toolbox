@@ -58,6 +58,29 @@ namespace ITToolbox
         // shortcut: เครื่องปลายทางถือว่า Windows อยู่ที่ C$, เพิ่มช่องเลือกไดรฟ์ถ้ามีเครื่องที่ลงไดรฟ์อื่น
         public string Root => IsLocal ? Path.GetPathRoot(Environment.SystemDirectory).TrimEnd('\\') : @"\\" + Host + @"\C$";
 
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LogonUser(string user, string domain, string pass, int type, int provider, out IntPtr token);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetGetJoinInformation(string server, out IntPtr name, out int status);
+        [DllImport("netapi32.dll")] static extern int NetApiBufferFree(IntPtr p);
+        /// <summary>โดเมนที่เครื่องนี้เป็นสมาชิก ("" = ไม่ได้อยู่ในโดเมน); การทดสอบกำหนดเองได้</summary>
+        public static string Home;
+        static string Joined()
+        {
+            if (Home != null) return Home; if (NetGetJoinInformation(null, out var p, out int kind) != 0) return "";
+            try { return kind == 3 ? Marshal.PtrToStringUni(p) : ""; } finally { NetApiBufferFree(p); } // 3 = NetSetupDomainName
+        }
+
+        /// <summary>ถามโดเมนครั้งเดียวก่อนไปหลายเครื่อง: รหัสผิดต้องไม่ถูกลองซ้ำทุกเครื่องจนบัญชีถูกล็อก; คืนเหตุผลที่ใช้ไม่ได้ หรือ null เมื่อผ่านหรือตรวจจากเครื่องนี้ไม่ได้</summary>
+        // shortcut: เฉพาะโดเมนของเครื่องนี้ (โดเมนที่ไม่รู้จัก Windows ตอบว่ารหัสผิดเหมือนกัน), เพิ่มโดเมนที่ trust กันเมื่อมีคนใช้ข้ามโดเมน
+        public string Refused()
+        {
+            if (Linux) return null; int cut = User.IndexOf('\\'), at = User.LastIndexOf('@'); string dom = cut > 0 ? User.Substring(0, cut) : at > 0 ? User.Substring(at + 1) : "", home = dom == "" ? "" : Joined();
+            if (home == "" || !new[] { home, IPGlobalProperties.GetIPGlobalProperties().DomainName }.Contains(dom, StringComparer.OrdinalIgnoreCase)) return null;
+            if (LogonUser(cut > 0 ? User.Substring(cut + 1) : User, cut > 0 ? dom : null, Pass, 3, 0, out var token)) { CloseHandle(token); return null; } // 3 = network: ไม่เก็บบัญชีไว้ในเครื่อง
+            int e = Marshal.GetLastWin32Error(); string why = e == 1326 ? "ชื่อหรือรหัสผ่านไม่ถูก กดปุ่มรูปตาตรวจรหัสแล้วลองใหม่" : e == 1909 ? "บัญชีถูกล็อกอยู่" : e == 1330 || e == 1907 ? "รหัสผ่านหมดอายุหรือต้องเปลี่ยนก่อน" : e == 1331 ? "บัญชีถูกปิดใช้งาน" : e == 1793 ? "บัญชีหมดอายุ" : e == 1328 ? "อยู่นอกเวลาที่อนุญาตให้ใช้บัญชีนี้" : null;
+            return why == null ? null : $"โดเมนไม่รับชื่อผู้ใช้ {User}: {why} (รหัส {e}) · ยังไม่ได้ลองที่เครื่องนี้";
+        }
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct NETRESOURCE { public int Scope, Type, Display, Usage; public string Local, Remote, Comment, Provider; }
         [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
@@ -76,10 +99,10 @@ namespace ITToolbox
         /// <summary>เปิด session SMB ด้วยบัญชีที่กรอก เพื่อให้เข้า \\host\C$ ได้</summary>
         public void ConnectShare()
         {
-            if (IsLocal) return; if (User == "") { Drop(); return; }
+            bool own = User == ""; if (IsLocal || own && !Drop()) return; string user = own ? null : User, pass = own ? null : Pass; // เว้นว่าง = บัญชีที่เปิดโปรแกรม: ต่อเองเฉพาะเมื่อเพิ่งเลิกใช้บัญชีอื่น
             var r = new NETRESOURCE { Type = 0, Remote = @"\\" + Host + @"\IPC$" };
-            int e = WNetAddConnection2(ref r, Pass, User, 0);
-            if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, Pass, User, 0); // เปลี่ยนบัญชีจากครั้งก่อน
+            int e = WNetAddConnection2(ref r, pass, user, 0);
+            if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, pass, user, 0); // เปลี่ยนบัญชีจากครั้งก่อน
             if (e == 1219) return; // ผู้ใช้เปิด session กับเครื่องนี้ไว้เอง ใช้ต่อ
             if (e == 0) lock (Opened) Opened.Add(Host);
             if (e != 0) throw new UserError($"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""));

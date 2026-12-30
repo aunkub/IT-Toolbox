@@ -49,10 +49,11 @@ namespace ITToolbox
         /// <summary>ทำพร้อมกันหลายเครื่อง เครื่องที่ไม่สำเร็จไม่ทำให้เครื่องอื่นหยุด; error = null คือสำเร็จ</summary>
         public static (T value, Exception error)[] Each<T>(IList<Target> on, int together, Func<Target, T> work, Ctx x)
         {
-            var r = new (T, Exception)[on.Count]; int done = 0;
+            var r = new (T, Exception)[on.Count]; int done = 0; var no = new Dictionary<(string, string), string>();
+            foreach (var t in on) if (!t.IsLocal && !t.Linux && !no.ContainsKey((t.User, t.Pass))) no[(t.User, t.Pass)] = t.Refused();
             Parallel.For(0, on.Count, new ParallelOptions { MaxDegreeOfParallelism = together }, i =>
             {
-                try { x.Check(); r[i] = (work(on[i]), null); }
+                try { x.Check(); if (!on[i].IsLocal && !on[i].Linux && no[(on[i].User, on[i].Pass)] is string why) throw new UserError(why); r[i] = (work(on[i]), null); }
                 catch (OperationCanceledException e) { r[i] = (default, x.Ct.IsCancellationRequested ? (Exception)e : new UserError("ยังไม่ได้ยืนยันลายนิ้วมือของเครื่องนี้")); }
                 catch (Exception e) { r[i] = (default, e); }
                 x.Say($"เสร็จ {Interlocked.Increment(ref done)} จาก {on.Count} เครื่อง");
