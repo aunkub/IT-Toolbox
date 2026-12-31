@@ -59,7 +59,7 @@ namespace ITToolbox
                 Directory.CreateDirectory(path); var f = Path.Combine(path, ".ittb-" + Guid.NewGuid().ToString("N"));
                 try { File.WriteAllText(f, "x"); if (File.ReadAllText(f) != "x") throw new IOException("อ่านกลับมาไม่ตรง"); } finally { File.Delete(f); }
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new UserError($"ใช้ {path} เป็นคลังไม่ได้: {e.Message.Trim()}" + (path[1] == '\\' ? $"\nบัญชีที่เปิดโปรแกรมนี้ ({Environment.UserDomainName}\\{Environment.UserName}) ต้องมีสิทธิ์เขียน ทั้งที่ตัวแชร์และที่โฟลเดอร์" : "")); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new UserError($"ใช้ {path} เป็นคลังไม่ได้: {e.Message.Trim()}" + (path[1] == '\\' ? $"\nบัญชีที่เปิดโปรแกรมนี้ ({Environment.UserDomainName}\\{Environment.UserName}) ต้องมีสิทธิ์เขียน ทั้งที่ตัวแชร์และที่โฟลเดอร์\nถ้าต้องใช้บัญชีอื่น เปิดแชร์นี้ใน File Explorer แล้วติ๊กจำรหัสผ่านไว้ก่อน" : "")); }
             return path;
         }
         /// <summary>เปลี่ยนที่เก็บ; move = ย้ายไฟล์เดิมตามไป ทีละรายการ: คัดลอก ตรวจ แล้วจึงลบต้นทาง</summary>
