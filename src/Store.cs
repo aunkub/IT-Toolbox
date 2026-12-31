@@ -162,19 +162,20 @@ namespace ITToolbox
         /// <summary>ตัวที่ควรเก็บ: ล่าสุดของแต่ละชนิด; .NET ที่ออกพร้อมกันหลายชุด ใช้ชุดที่รวมหลายเวอร์ชันที่สุด</summary>
         public static List<Stock> Newest(List<Stock> found) => found.GroupBy(s => (s.Win, s.Arch, s.Kind)).Select(g => { var month = g.Max(s => s.Month); var l = g.Where(s => s.Month == month); return g.Key.Kind == Net ? l.OrderByDescending(s => Regex.Matches(Regex.Match(s.Title, @"\.NET Framework (.*?) for ").Value, @"\d\.\d").Count).First() : l.OrderByDescending(Age).First(); }).ToList();
 
+        /// <summary>sha = SHA-256 หรือ SHA-1 เมื่อ Microsoft ไม่ให้ SHA-256 (Windows Server 2016 ถึง 2022 และ Windows 10)</summary>
         static List<(string url, string sha)> Links(string id)
         {
             var html = Page(Home + "DownloadDialog.aspx", "updateIDs=" + Uri.EscapeDataString($"[{{\"size\":0,\"languages\":\"\",\"uidInfo\":\"{id}\",\"updateID\":\"{id}\"}}]"));
             string Of(string n, string what) => Regex.Match(html, $@"downloadInformation\[0\]\.files\[{n}\]\.{what} = '([^']*)'").Groups[1].Value;
-            return Regex.Matches(html, @"downloadInformation\[0\]\.files\[(\d+)\]\.url = '([^']*)'").Cast<Match>().Select(m => (m.Groups[2].Value, Of(m.Groups[1].Value, "sha256"))).Where(f => IsName(f.Item1.Split('/').Last())).ToList();
+            return Regex.Matches(html, @"downloadInformation\[0\]\.files\[(\d+)\]\.url = '([^']*)'").Cast<Match>().Select(m => (m.Groups[2].Value, Of(m.Groups[1].Value, "sha256") is var h && h != "" ? h : Of(m.Groups[1].Value, "digest"))).Where(f => IsName(f.Item1.Split('/').Last())).ToList();
         }
-        /// <summary>คัดลอกพร้อมคำนวณ SHA-256 (base64 แบบที่ Microsoft ใช้) แล้วเทียบ; คืนค่าที่ได้</summary>
+        /// <summary>คัดลอกพร้อมคำนวณ SHA-256 (base64 แบบที่ Microsoft ใช้) แล้วเทียบ; คืน SHA-256; sha ที่ยาว 28 ตัวคือ SHA-1</summary>
         static string Save(Stream from, string to, string sha, string what, long size, Ctx x)
         {
-            using (var h = SHA256.Create()) using (var o = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var h = SHA256.Create()) using (var h1 = SHA1.Create()) using (var o = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                var b = new byte[1 << 20]; long done = 0; for (int n; (n = from.Read(b, 0, b.Length)) > 0;) { x.Check(); o.Write(b, 0, n); h.TransformBlock(b, 0, n, null, 0); done += n; x.Say($"{what} · {Util.Size(done)}" + (size > 0 ? $" จาก {Util.Size(size)}" : "")); }
-                h.TransformFinalBlock(b, 0, 0); o.Flush(true); var got = Convert.ToBase64String(h.Hash); if (sha != "" && got != sha) throw new UserError($"{Path.GetFileName(to)} ไม่ตรงกับต้นฉบับ อาจเสียระหว่างทาง ลองใหม่อีกครั้ง"); return got;
+                var b = new byte[1 << 20]; long done = 0; for (int n; (n = from.Read(b, 0, b.Length)) > 0;) { x.Check(); o.Write(b, 0, n); h.TransformBlock(b, 0, n, null, 0); h1.TransformBlock(b, 0, n, null, 0); done += n; x.Say($"{what} · {Util.Size(done)}" + (size > 0 ? $" จาก {Util.Size(size)}" : "")); }
+                h.TransformFinalBlock(b, 0, 0); h1.TransformFinalBlock(b, 0, 0); o.Flush(true); var got = Convert.ToBase64String(h.Hash); if (sha != "" && sha != (sha.Length == 28 ? Convert.ToBase64String(h1.Hash) : got)) throw new UserError($"{Path.GetFileName(to)} ไม่ตรงกับต้นฉบับ อาจเสียระหว่างทาง ลองใหม่อีกครั้ง"); return got;
             }
         }
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool CreateHardLink(string to, string from, IntPtr zero);
@@ -187,7 +188,8 @@ namespace ITToolbox
                 foreach (var (url, sha) in links) // shortcut: หลุดกลางไฟล์ต้องเริ่มไฟล์นั้นใหม่, ต่อจากเดิมด้วย Range เมื่อมีคนใช้เน็ตช้ากับไฟล์หลาย GB
                     try
                     {
-                        var name = url.Split('/').Last(); var same = have.FirstOrDefault(h => h.f.Name == name && h.f.Sha == sha); if (same.f != null && CreateHardLink(Path.Combine(tmp, name), same.file, IntPtr.Zero)) { s.Files.Add(same.f); continue; }
+                        var name = url.Split('/').Last(); var same = have.FirstOrDefault(h => h.f.Name == name); // ชื่อไฟล์ของ Microsoft มีรหัสของเนื้อหาอยู่แล้ว
+                        if (same.f != null && CreateHardLink(Path.Combine(tmp, name), same.file, IntPtr.Zero)) { s.Files.Add(same.f); continue; }
                         using (var a = Ask(url).GetResponse()) using (var i = a.GetResponseStream()) s.Files.Add(new Msu { Name = name, Size = a.ContentLength, Sha = Save(i, Path.Combine(tmp, name), sha, $"ดาวน์โหลด {s.Kb} ({s.Win})", a.ContentLength, x) });
                     }
                     catch (WebException e) { throw Web(e); }
@@ -208,13 +210,20 @@ namespace ITToolbox
         {
             var (state, by) = Package.Signature(file, x); if (state == "" || state == "?") throw new UserError($"อ่าน {file} เพื่อตรวจลายเซ็นไม่ได้ ถ้าคลังอยู่ในแชร์ ตรวจว่ายังเข้าแชร์ได้"); if (state != "Valid" || !Regex.IsMatch(by, @"(^|, )O=Microsoft Corporation(,|$)")) throw new UserError($"{Path.GetFileName(file)} ไม่มีลายเซ็นที่ถูกต้องของ Microsoft จึงไม่ใช้ไฟล์นี้ ({state})");
         }
-        /// <summary>ชื่อ เวอร์ชัน และสถาปัตยกรรม จาก .xml ในไฟล์; ไฟล์ของ Windows 11 24H2 ขึ้นไปเป็นอีกรูปแบบ อ่านแบบนี้ไม่ได้ จึงว่าง</summary>
+        /// <summary>ชื่อ เวอร์ชัน และสถาปัตยกรรม จาก .xml ในไฟล์; รายเดือนของ Server 2019, 2022 และ Windows 10 บอกไว้ใน WSUSSCAN.cab แทน; ไฟล์ของ Windows 11 24H2 ขึ้นไปเป็นอีกรูปแบบ อ่านแบบนี้ไม่ได้ จึงว่าง</summary>
         internal static (string pack, string version, string arch) Identity(string file, Ctx x)
         {
             var dir = Path.Combine(Util.DataDir("Store"), "x-" + Guid.NewGuid().ToString("N"));
             try
             {
-                Directory.CreateDirectory(dir); var name = Updates.Tool("expand.exe", $"-D \"{file}\"", x).lines.Select(l => Regex.Match(l, @"([\w.\-]+)\.xml\s*$").Groups[1].Value).FirstOrDefault(n => n != "" && !n.EndsWith("_uup", StringComparison.OrdinalIgnoreCase)); if (name == null) return ("", "", "");
+                Directory.CreateDirectory(dir); var list = Updates.Tool("expand.exe", $"-D \"{file}\"", x).lines; var name = list.Select(l => Regex.Match(l, @"([\w.\-]+)\.xml\s*$").Groups[1].Value).FirstOrDefault(n => n != "" && !n.EndsWith("_uup", StringComparison.OrdinalIgnoreCase));
+                if (name == null)
+                {
+                    if (!list.Any(l => l.TrimEnd().EndsWith("WSUSSCAN.cab", StringComparison.OrdinalIgnoreCase))) return ("", "", ""); string a = Path.Combine(dir, "a"), b = Path.Combine(dir, "b"); Directory.CreateDirectory(a); Directory.CreateDirectory(b);
+                    Updates.Tool("expand.exe", $"-F:WSUSSCAN.cab \"{file}\" \"{dir}\"", x); Updates.Tool("expand.exe", $"\"{Path.Combine(dir, "WSUSSCAN.cab")}\" -F:* \"{a}\"", x); foreach (var cab in Directory.GetFiles(a, "*.cab")) Updates.Tool("expand.exe", $"\"{cab}\" -F:* \"{b}\"", x);
+                    var core = Path.Combine(b, "core"); if (Directory.Exists(core)) foreach (var c in Directory.EnumerateFiles(core)) { var m = Regex.Match(File.ReadAllText(c), @"<assemblyIdentity name=""(Package_for_RollupFix)"" version=""([\d.]+)"" processorArchitecture=""(\w+)"""); if (m.Success) return (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value); }
+                    return ("", "", "");
+                }
                 Updates.Tool("expand.exe", $"\"-F:{name}.xml\" \"{file}\" \"{dir}\"", x); var f = Path.Combine(dir, name + ".xml"); if (!File.Exists(f)) return ("", "", "");
                 var id = Regex.Match(File.ReadAllText(f), "<assemblyIdentity[^>]*>").Value; string A(string a) => Regex.Match(id, $@"\b{a}=""([^""]*)""").Groups[1].Value; return (A("name"), A("version"), A("processorArchitecture"));
             }
@@ -234,12 +243,12 @@ namespace ITToolbox
 
         // ---------- เทียบกับเครื่องปลายทาง ----------
         const string Cbs = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing";
-        public class Machine { public int Build, Rev, Net; public string Win = "", Arch = ""; public bool Pending; public List<string> Packs = new List<string>(); }
+        public class Machine { public int Build, Rev, Net; public string Win = "", Arch = ""; public bool Pending; public List<string> Packs = new List<string>(), Kbs = new List<string>(); }
         public static Machine Look(Target t)
         {
             const string cv = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"; var g = new Reg(t); var m = new Machine { Rev = (int)(g.Dword(cv, "UBR") ?? 0), Net = (int)(g.Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) }; int.TryParse(g.Str(cv, "CurrentBuildNumber"), out m.Build);
             m.Win = WinOf(m.Build, g.Str(cv, "InstallationType") != "Client"); m.Arch = g.Str(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE") == "ARM64" ? "arm64" : "x64"; if (m.Win == "") throw new UserError($"คลังยังไม่รองรับ Windows build {m.Build}");
-            m.Pending = g.Keys(Cbs).Contains("RebootPending"); m.Packs = g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_(DotNet|ServicingStack)") && g.Dword(Cbs + @"\Packages\" + k, "CurrentState") >= 96).ToList(); return m; // 96 = รอรีสตาร์ต, 112 = ติดตั้งแล้ว
+            m.Pending = g.Keys(Cbs).Contains("RebootPending"); m.Packs = g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_(DotNet|ServicingStack)") && g.Dword(Cbs + @"\Packages\" + k, "CurrentState") >= 96).ToList(); m.Kbs = Wmi.Q(t, "SELECT HotFixID FROM Win32_QuickFixEngineering").Select(q => Wmi.S(q, "HotFixID")).ToList(); return m; // 96 = รอรีสตาร์ต, 112 = ติดตั้งแล้ว; Kbs ใช้เมื่อไม่รู้ build ของไฟล์
         }
         /// <summary>เครื่องนี้ยังไม่มีไฟล์นี้หรือตัวใหม่กว่า</summary>
         static bool Lacks(Machine m, Msu f)
@@ -247,7 +256,7 @@ namespace ITToolbox
             if (Has(f.Name, "-ndp481") && m.Net < 533320 || Has(f.Name, "-ndp48_") && (m.Net < 528040 || m.Net >= 533320) || f.Pack.Contains("DotNet") && !Has(f.Name, "-ndp") && m.Net >= 528040) return false; // .NET คนละเวอร์ชันกับที่เครื่องมี; ไม่มี -ndp = 4.7.2 ที่มากับ Server 2019
             if (!Version.TryParse(f.Version, out var want)) return true; return !m.Packs.Any(p => p.Split('~') is var i && i.Length == 5 && i[0].Equals(f.Pack, StringComparison.OrdinalIgnoreCase) && Version.TryParse(i[4], out var have) && have >= want);
         }
-        public static List<Stock> Need(Machine m, List<Stock> all) => all.Where(s => s.Win == m.Win && s.Arch == m.Arch && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 || m.Rev < s.Rev : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
+        public static List<Stock> Need(Machine m, List<Stock> all) => all.Where(s => s.Win == m.Win && s.Arch == m.Arch && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 ? !m.Kbs.Contains(s.Kb) : m.Rev < s.Rev : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
 
         /// <summary>สิ่งที่เครื่องนี้ขาดในคลัง ใช้กับขั้นตอนตรวจก่อนติดตั้งของหน้ากลุ่มเครื่อง; ready = ชุดไฟล์ที่อ่านแล้ว ใช้ร่วมกันทุกเครื่องที่ขาดเหมือนกัน</summary>
         public static Installer.Check Plan(Target t, List<Stock> all, Dictionary<string, Package> ready, Ctx x)

@@ -51,7 +51,7 @@ T 'other Windows versions are left alone' { $all = $St::List($St::Root, $x); $d 
 $m = $St::Look($me); "this machine: $($m.Win) $($m.Arch) $($m.Build).$($m.Rev) .NET $($m.Net) pending $($m.Pending) $($m.Packs -join ' ')"
 T 'install on this machine' {
   $r = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)); $r | Where-Object { $big -or $_.Kind -ne $St::Os } | ForEach-Object { "`n      $($_.Label): $($St::Fetch($_, $x))" }
-  $all = $St::List($St::Root, $x); $d = New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'; $c = $St::Plan($me, $all, $d, $x); "`n      now $($c.Now); needs: $($c.After); skip $($c.Skip)"
+  $all = $St::List($St::Root, $x); $d = New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'; $c = $St::Plan($me, $all, $d, $x); "`n      now $($c.Now); needs: $($c.After); skip $($c.Skip)"; $o = $all | Where-Object { $_.Win -eq $m.Win -and $_.Kind -eq $St::Os }; if ($o -and !$o.Rev) { throw "no build number for $($o.Kb)" }; if ($o -and $m.Rev -ge $o.Rev -and $c.After -like "*$($o.Kb)*") { throw "offers $($o.Kb), which this machine has" }
   $mine = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $all | Where-Object Win -eq $m.Win | Sort-Object { $_.Kind -eq $St::Os } | ForEach-Object { $mine.Add($_) }; $c = New-Object 'ITToolbox.Installer+Check'; $c.Pack = $St::Pack($mine, $x) # ส่งทุกตัวแม้เครื่องมีแล้ว เพื่อทดสอบการส่งและการแปลผล
   "`n      $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", '; ')"; if ($l = Get-ChildItem C:\ProgramData\ITToolbox -Recurse -Filter *.msu) { throw "left on the machine: $($l.FullName)" }
 }

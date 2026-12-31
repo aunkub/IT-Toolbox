@@ -104,7 +104,8 @@ Step '15-install' { # เครื่องที่ปิดอยู่ถู�
   Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ITTB Exe'; Shot '15-undo-list'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Shot '15-undo-ask'; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if (Test-Path $k) { throw 'still installed' }; $t = Text; if ($t -notcontains 'ย้อนกลับแล้ว' -or $t -contains 'ติดตั้งแล้ว') { throw "row: $($t -join ' | ')" }
 }
 Step '17-store' { # คลังใหม่: เลือกที่เก็บ ดาวน์โหลดจริงหนึ่งรายการ แล้วใช้กับเครื่องนี้ผ่านหน้ากลุ่ม
-  Page 'คลังอัปเดต'; Start-Sleep 1; Shot '17-store-empty'; Fill 'ที่เก็บไฟล์อัปเดต' 'C:\Windows\Temp'; Press 'ใช้ที่เก็บนี้'; Start-Sleep 2; Idle; $t = Text; if (!($t -like '*โฟลเดอร์ของระบบ*')) { throw "accepted a system folder: $($t -join ' | ')" }; Press 'ตกลง'
+  try {
+  Page 'คลังอัปเดต'; Start-Sleep 1; Shot '17-store-empty'; Fill 'ที่เก็บไฟล์อัปเดต' 'C:\Windows\Temp'; Press 'ใช้ที่เก็บนี้'; Start-Sleep 2; Idle; $t = Text; if ($t -notcontains 'ตรวจที่เก็บ ไม่สำเร็จ') { throw "accepted a system folder: $($t -join ' | ')" }; Press 'ตกลง'
   Fill 'ที่เก็บไฟล์อัปเดต' 'C:\lab-store'; Fill 'เว้นว่าง (GB)' '1'; Press 'ใช้ที่เก็บนี้'; Await 'ตกลง'; Start-Sleep 1; Shot '17-store-set'; Press 'ตกลง'; Start-Sleep 1; Idle
   $c = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; $w = switch ($c.CurrentBuildNumber) { 20348 { 'Windows Server 2022' } 26100 { if ($c.InstallationType -eq 'Client') { 'Windows 11 24H2' } else { 'Windows Server 2025' } } 26200 { 'Windows 11 25H2' } default { throw "build $_" } }
   Press 'เพิ่มจาก Microsoft'; Start-Sleep 2; $box = Find $w ([Windows.Automation.ControlType]::CheckBox); $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64' -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { Choose 'CPU' 'arm64' }; Shot '17-store-add'
@@ -112,7 +113,7 @@ Step '17-store' { # คลังใหม่: เลือกที่เก็�
   Press 'ดาวน์โหลดที่เลือก'; Start-Sleep 2; Idle 600; Await 'ตกลง'; Start-Sleep 1; Shot '17-store-result'; $t = Text; if ($t -notcontains 'เก็บครบ 1 รายการ') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; Start-Sleep 1; Idle; Shot '17-store'
   Page 'กลุ่มเครื่อง'; Tick $env:COMPUTERNAME; Press 'อัปเดตจากคลัง'; Start-Sleep 2; Shot '17-store-ask'; Press 'ตรวจว่าขาดอะไร'; for ($i = 0; $i -lt 120 -and !(Find 'ตกลง' $Btn) -and !(Find 'ติดตั้ง' $Btn); $i++) { Start-Sleep 1 }; Start-Sleep 1; Shot '17-store-check'; $t = Text; if ($t -notcontains 'ข้าม' -and $t -notcontains 'พร้อม') { throw "check: $($t -join ' | ')" }; if (Find 'ตกลง' $Btn) { Press 'ตกลง' } else { Press 'ยกเลิก' }
   Page 'คลังอัปเดต'; Start-Sleep 1; Idle; Tick '.NET Framework'; Press 'ลบ'; Start-Sleep 1; Shot '17-store-delete'; Press 'ลบออกจากคลัง'; Start-Sleep 2; Idle; if (Get-ChildItem C:\lab-store -Recurse -File) { throw 'not deleted' }
-  Page 'กลุ่มเครื่อง'
+  } finally { Shot '17-store-end'; Page 'กลุ่มเครื่อง' } # ขั้นถัดไปเริ่มที่หน้านี้
 }
 Step '15-narrow' { # หน้าต่างแคบสุด: ช่องค้นหาต้องยังเห็นและกว้างพอ
   $w = (Wins | Where-Object { $_.Current.Name -eq 'IT Toolbox' }).GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern); $r = (Wins)[0].Current.BoundingRectangle; $w.Resize(1000, 700); Start-Sleep 1; Shot '15-narrow-window'
