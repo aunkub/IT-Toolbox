@@ -248,7 +248,7 @@ namespace ITToolbox
         {
             const string cv = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"; var g = new Reg(t); var m = new Machine { Rev = (int)(g.Dword(cv, "UBR") ?? 0), Net = (int)(g.Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) }; int.TryParse(g.Str(cv, "CurrentBuildNumber"), out m.Build);
             m.Win = WinOf(m.Build, g.Str(cv, "InstallationType") != "Client"); m.Arch = g.Str(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE") == "ARM64" ? "arm64" : "x64"; if (m.Win == "") throw new UserError($"คลังยังไม่รองรับ Windows build {m.Build}");
-            m.Pending = g.Keys(Cbs).Contains("RebootPending"); m.Packs = g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_(DotNet|ServicingStack)") && g.Dword(Cbs + @"\Packages\" + k, "CurrentState") >= 96).ToList(); m.Kbs = Wmi.Q(t, "SELECT HotFixID FROM Win32_QuickFixEngineering").Select(q => Wmi.S(q, "HotFixID")).ToList(); return m; // 96 = รอรีสตาร์ต, 112 = ติดตั้งแล้ว; Kbs ใช้เมื่อไม่รู้ build ของไฟล์
+            m.Pending = g.Keys(Cbs).Contains("RebootPending"); m.Packs = g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_DotNet") && g.Dword(Cbs + @"\Packages\" + k, "CurrentState") >= 96).ToList(); m.Kbs = Wmi.Q(t, "SELECT HotFixID FROM Win32_QuickFixEngineering").Select(q => Wmi.S(q, "HotFixID")).ToList(); return m; // 96 = รอรีสตาร์ต, 112 = ติดตั้งแล้ว; Kbs ใช้เมื่อไม่รู้ build ของไฟล์
         }
         /// <summary>เครื่องนี้ยังไม่มีไฟล์นี้หรือตัวใหม่กว่า</summary>
         static bool Lacks(Machine m, Msu f)
@@ -256,14 +256,18 @@ namespace ITToolbox
             if (Has(f.Name, "-ndp481") && m.Net < 533320 || Has(f.Name, "-ndp48_") && (m.Net < 528040 || m.Net >= 533320) || f.Pack.Contains("DotNet") && !Has(f.Name, "-ndp") && m.Net >= 528040) return false; // .NET คนละเวอร์ชันกับที่เครื่องมี; ไม่มี -ndp = 4.7.2 ที่มากับ Server 2019
             if (!Version.TryParse(f.Version, out var want)) return true; return !m.Packs.Any(p => p.Split('~') is var i && i.Length == 5 && i[0].Equals(f.Pack, StringComparison.OrdinalIgnoreCase) && Version.TryParse(i[4], out var have) && have >= want);
         }
-        public static List<Stock> Need(Machine m, List<Stock> all) => all.Where(s => s.Win == m.Win && s.Arch == m.Arch && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 ? !m.Kbs.Contains(s.Kb) : m.Rev < s.Rev : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
+        public static List<Stock> Need(Machine m, List<Stock> all)
+        {
+            var r = all.Where(s => s.Win == m.Win && s.Arch == m.Arch && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 ? !m.Kbs.Contains(s.Kb) : m.Rev < s.Rev : s.Kind == Stack ? !m.Kbs.Contains(s.Kb) : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
+            if (!r.Any(s => s.Kind == Os)) r.RemoveAll(s => s.Kind == Stack); return r; // Servicing Stack มีไว้ให้ลงรายเดือนได้เท่านั้น
+        }
 
         /// <summary>สิ่งที่เครื่องนี้ขาดในคลัง ใช้กับขั้นตอนตรวจก่อนติดตั้งของหน้ากลุ่มเครื่อง; ready = ชุดไฟล์ที่อ่านแล้ว ใช้ร่วมกันทุกเครื่องที่ขาดเหมือนกัน</summary>
         public static Installer.Check Plan(Target t, List<Stock> all, Dictionary<string, Package> ready, Ctx x)
         {
             if (t.Linux) throw new UserError("คลังนี้ใช้กับ Windows เท่านั้น"); Remote.Ready(t); var m = Look(t); var now = $"{m.Win} ({m.Build}.{m.Rev})"; if (m.Pending) throw new UserError("รอรีสตาร์ตจากการติดตั้งก่อนหน้า รีสตาร์ตเครื่องนั้นก่อน แล้วตรวจใหม่");
             if (!all.Any(s => s.Win == m.Win && s.Arch == m.Arch)) throw new UserError($"คลังยังไม่มีอัปเดตของ {m.Win} {m.Arch}"); var need = Need(m, all); if (need.Count == 0) return new Installer.Check { Skip = true, Now = now, After = "ไม่ขาดอัปเดตในคลัง" };
-            long bytes = need.Sum(s => s.Bytes), free = Room(t); if (free < bytes * 3 + 5 * (long)Util.GB) throw new UserError($"ไดรฟ์ C: เหลือ {Util.Size(free)} ควรมีอย่างน้อย {Util.Size(bytes * 3 + 5 * Util.GB)} เพราะ Windows ต้องแตกไฟล์ก่อนติดตั้ง"); // shortcut: ประมาณ 3 เท่าของไฟล์บวก 5 GB, ปรับเมื่อมีตัวเลขจากเครื่องจริงมากกว่านี้
+            long bytes = need.Sum(s => s.Bytes), free = Room(t); if (free < bytes * 3 + 8 * (long)Util.GB) throw new UserError($"ไดรฟ์ C: เหลือ {Util.Size(free)} ควรมีอย่างน้อย {Util.Size(bytes * 3 + 8 * Util.GB)} เพราะ Windows ต้องแตกไฟล์ก่อนติดตั้ง"); // shortcut: วัดจริง Server 2016 ใช้ 6.6 GB และ 2019 ใช้ 6.3 GB บวกไฟล์ที่ส่งไป, แยกตามรุ่นเมื่อมีตัวเลขครบทุกรุ่น
             Package p; lock (ready) { var key = string.Join("|", need.Select(s => s.Dir)); if (!ready.TryGetValue(key, out p)) ready[key] = p = Pack(need, x); }
             return new Installer.Check { Pack = p, Now = now, After = string.Join(", ", need.Select(s => s.Label)), Back = "ถอนได้ที่หน้าอัปเดต > ประวัติและย้อนกลับ ถ้า Windows อนุญาต" };
         }
@@ -293,7 +297,7 @@ namespace ITToolbox
                     var files = Directory.GetFiles(Path.Combine(dir, kb), "*.msu").OrderBy(f => f).ToList(); foreach (var f in files) { x.Say("ตรวจลายเซ็นของ " + Path.GetFileName(f)); Genuine(f, x); }
                     var main = p[1] == "os" ? files.Where(f => Has(Path.GetFileName(f), kb)).Take(1).ToList() : files; if (main.Count == 0) throw new UserError("ไม่มีไฟล์ของ " + kb); var codes = new List<int>();
                     foreach (var f in main) codes.Add(Installer.Run(p[1] == "os" && files.Count > 1 ? $"\"{win}dism.exe\" /online /quiet /norestart /add-package \"/packagepath:{f}\"" : $"\"{win}wusa.exe\" \"{f}\" /quiet /norestart", win, false, "กำลังติดตั้ง " + label, x)); // Microsoft: ชุดที่มี checkpoint ต้องใช้ DISM ซึ่งหาไฟล์ที่ต้องลงก่อนจากโฟลเดอร์เดียวกัน
-                    (state, say) = Judge(codes); if (codes.Contains(3010)) r.Boot = true;
+                    (state, say) = Judge(codes, p[1] == "first"); if (codes.Contains(3010)) r.Boot = true;
                 }
                 catch (UserError e) { state = Audit.Fail; say = e.Message; }
                 r.Rows.Add(new[] { state, label, say, "" }); if (state != Audit.Ok && p[1] == "first") break;
@@ -301,11 +305,11 @@ namespace ITToolbox
             return r;
         }
         /// <summary>แปลรหัสผลของ wusa และ DISM; หลายไฟล์ (.NET หลายเวอร์ชัน) สำเร็จเมื่อไม่มีไฟล์ใดผิดพลาดจริง</summary>
-        internal static (string state, string say) Judge(List<int> codes)
+        internal static (string state, string say) Judge(List<int> codes, bool stack = false)
         {
             const int have = 0x240006, no = unchecked((int)0x80240017), no2 = unchecked((int)0x800f081e); var bad = codes.Where(c => c != 0 && c != 3010 && c != have && c != no && c != no2).ToList();
             if (bad.Count > 0) return (Audit.Fail, string.Join("\n", bad.Select(c => $"Windows แจ้งรหัส 0x{c:X8}" + Why((uint)c)))); if (codes.Contains(3010)) return (Audit.Ok, "ติดตั้งแล้ว ต้องรีสตาร์ตเครื่องจึงจะมีผล"); if (codes.Contains(0)) return (Audit.Ok, "ติดตั้งแล้ว");
-            return codes.Contains(have) ? (Audit.Ok, "มีอยู่แล้ว") : (Audit.Fail, "Windows แจ้งว่าอัปเดตนี้ใช้กับเครื่องนี้ไม่ได้ อาจมีตัวใหม่กว่าแล้ว หรือขาดอัปเดตที่ต้องลงก่อน");
+            return codes.Contains(have) ? (Audit.Ok, "มีอยู่แล้ว") : stack ? (Audit.Ok, "ไม่จำเป็น เครื่องนี้มีตัวใหม่กว่าแล้ว") : (Audit.Fail, "Windows แจ้งว่าอัปเดตนี้ใช้กับเครื่องนี้ไม่ได้ อาจมีตัวใหม่กว่าแล้ว หรือขาดอัปเดตที่ต้องลงก่อน");
         }
         static string Why(uint c) { switch (c) { case 0x80070422: return ": บริการ Windows Update ถูกปิดไว้ เปิดที่ services.msc แล้วลองใหม่"; case 0x80070070: return ": พื้นที่ดิสก์ไม่พอ"; case 0x80240016: case 0x800f0905: return ": กำลังติดตั้งอัปเดตอื่นหรือรอรีสตาร์ต ลองใหม่หลังรีสตาร์ต"; case 0x800f0823: return ": ต้องลง Servicing Stack Update ก่อน"; case 0x800b0100: case 0x80096010: return ": ลายเซ็นของไฟล์ไม่ถูกต้อง"; default: return ""; } }
     }
