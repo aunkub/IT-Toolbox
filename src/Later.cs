@@ -66,6 +66,7 @@ namespace ITToolbox
         // ---------- ตั้งงาน ----------
         public static string Install(Target t, Package p, Installer.Check k, When w, Ctx x)
         {
+            if (k.Pack != null) return new Later { What = "อัปเดต", Detail = "จากคลัง: " + k.Pack.Label }.Start(t, w, null, Store.Job(k.Pack), k.Pack.Files, x);
             var d = Installer.Blank(t, p); if (t.Linux) { d.Name = k.Plan.Main; d.Stamp = k.Plan.Stamp; }
             return new Later { What = "ติดตั้งโปรแกรม", Detail = p.Label, App = d }.Start(t, w, k.Plan, new Order { Kind = "install", File = p.File, Args = p.Args, Code = p.Code }, p.Files, x);
         }

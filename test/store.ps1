@@ -1,0 +1,55 @@
+﻿# คลังอัปเดต: ค้นหาและดาวน์โหลดจริงจาก Microsoft แล้วเก็บ ย้าย และส่งติดตั้ง; ใช้ใน CI เท่านั้น เพราะสร้างแชร์และติดตั้งอัปเดต
+param($Exe)
+$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$null = [Reflection.Assembly]::LoadFrom($Exe); $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $bad = 0; $St = [ITToolbox.Store]; $f = [Reflection.BindingFlags]'NonPublic,Static'
+function T($n, [scriptblock]$do) { $sw = [Diagnostics.Stopwatch]::StartNew(); try { "ok    $n  $(& $do)  [$([int]$sw.Elapsed.TotalSeconds)s]" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)  $($_.ScriptStackTrace -replace '\s+', ' ')" } }
+function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return "`n      refused: $($e.Message -replace '\s+', ' ')" }; throw "should fail: $part" }
+function Left($d) { @(Get-ChildItem $d -Recurse -Force -File | ForEach-Object FullName) }
+$big = [bool]$env:STORE_OS; $drive = 'C:\ittb store'; $real = 'C:\ittb-share'; $share = "\\$env:COMPUTERNAME\ittb-store"
+$null = New-Item -ItemType Directory -Force $real; $null = New-SmbShare -Name ittb-store -Path $real -FullAccess Everyone
+
+T 'location: refused' { Fails 'ของระบบ' { $St::Use('C:\Windows\Temp', $false, $x) }; Fails 'ไม่พบไดรฟ์' { $St::Use('Q:\updates', $false, $x) }; Fails 'ใช้ \\' { $St::Use("\\$env:COMPUTERNAME\no-such-share", $false, $x) }
+  $null = New-Item -ItemType Directory C:\ittb-ro; $null = New-SmbShare -Name ittb-ro -Path C:\ittb-ro -ReadAccess Everyone; Fails 'สิทธิ์เขียน' { $St::Use("\\$env:COMPUTERNAME\ittb-ro", $false, $x) }; Remove-SmbShare ittb-ro -Force }
+T 'location: folder on a drive' { $St::Spare = 1; $m = $St::Use("$drive\", $false, $x); if ($St::Root -ne $drive) { throw $St::Root }; if (Left $drive) { throw 'test file left' }; $m }
+T 'search every Windows version' {
+  $script:found = $St::Search($St::Wins, 'x64', $x); $script:best = $St::Newest($found); foreach ($w in $St::Wins) { $b = @($best | Where-Object Win -eq $w); "`n      $w`: $(@($found | Where-Object Win -eq $w).Count) found; $(($b | ForEach-Object { "$($_.Label) $($_.Date.ToString('yyyy-MM-dd')) $([int]($_.Bytes / 1MB)) MB" }) -join '; ')" }
+  $none = @($St::Wins | Where-Object { $w = $_; !($best | Where-Object { $_.Win -eq $w -and $_.Kind -eq $St::Os }) }); if ($none) { throw "no monthly update for $($none -join ', ')" }
+}
+T 'search for arm64' { $r = $St::Search([string[]]@('Windows 11 25H2', 'Windows 11 24H2'), 'arm64', $x); if (@($r | Where-Object Arch -ne arm64) -or !@($r)) { throw 'wrong list' }; "$(@($r).Count) found" }
+$net = $best | Where-Object { $_.Win -eq 'Windows Server 2019' -and $_.Kind -eq $St::Net }
+T 'download' {
+  $m = $St::Fetch($net, $x); $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1) { throw "$($l.Count) in the store" }; foreach ($i in $l[0].Files) { if (!$i.Version -or !$i.Pack) { throw "$($i.Name) has no version" }; "`n      $($i.Name) = $($i.Pack) $($i.Version)" }
+  if ($l[0].Files.Count -ne 2) { throw "$($l[0].Files.Count) files, Server 2019 needs one for 4.7.2 and one for 4.8" }; $again = $St::Fetch($net, $x); if ($again -notlike '*มีในคลังแล้ว*') { throw $again }; "$m"
+}
+T 'stop during a download' {
+  $c = New-Object Threading.CancellationTokenSource; $y = New-Object ITToolbox.Ctx; $y.Ct = $c.Token; $c.CancelAfter(4000); $o = $best | Where-Object { $_.Win -eq 'Windows Server 2016' -and $_.Kind -eq $St::Os }; $n = (Left $St::Root).Count
+  try { $null = $St::Fetch($o, $y); throw 'finished?' } catch { if ("$($_.Exception.InnerException.GetType().Name)" -ne 'OperationCanceledException') { throw } }; if ((Left $St::Root).Count -ne $n) { throw 'files left' }; 'nothing left'
+}
+T 'too little free space' { $St::Spare = 9999; try { Fails 'พื้นที่ของคลังไม่พอ' { $St::Fetch(($best | Where-Object { $_.Win -eq 'Windows Server 2022' -and $_.Kind -eq $St::Net }), $x) } } finally { $St::Spare = 1 } }
+T 'disk fills up while downloading' { # ดิสก์เสมือน 60 MB และบอกขนาดเป็น 0 เพื่อข้ามการตรวจพื้นที่ก่อน
+  "create vdisk file=C:\ittb.vhd maximum=60 type=fixed`nselect vdisk file=C:\ittb.vhd`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick`nassign letter=V" | Set-Content C:\dp.txt -Encoding ascii; $null = diskpart /s C:\dp.txt
+  $o = $best | Where-Object { $_.Win -eq 'Windows Server 2022' -and $_.Kind -eq $St::Net }; $size = $o.Bytes
+  try { $St::Spare = 0; $null = $St::Use('V:\updates', $false, $x); $o.Bytes = 0; Fails 'เขียนลงคลังไม่ได้' { $St::Fetch($o, $x) }; if ($l = Left V:\updates) { throw "left $l" } } finally { $o.Bytes = $size; $St::Spare = 1; $null = $St::Use($drive, $false, $x); "select vdisk file=C:\ittb.vhd`ndetach vdisk" | Set-Content C:\dp.txt -Encoding ascii; $null = diskpart /s C:\dp.txt }
+}
+T 'move to a share' { $m = $St::Use($share, $true, $x); $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1 -or !$l[0].Dir.StartsWith($share)) { throw "$($l.Count) $($l.Dir)" }; if (Left $drive) { throw 'old files still there' }; $m }
+T 'share disappears while downloading' {
+  $j = Start-Job { Start-Sleep 7; Remove-SmbShare ittb-store -Force }; $o = $best | Where-Object { $_.Win -eq 'Windows Server 2016' -and $_.Kind -eq $St::Os }; try { Fails 'เขียนลงคลังไม่ได้' { $St::Fetch($o, $x) } } finally { $null = Wait-Job $j; Remove-Job $j; $null = New-SmbShare -Name ittb-store -Path $real -FullAccess Everyone }
+  $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1) { throw "$($l.Count) in the store" }; Get-ChildItem $real -Directory -Filter .new-* | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays(-2) }; $null = $St::List($St::Root, $x); if (Get-ChildItem $real -Directory -Filter .new-*) { throw 'half files stay' }; 'half files are cleaned'
+}
+$s = @($St::List($St::Root, $x))[0]; $pack = $St.GetMethod('Pack', $f); function Pack($i) { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $l.Add($i); , $pack.Invoke($null, @($l, $x)) }
+T 'changed file is refused' { $p = "$($s.Dir)\$($s.Files[0].Name)"; $b = [IO.File]::ReadAllBytes($p); $b[$b.Length - 5000] = $b[$b.Length - 5000] -bxor 1; Copy-Item $p C:\keep.msu; [IO.File]::WriteAllBytes($p, $b); try { Fails 'ลายเซ็น' { Pack $s } } finally { Copy-Item C:\keep.msu $p -Force } }
+T 'swapped file is refused' { $p = "$($s.Dir)\$($s.Files[0].Name)"; Copy-Item "$($s.Dir)\$($s.Files[1].Name)" $p -Force; try { Fails 'ไม่ตรงกับตอนที่เก็บ' { Pack $s } } finally { Copy-Item C:\keep.msu $p -Force } } # ลายเซ็นถูกต้องแต่คนละไฟล์
+T 'bring in files' {
+  $l = @($s.Files | ForEach-Object { Copy-Item "$($s.Dir)\$($_.Name)" C:\; "C:\$($_.Name)" }); $St::Drop($s); Fails 'เลือกรุ่น Windows เอง' { $St::Import($l, '', $x) }; $m = $St::Import($l, 'Windows Server 2019', $x); $n = @($St::List($St::Root, $x)); if ($n[0].Kind -ne $St::Net -or $n[0].Files.Count -ne 2) { throw "$($n[0].Kind) $($n[0].Files.Count)" }
+  Set-Content C:\windows10.0-kb9999999-x64_a.msu 'not an update'; Fails 'ลายเซ็น' { $St::Import(@('C:\windows10.0-kb9999999-x64_a.msu'), 'Windows Server 2019', $x) }; Fails 'ใช้ได้เฉพาะไฟล์' { $St::Import(@('C:\keep.msu'), '', $x) }; $m
+}
+T 'other Windows versions are left alone' { $all = $St::List($St::Root, $x); $d = New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'; Fails 'คลังยังไม่มีอัปเดตของ' { $St::Plan($me, $all, $d, $x) } }
+$m = $St::Look($me); "this machine: $($m.Win) $($m.Arch) $($m.Build).$($m.Rev) .NET $($m.Net) pending $($m.Pending) $($m.Packs -join ' ')"
+T 'install on this machine' {
+  $r = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)); $r | Where-Object { $big -or $_.Kind -ne $St::Os } | ForEach-Object { "`n      $($_.Label): $($St::Fetch($_, $x))" }
+  $all = $St::List($St::Root, $x); $d = New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'; $c = $St::Plan($me, $all, $d, $x); "`n      now $($c.Now); needs: $($c.After); skip $($c.Skip)"
+  $mine = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $all | Where-Object Win -eq $m.Win | Sort-Object { $_.Kind -eq $St::Os } | ForEach-Object { $mine.Add($_) }; $c = New-Object 'ITToolbox.Installer+Check'; $c.Pack = $pack.Invoke($null, @($mine, $x)) # ส่งทุกตัวแม้เครื่องมีแล้ว เพื่อทดสอบการส่งและการแปลผล
+  "`n      $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", '; ')"; if ($l = Get-ChildItem C:\ProgramData\ITToolbox -Recurse -Filter *.msu) { throw "left on the machine: $($l.FullName)" }
+}
+T 'delete' { $St::List($St::Root, $x) | ForEach-Object { $St::Drop($_) }; if (@($St::List($St::Root, $x)).Count) { throw 'still listed' }; if (Left $real) { throw 'files left' } }
+if ($bad) { "$bad failed"; exit 1 }

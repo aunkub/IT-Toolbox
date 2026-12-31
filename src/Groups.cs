@@ -126,7 +126,6 @@ namespace ITToolbox
         static string Few(List<string> l) => string.Join(", ", l.Take(3)) + (l.Count > 3 ? $" และอีก {l.Count - 3:N0} ไฟล์" : "");
 
         // ---------- Windows (SMB) ----------
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetDiskFreeSpaceEx(string dir, out ulong free, IntPtr total, IntPtr all);
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(Microsoft.Win32.SafeHandles.SafeFileHandle h, IntPtr b, int n, out int got, IntPtr o);
         /// <summary>อ่านจากดิสก์ของปลายทางจริง ไม่ใช่ cache ของเครื่องนี้ (FILE_FLAG_NO_BUFFERING บังคับให้ buffer ตรงขอบ sector ซึ่ง FileStream ทำให้ไม่ได้)</summary>
         static string DiskHash(string f, Ctx x)
@@ -153,7 +152,7 @@ namespace ITToolbox
                 foreach (var d in Files.Select(f => Path.GetDirectoryName(to + "\\" + f.rel)).Concat(Dirs.Select(d => to + "\\" + d)).Distinct()) Real(d);
                 var folder = Files.FirstOrDefault(f => Directory.Exists(to + "\\" + f.rel)).rel ?? Dirs.FirstOrDefault(d => File.Exists(to + "\\" + d)); if (folder != null) throw new UserError("ชื่อซ้ำกับของเดิมที่เป็นคนละชนิด (ไฟล์กับโฟลเดอร์): " + folder);
                 var old = Files.Where(f => File.Exists(to + "\\" + f.rel)).Select(f => f.rel).ToList(); if (old.Count > 0 && !over) throw new TakenError(Few(old));
-                if (GetDiskFreeSpaceEx(root + "\\", out var free, IntPtr.Zero, IntPtr.Zero) && free < (ulong)Bytes + 100 * (ulong)Util.MB) throw new UserError($"พื้นที่ไม่พอ: ต้องใช้ {Util.Size(Bytes)} แต่เหลือ {Util.Size(free)}");
+                if (Util.GetDiskFreeSpaceEx(root + "\\", out var free, IntPtr.Zero, IntPtr.Zero) && free < (ulong)Bytes + 100 * (ulong)Util.MB) throw new UserError($"พื้นที่ไม่พอ: ต้องใช้ {Util.Size(Bytes)} แต่เหลือ {Util.Size(free)}");
                 Directory.CreateDirectory(to); foreach (var d in Dirs) Directory.CreateDirectory(to + "\\" + d);
                 foreach (var f in Files)
                 {

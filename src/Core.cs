@@ -259,6 +259,9 @@ namespace ITToolbox
         }
         public static object Db(DateTime? d) => d.HasValue ? (object)d.Value : DBNull.Value;
         public static double Mb(double bytes) => Math.Round(bytes / MB, 4);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern bool GetDiskFreeSpaceEx(string dir, out ulong free, IntPtr total, IntPtr all);
+        /// <summary>พื้นที่ว่างที่บัญชีนี้ใช้ได้ ทั้งไดรฟ์และแชร์</summary>
+        public static long Free(string dir) => GetDiskFreeSpaceEx(dir.TrimEnd('\\') + "\\", out var f, IntPtr.Zero, IntPtr.Zero) ? (long)f : throw new UserError($"อ่านพื้นที่ว่างของ {dir} ไม่ได้: {new System.ComponentModel.Win32Exception().Message}");
         public static string Size(double b) => b >= GB ? $"{b / GB:N2} GB" : b >= MB ? $"{b / MB:N1} MB" : b >= 1024 ? $"{b / 1024:N0} KB" : $"{b:N0} B";
 
         /// <summary>โฟลเดอร์รายงาน/สำรอง: เฉพาะ Administrators+SYSTEM เพราะงานตามเวลารันด้วยสิทธิ์ SYSTEM</summary>

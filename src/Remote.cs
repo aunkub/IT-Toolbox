@@ -91,7 +91,7 @@ namespace ITToolbox
 
         public static Outcome Do(Target t, Order o, Parcel files, Ctx x, Action<long> sent = null)
         {
-            Ready(t); string id = Guid.NewGuid().ToString("N"); var (dir, local) = At(t, "Deploy", id); bool begun = false, install = o.Kind == "install";
+            Ready(t); string id = Guid.NewGuid().ToString("N"); var (dir, local) = At(t, "Deploy", id); bool begun = false, install = o.Kind == "install" || o.Kind == "store";
             try
             {
                 Place(t, dir, local, 2, files, x, sent); Save(Orders, dir + @"\order.xml", o); x.Check();
@@ -159,6 +159,7 @@ namespace ITToolbox
                 switch (o.Kind)
                 {
                     case "install": return Installer.Work(o, Dir, x);
+                    case "store": return Store.Work(o, Dir, x);
                     case "find": var f = Updates.Find(new Target(), x); return new Outcome { Updates = f.list, Text = f.note };
                     case "update": return new Outcome { Rows = Flat(Updates.InstallIds(o.Ids, x)), Boot = Updates.BootNeeded() };
                     case "history": return new Outcome { Rows = Flat(Updates.History(new Target(), x)) };

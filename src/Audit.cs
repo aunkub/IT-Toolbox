@@ -61,7 +61,7 @@ namespace ITToolbox
         public static string Topic(string what)
         {
             bool Is(params string[] s) => s.Any(i => what.StartsWith(i, StringComparison.Ordinal));
-            return what.EndsWith("งานตั้งเวลา", StringComparison.Ordinal) ? Topics[5] : Is("ติดตั้ง", "ถอน", "ย้อนกลับโปรแกรม", "ลบสิ่งตกค้าง") ? Topics[1] : Is("อัปเดต", "ย้อนกลับ", "ย้อนไดรเวอร์") ? Topics[2] : Is("ส่งไฟล์") ? Topics[3] : Is("ลบ", "ล้าง", "ย้อนไฟล์") ? Topics[4] : "";
+            return what.EndsWith("งานตั้งเวลา", StringComparison.Ordinal) ? Topics[5] : Is("ติดตั้ง", "ถอน", "ย้อนกลับโปรแกรม", "ลบสิ่งตกค้าง") ? Topics[1] : Is("อัปเดต", "ย้อนกลับ", "ย้อนไดรเวอร์", "ดาวน์โหลดอัปเดต", "ตั้งที่เก็บ", "นำไฟล์เข้าคลัง", "ลบออกจากคลัง") ? Topics[2] : Is("ส่งไฟล์") ? Topics[3] : Is("ลบ", "ล้าง", "ย้อนไฟล์") ? Topics[4] : "";
         }
 
         /// <summary>เงื่อนไขกรองตาราง ตั้งแต่ต้นวัน a ถึงสิ้นวัน b</summary>

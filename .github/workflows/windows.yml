@@ -85,6 +85,11 @@ jobs:
         run: | # โปรแกรมเป็น x64: PowerShell แบบ ARM โหลดไม่ได้ จึงสั่งให้รันแบบ x64; Server 2022 ไม่รู้จัก /machine แต่คืนรหัส 0 จึงใช้เฉพาะ ARM
           $a = "-NoProfile -ExecutionPolicy Bypass -File test\updates.ps1 $pwd\src\bin\Release\net472\ITToolbox.exe"; $m = if ('${{ matrix.os }}' -like '*arm') { '/machine amd64' }
           cmd /v /c "start /b /wait $m powershell $a & exit !errorlevel!" | Tee-Object -Variable log; if ($LASTEXITCODE) { throw "$LASTEXITCODE failed" }; if (!($log -match '^ok ')) { throw 'no test ran' }
+      - name: update store
+        shell: powershell
+        run: |
+          $m = if ('${{ matrix.os }}' -like '*arm') { '/machine amd64' }
+          cmd /v /c "start /b /wait $m powershell -NoProfile -ExecutionPolicy Bypass -File test\store.ps1 $pwd\src\bin\Release\net472\ITToolbox.exe & exit !errorlevel!"; exit $LASTEXITCODE
 
   remote: # container = เครื่องผู้ดูแล, runner = เครื่องปลายทาง
     runs-on: windows-2022

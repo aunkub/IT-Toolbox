@@ -12,12 +12,12 @@ using System.Threading;
 
 namespace ITToolbox
 {
-    /// <summary>ตัวติดตั้งที่เลือกไว้ พร้อมสิ่งที่อ่านได้จากไฟล์ก่อนส่งไปเครื่องใด; Kind = msi, exe, deb, rpm หรือ repo</summary>
+    /// <summary>ตัวติดตั้งที่เลือกไว้ พร้อมสิ่งที่อ่านได้จากไฟล์ก่อนส่งไปเครื่องใด; Kind = msi, exe, deb, rpm, repo หรือ msu (จากคลังอัปเดต)</summary>
     public class Package
     {
         public Parcel Files; public string Kind = "", File = "", Args = "", Product = "", Version = "", Code = "", Signer = ""; public List<string> Names = new List<string>(); public bool Trusted;
         public bool Linux => Kind == "deb" || Kind == "rpm" || Kind == "repo";
-        public string Label => Kind == "repo" ? string.Join(", ", Names) : $"{Path.GetFileName(File)}{(Product == "" ? "" : $" ({Product} {Version})")}";
+        public string Label => Kind == "msu" ? (Names.Count == 0 ? "อัปเดตจากคลัง" : string.Join(", ", Names.Select(n => n.Split('|')[2]))) : Kind == "repo" ? string.Join(", ", Names) : $"{Path.GetFileName(File)}{(Product == "" ? "" : $" ({Product} {Version})")}";
 
         /// <summary>คำสั่งเงียบของตัวติดตั้งที่รู้จัก ดูจากชื่อที่เครื่องมือสร้างตัวติดตั้งฝังไว้ช่วงต้นไฟล์; ว่าง = ไม่รู้จัก ผู้ใช้ต้องหาจากเว็บผู้พัฒนา</summary>
         public static string Guess(string file)
@@ -38,11 +38,16 @@ namespace ITToolbox
             if (p.Kind == "exe") { var v = FileVersionInfo.GetVersionInfo(file); p.Product = v.ProductName?.Trim() ?? ""; p.Version = v.ProductVersion?.Trim() ?? ""; }
             x.Say("ตรวจลายเซ็นของไฟล์"); p.Signer = p.Linux ? "ตรวจลายเซ็นของ .deb และ .rpm จาก Windows ไม่ได้ ให้เทียบ SHA-256 กับเว็บผู้พัฒนา" : Sign(p, file, x); return p;
         }
-        static string Sign(Package p, string file, Ctx x)
+        /// <summary>state = Valid, NotSigned, HashMismatch, ... หรือ ? เมื่อตรวจไม่ได้; by = Subject ของใบรับรอง</summary>
+        internal static (string state, string by) Signature(string file, Ctx x)
         {
             var name = Convert.ToBase64String(Encoding.Unicode.GetBytes(file)); // ส่งชื่อไฟล์แบบเข้ารหัส: ชื่อแปลกๆ จะไม่กลายเป็นคำสั่ง
-            var cmd = $"$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=Get-AuthenticodeSignature -LiteralPath ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{name}'))); \"@@$($s.Status)`t$(if($s.SignerCertificate){{$s.SignerCertificate.GetNameInfo('SimpleName',$false)}})\"";
-            var l = Updates.Tool(@"WindowsPowerShell\v1.0\powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(cmd)), x).lines.LastOrDefault(i => i.StartsWith("@@"))?.Substring(2).Split('\t') ?? new[] { "?", "" };
+            var cmd = $"$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=Get-AuthenticodeSignature -LiteralPath ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{name}'))); \"@@$($s.Status)`t$(if($s.SignerCertificate){{$s.SignerCertificate.Subject}})\"";
+            var l = Updates.Tool(@"WindowsPowerShell\v1.0\powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(cmd)), x).lines.LastOrDefault(i => i.StartsWith("@@"))?.Substring(2).Split('\t') ?? new[] { "?", "" }; return (l[0], l[1]);
+        }
+        static string Sign(Package p, string file, Ctx x)
+        {
+            var (state, by) = Signature(file, x); var l = new[] { state, Regex.Match(by, @"(?:^|, )CN=(""[^""]*""|[^,]*)").Groups[1].Value.Trim('"') };
             if (l[0] == "HashMismatch") throw new UserError($"ไฟล์ถูกแก้ไขหลังจาก {l[1]} ลงลายเซ็น จึงไม่ติดตั้งให้\nดาวน์โหลดใหม่จากเว็บผู้พัฒนา");
             p.Trusted = l[0] == "Valid"; return p.Trusted ? $"ลงลายเซ็นโดย {l[1]} (ตรวจแล้วถูกต้อง)" : l[0] == "NotSigned" ? "ไม่มีลายเซ็น จึงไม่รู้ว่าใครสร้างไฟล์นี้" : l[0] == "?" ? "ตรวจลายเซ็นไม่ได้" : $"มีลายเซ็นของ {l[1]} แต่เครื่องนี้ไม่เชื่อถือ ({l[0]})";
         }
@@ -79,7 +84,7 @@ namespace ITToolbox
         static string Why(int c) { switch (c) { case 1602: return "ตัวติดตั้งถูกยกเลิก"; case 1603: return "ตัวติดตั้งหยุดเพราะข้อผิดพลาดร้ายแรง"; case 1618: return "มีการติดตั้งอื่นทำงานอยู่ ลองใหม่ภายหลัง"; case 1619: case 1620: return "เปิดไฟล์ติดตั้งไม่ได้"; case 1625: return "นโยบายของเครื่องนั้นห้ามติดตั้ง"; case 1633: return "ไฟล์นี้ใช้กับ CPU ของเครื่องนั้นไม่ได้"; case 1638: return "มีเวอร์ชันอื่นของโปรแกรมนี้อยู่ และต้องถอนก่อน"; case 1639: return "ตัวเลือกที่ใส่ไม่ถูกต้อง"; default: return ""; } }
         static string Error(int c, string why) => $"ตัวติดตั้งแจ้งรหัส {c}" + (Why(c) == "" ? "" : ": " + Why(c)) + (why == "" ? "" : "\n" + why);
 
-        static int Run(string cmd, string dir, bool kill, string say, Ctx x)
+        internal static int Run(string cmd, string dir, bool kill, string say, Ctx x)
         {
             var (exe, args) = Apps.Split(cmd, System.IO.File.Exists); var sw = Stopwatch.StartNew();
             try
@@ -140,7 +145,7 @@ namespace ITToolbox
         public static Done Stored(List<Done> all, string name, string version) => version == "" ? null : all.FirstOrDefault(d => d.Pack != "" && d.To == version && Bare(d.Name) == Bare(name) && Directory.Exists(PackDir(d.Pack)));
 
         // ---------- ติดตั้ง ----------
-        public class Check { public string Now = "", After = "", Back = ""; public bool Skip; public LinUpdates.Plan Plan; }
+        public class Check { public string Now = "", After = "", Back = ""; public bool Skip; public LinUpdates.Plan Plan; public Package Pack; } // Pack = ชุดไฟล์เฉพาะเครื่องนี้ (จากคลังอัปเดต)
         /// <summary>ดูว่าเครื่องนี้จะเปลี่ยนอะไรและย้อนได้แค่ไหน ยังไม่ติดตั้ง (Linux เก็บแพ็กเกจเดิมไว้ในขั้นนี้)</summary>
         public static Check Look(Target t, Package p, List<Done> all, Ctx x)
         {
@@ -167,7 +172,7 @@ namespace ITToolbox
             return $"{d.Name} {d.To}" + (d.From == "" ? "" : $" (เดิม {d.From})") + (r.Changes.Count > 1 ? $" และอีก {r.Changes.Count - 1} รายการ" : "") + (d.Quiet ? "" : " · ย้อนกลับจากที่นี่ไม่ได้ เพราะไม่มีคำสั่งถอนแบบเงียบ") + (r.Text == "" ? "" : "\n" + r.Text);
         }
 
-        public static string Put(Target t, Package p, Check k, Ctx x, Action<long> sent = null) => Logged("ติดตั้งโปรแกรม", t, p.Label + (p.Files == null ? "" : " · SHA-256 " + p.Files.Id), x, () =>
+        public static string Put(Target t, Package p, Check k, Ctx x, Action<long> sent = null) => k.Pack != null ? FromStore(t, k.Pack, x) : Logged("ติดตั้งโปรแกรม", t, p.Label + (p.Files == null ? "" : " · SHA-256 " + p.Files.Id), x, () =>
         {
             var d = Blank(t, p); var quiet = new Ctx { Say = x.Say }; // เริ่มแล้วต้องรอจนจบ
             if (t.Linux)
@@ -177,6 +182,10 @@ namespace ITToolbox
             }
             var r = Remote.Do(t, new Order { Kind = "install", File = p.File, Args = p.Args, Code = p.Code }, p.Files, x, sent);
             var done = Finish(d, r); Remote.Ok(r); return done;
+        });
+        static string FromStore(Target t, Package p, Ctx x) => Logged("อัปเดตจากคลัง", t, p.Label, x, () =>
+        {
+            var r = Remote.Ok(Remote.Do(t, Store.Job(p), p.Files, x)); var say = string.Join("\n", r.Rows.Select(i => $"{i[1]}: {i[2]}")); return r.Rows.All(i => i[0] == Audit.Ok) ? say : throw new UserError(say);
         });
         /// <summary>เตรียมก่อนติดตั้งหลายเครื่อง แล้วทำพร้อมกันไม่เกิน 4 เครื่อง; ไม่สำเร็จครบ limit แล้วเครื่องที่ยังไม่เริ่มจะไม่ถูกแตะ (0 = ไม่หยุด)</summary>
         public static (string value, Exception error)[] All(IList<Target> on, IList<Check> checks, Package p, int limit, Ctx x)
