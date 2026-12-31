@@ -130,7 +130,7 @@ Step '15-later' { # ตั้งเวลาที่เครื่องนี
 }
 Step '15-pick' { # เลือกวันเวลาด้วยการคลิก: ช่องต้องเปลี่ยนตาม
   Page 'ตั้งเวลา'; Page 'เครื่องนี้'; $v = { (Find 'เริ่ม' $Edit).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }; Fill 'เริ่ม' '2027-01-31 08:00'
-  Press 'เลือก เริ่ม'; Start-Sleep 1; Press 'เดือนถัดไป'; Page '14 กุมภาพันธ์ 2027'; Page '21 นาฬิกา'; Page '45 นาที'; Shot '15-pick-open'; if ((& $v) -ne '2027-02-14 21:45') { throw "picked: $(& $v)" }
+  Press 'เลือก เริ่ม'; Start-Sleep 1; Press 'เดือนถัดไป'; Page '14 กุมภาพันธ์ 2027'; Choose 'ชั่วโมง' '21'; Choose 'นาที' '45'; Start-Sleep 1; if (!(Find 'เดือนถัดไป' $Btn)) { throw 'calendar closed after choosing the time' }; Shot '15-pick-open'; if ((& $v) -ne '2027-02-14 21:45') { throw "picked: $(& $v)" }
   Press 'คืนนี้ 22:00'; Start-Sleep 1; if ((& $v) -ne (Get-Date -Format 'yyyy-MM-dd 22:00')) { throw "tonight: $(& $v)" }; if (Find 'เดือนถัดไป' $Btn) { throw 'still open' }
 }
 Step '15-later-auto' { # เปิดหน้านี้ค้างไว้: งานที่ถึงเวลาต้องขึ้นผลเองโดยไม่กดอะไร

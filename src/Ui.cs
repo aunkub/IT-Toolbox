@@ -124,7 +124,8 @@ namespace ITToolbox
             UniformGrid Cells(int columns, IEnumerable<UIElement> c) { var u = new UniformGrid { Columns = columns }; foreach (var i in c) u.Children.Add(i); return u; }
             TextBlock Head(string s) { var t = Text(s, 12, Br("Mute")); t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 4, 0, 4); return t; }
             var id = Guid.NewGuid().ToString(); var days = new ContentControl { Focusable = false, MinHeight = 224 }; /* 6 สัปดาห์: ปุ่มด้านล่างไม่ขยับเมื่อเปลี่ยนเดือน */ var title = Text("", 14, null, true); title.HorizontalAlignment = HorizontalAlignment.Center; DateTime month = default;
-            var hours = Enumerable.Range(0, 24).Select(h => Cell(h.ToString("00"), $"{h:00} นาฬิกา", id + "h", () => { var d = Old(); Put(d.Date.AddHours(h).AddMinutes(d.Minute)); })).ToList(); var minutes = Enumerable.Range(0, 12).Select(m => Cell((m * 5).ToString("00"), $"{m * 5:00} นาที", id + "m", () => { var d = Old(); Put(d.Date.AddHours(d.Hour).AddMinutes(m * 5)); })).ToList();
+            string[] Two(IEnumerable<int> n) => n.Select(i => i.ToString("00")).ToArray(); ComboBox hours = Combo(74, -1, Two(Enumerable.Range(0, 24))), minutes = Combo(74, -1, Two(Enumerable.Range(0, 12).Select(i => i * 5)));
+            void Clock(ComboBox c, string say) { c.MaxDropDownHeight = 230; System.Windows.Automation.AutomationProperties.SetName(c, say); c.SelectionChanged += (o, e) => { e.Handled = true; if (!sync && hours.SelectedItem != null) Put(Old().Date.AddHours(hours.SelectedIndex).AddMinutes(int.Parse((string)minutes.SelectedItem ?? "0"))); }; } Clock(hours, "ชั่วโมง"); Clock(minutes, "นาที");
             void Month(DateTime m)
             {
                 bool was = sync; sync = true; month = new DateTime(m.Year, m.Month, 1); title.Text = Months[month.Month - 1] + " " + month.Year; // ปี ค.ศ. ให้ตรงกับช่อง
@@ -136,19 +137,18 @@ namespace ITToolbox
             void Sync()
             {
                 sync = true; var d = Read(); if (date) { var at = d ?? DateTime.Today; if (month.Year != at.Year || month.Month != at.Month) Month(at); foreach (var r in ((UniformGrid)days.Content).Children.OfType<RadioButton>()) r.IsChecked = d?.Date == (DateTime)r.Tag; }
-                for (int i = 0; i < 24; i++) hours[i].IsChecked = d?.Hour == i; for (int i = 0; i < 12; i++) minutes[i].IsChecked = d?.Minute == i * 5; sync = false;
+                hours.SelectedIndex = d?.Hour ?? -1; var mm = d?.ToString("mm", inv); if (mm != null && !minutes.Items.Contains(mm)) minutes.ItemsSource = Two(Enumerable.Range(0, 60).Where(i => i % 5 == 0 || i == d.Value.Minute)); minutes.SelectedItem = mm; sync = false; // นาทีที่พิมพ์เอง เช่น 21 ต้องแสดงได้
             }
             void Open() { if (pop.IsOpen) return; month = default; Sync(); pop.IsOpen = true; }
-            var parts = new StackPanel { Orientation = Orientation.Horizontal }; all.Children.Add(parts);
             if (date)
             {
                 Button Turn(string s, string say, int by, Dock dock) { var b = new Button { Style = (Style)Theme["Icon"], Content = Geometry.Parse(s), Margin = new Thickness(0) }; System.Windows.Automation.AutomationProperties.SetName(b, say); b.Click += (o, e) => Month(month.AddMonths(by)); DockPanel.SetDock(b, dock); return b; }
-                var top = new DockPanel(); top.Children.Add(Turn("M10,3 L5,8 L10,13", "เดือนก่อนหน้า", -1, Dock.Left)); top.Children.Add(Turn("M6,3 L11,8 L6,13", "เดือนถัดไป", 1, Dock.Right)); top.Children.Add(title); var cal = new StackPanel(); cal.Children.Add(top); cal.Children.Add(days); parts.Children.Add(cal);
+                var top = new DockPanel(); top.Children.Add(Turn("M10,3 L5,8 L10,13", "เดือนก่อนหน้า", -1, Dock.Left)); top.Children.Add(Turn("M6,3 L11,8 L6,13", "เดือนถัดไป", 1, Dock.Right)); top.Children.Add(title); var cal = new StackPanel(); cal.Children.Add(top); cal.Children.Add(days); all.Children.Add(cal);
             }
-            if (time) { var clock = new StackPanel { Margin = new Thickness(date ? 16 : 0, 0, 0, 0) }; clock.Children.Add(Head("ชั่วโมง")); clock.Children.Add(Cells(6, hours)); clock.Children.Add(Head("นาที")); clock.Children.Add(Cells(6, minutes)); parts.Children.Add(clock); }
-            if (time) { var end = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Right }; foreach (var q in quick) end.Children.Add(Btn(q.name, () => { Put(q.at()); pop.IsOpen = false; }, "Ghost")); var ok = Btn("เสร็จ", () => pop.IsOpen = false); ok.Margin = new Thickness(0); end.Children.Add(ok); all.Children.Add(end); }
+            var clock = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, date ? 8 : 0, 0, 0) }; foreach (var i in new FrameworkElement[] { Text("เวลา", 13, Br("Mute")), hours, Text(":", 16, null, true), minutes }) { i.VerticalAlignment = VerticalAlignment.Center; i.Margin = new Thickness(0, 0, 8, 0); clock.Children.Add(i); } if (time) all.Children.Add(clock);
+            if (time) { var end = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Right }; foreach (var q in quick) end.Children.Add(Btn(q.name, () => { Put(q.at()); pop.IsOpen = false; }, "Ghost")); var ok = Btn("เสร็จ", () => pop.IsOpen = false); ok.Margin = new Thickness(0); if (date) { end.Children.Add(ok); all.Children.Add(end); } else clock.Children.Add(ok); }
             open.Click += (o, e) => Open(); box.PreviewMouseLeftButtonUp += (o, e) => Open(); box.TextChanged += (o, e) => { if (pop.IsOpen) Sync(); };
-            KeyEventHandler esc = (o, e) => { if (e.Key != Key.Escape || !pop.IsOpen) return; pop.IsOpen = false; e.Handled = true; }; g.PreviewKeyDown += esc; all.PreviewKeyDown += esc; // Esc ปิดปฏิทินก่อน ไม่ใช่ปิดทั้งหน้าต่าง
+            KeyEventHandler esc = (o, e) => { if (e.Key != Key.Escape || !pop.IsOpen || hours.IsDropDownOpen || minutes.IsDropDownOpen) return; pop.IsOpen = false; e.Handled = true; }; g.PreviewKeyDown += esc; all.PreviewKeyDown += esc; // Esc ปิดปฏิทินก่อน ไม่ใช่ปิดทั้งหน้าต่าง
             return f;
         }
         static readonly string[] Months = { "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม" };
