@@ -145,7 +145,7 @@ namespace ITToolbox
         public static Done Stored(List<Done> all, string name, string version) => version == "" ? null : all.FirstOrDefault(d => d.Pack != "" && d.To == version && Bare(d.Name) == Bare(name) && Directory.Exists(PackDir(d.Pack)));
 
         // ---------- ติดตั้ง ----------
-        public class Check { public string Now = "", After = "", Back = ""; public bool Skip; public LinUpdates.Plan Plan; public Package Pack; } // Pack = ชุดไฟล์เฉพาะเครื่องนี้ (จากคลังอัปเดต)
+        public class Check { public string Now = "", After = "", Back = "", Note = ""; public bool Skip; public LinUpdates.Plan Plan; public Package Pack; } // Pack = ชุดไฟล์เฉพาะเครื่องนี้ (จากคลังอัปเดต)
         /// <summary>ดูว่าเครื่องนี้จะเปลี่ยนอะไรและย้อนได้แค่ไหน ยังไม่ติดตั้ง (Linux เก็บแพ็กเกจเดิมไว้ในขั้นนี้)</summary>
         public static Check Look(Target t, Package p, List<Done> all, Ctx x)
         {
