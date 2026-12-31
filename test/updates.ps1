@@ -40,15 +40,14 @@ T 'Windows Update: new Windows version' {
   "$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion)"; $f = @($list | Where-Object Feature); if (!$f) { return 'none offered to this machine' }
   $r = $U::Install($me, (Pick $f[0]), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; "$($f[0].Name)  $($f[0].From) -> $($f[0].To)  $($r['รายละเอียดผล'])"
 }
-T 'install time in the local time zone' { # เครื่องทดสอบใช้ UTC จึงต้องเปลี่ยนเขตเวลาก่อน ไม่อย่างนั้นเวลาผิดก็ผ่าน
-  $tz = tzutil /g; tzutil /s 'SE Asia Standard Time'; [TimeZoneInfo]::ClearCachedData()
+T 'install time, whatever the region' { # DISM พิมพ์เวลา UTC ตามภูมิภาคของเครื่อง: ไทยได้ วัน/เดือน/พ.ศ.; เทียบกับข้อความที่แปลด้วยภูมิภาคเดียวกัน
+  $tz = tzutil /g; $was = (Get-Culture).Name; tzutil /s 'SE Asia Standard Time'; [TimeZoneInfo]::ClearCachedData()
   try {
-    $o = (dism /online /english /get-packages /format:list) -split "`r?`n"; $n = 0
-    foreach ($p in $U::DismList([string[]]$o)) {
-      $k = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages\$($p.Item1)"; if (!$k.InstallTimeHigh -or !$p.Item4) { continue }
-      $real = [DateTime]::FromFileTime(([long]$k.InstallTimeHigh -shl 32) + ([long]$k.InstallTimeLow -band 0xFFFFFFFFL)); $n++; "`n      $($p.Item4) = $real"; if ([Math]::Abs(($real - $p.Item4).TotalMinutes) -gt 2) { throw "$($p.Item1): $($p.Item4), registry $real" }
-    }; if (!$n) { throw 'nothing to compare' }
-  } finally { tzutil /s $tz; [TimeZoneInfo]::ClearCachedData() }
+    foreach ($c in 'th-TH', 'en-US') {
+      Set-Culture $c; $id = ''; $say = @{}; (dism /online /english /get-packages /format:list) -split "`r?`n" | ForEach-Object { if ($_ -match '^Package Identity : (.+)$') { $id = $Matches[1].Trim() } elseif ($_ -match '^Install Time : (.+)$') { $say[$id] = [DateTime]::Parse($Matches[1], [Globalization.CultureInfo]::GetCultureInfo($c), 'AssumeUniversal') } }; $n = 0
+      foreach ($r in $U::History($me, $x).Select("[_undo] LIKE 'kb%'")) { $d = $say["$($r['_undo'])".Split("`t")[1]]; $n++; if (!$d -or $r['เมื่อ'] -is [DBNull] -or [Math]::Abs(($d - $r['เมื่อ']).TotalMinutes) -gt 1) { throw "${c}: app $($r['เมื่อ']), dism $d" } }; "`n      $c $n compared, last $d"; if (!$n) { throw 'nothing to compare' }
+    }
+  } finally { Set-Culture $was; tzutil /s $tz; [TimeZoneInfo]::ClearCachedData() }
 }
 T 'history' { $h = $U::History($me, $x); $k = $h.Select("[_undo] LIKE 'kb%'"); $k | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง'])" }; foreach ($q in Get-HotFix | Where-Object { $_.HotFixID -and $_.Description -ne 'Update' }) { if (!($h.Select("[เปลี่ยนแปลง]='$($q.HotFixID)'"))) { "`n      not removable or not listed: $($q.HotFixID) $($q.Description)" } }; $h.Select("[ช่องทาง]='Windows Update'") | Select-Object -First 8 | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['ผล'])" }; "`n      $($h.Rows.Count) rows" }
 T 'drivers' {

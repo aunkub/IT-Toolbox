@@ -166,7 +166,7 @@ namespace ITToolbox
         {
             if (t.IsLocal) return "อ่าน WMI ของเครื่องนี้ไม่ได้: " + e.Message;
             if (e is UnauthorizedAccessException)
-                return (string.IsNullOrEmpty(t.User) ? $"{t.Host} ปฏิเสธสิทธิ์ของบัญชีที่เปิดโปรแกรมอยู่: ใส่บัญชีและรหัสผ่านผู้ดูแลก่อน แล้วลองอีกครั้ง\n" : $"{t.Host} ปฏิเสธสิทธิ์: ") + $"ใช้บัญชีที่เป็น Administrator ของเครื่องนั้น (เครื่องที่ไม่อยู่ใน Domain อาจติด UAC remote restrictions)";
+                return (string.IsNullOrEmpty(t.User) ? $"{t.Host} ปฏิเสธสิทธิ์ของบัญชีที่เปิดโปรแกรมอยู่: ใส่บัญชีและรหัสผ่านผู้ดูแลก่อน แล้วลองอีกครั้ง\n" : $"{t.Host} ปฏิเสธสิทธิ์: ชื่อหรือรหัสผ่านไม่ถูก หรือบัญชีไม่มีสิทธิ์ · ") + $"ใช้บัญชีที่เป็น Administrator ของเครื่องนั้น (เครื่องที่ไม่อยู่ใน Domain อาจติด UAC remote restrictions)";
             if (e is COMException c && (uint)c.ErrorCode == 0x800706BA)
                 return $"ติดต่อ WMI ของ {t.Host} ไม่ได้ ({NoAnswer}): {HowToOpen}";
             return $"อ่าน WMI ของ {t.Host} ไม่ได้: {e.Message}";
