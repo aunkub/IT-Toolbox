@@ -11,6 +11,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: dotnet build src -c Release -v q
       - run: |
-          if ('${{ matrix.region }}' -eq 'th-TH') { Set-Culture th-TH; tzutil /s 'SE Asia Standard Time' }
+          if ('${{ matrix.region }}' -eq 'th-TH') { Set-Culture th-TH; tzutil /s 'SE Asia Standard Time'; foreach ($k in 'S-1-5-18', 'S-1-5-19', 'S-1-5-20', '.DEFAULT') { reg copy "HKCU\Control Panel\International" "HKU\$k\Control Panel\International" /s /f | Out-Null }; Get-Process WmiPrvSE -ErrorAction SilentlyContinue | Stop-Process -Force }
           Copy-Item src\bin\Release\net472 C:\w -Recurse; Copy-Item test\try\truth.ps1 C:\w; $m = if ('${{ matrix.os }}' -like '*arm') { '/machine amd64' }
           cmd /v /c "start /b /wait $m powershell -NoProfile -ExecutionPolicy Bypass -File C:\w\truth.ps1 C:\w\ITToolbox.exe & exit !errorlevel!"; exit $LASTEXITCODE
