@@ -2,57 +2,22 @@ name: try
 on: { push: { branches: [try-151] } }
 permissions: { contents: read }
 jobs:
-  lock:
-    runs-on: windows-2022
-    timeout-minutes: 30
-    defaults: { run: { shell: powershell } }
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          [Console]::OutputEncoding = [Text.Encoding]::UTF8; dotnet build src -c Release -v q; New-Item -ItemType Directory -Force C:\w | Out-Null; Copy-Item src\bin\Release\net472\ITToolbox.exe, test\try\lock.ps1 C:\w
-          $pw = 'Aa1!' + [guid]::NewGuid().ToString('N'); "::add-mask::$pw"; net accounts /lockoutthreshold:0
-          1..20 | ForEach-Object { New-LocalUser ('p{0:00}' -f $_) -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null }
-          Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1 -Type DWord
-          Start-Service docker; for ($i = 0; $i -lt 30 -and !(Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4 -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 }
-          $ip = (Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4).IPAddress; Set-NetFirewallProfile -All -Enabled False; $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'; docker pull -q $img
-          $r = docker run --rm -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\lock.ps1 $ip $env:COMPUTERNAME
-          'tries | user | feature | seconds | message'
-          foreach ($l in $r) { $u = $l.Split('|')[0]; if ($u -match '^p\d\d$') { "TRY $(([ADSI]"WinNT://./$u,user").BadPasswordAttempts.Value) | $l" } else { $l } }
-  dc:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          touch /tmp/ca; docker build --secret id=ca,src=/tmp/ca -f test/try/dc.Dockerfile -t dc test/try; docker export "$(docker create dc)" | gzip -1 > dc.tar.gz
-      - uses: actions/upload-artifact@v4
-        with: { name: dc, path: dc.tar.gz, retention-days: 1, compression-level: 0 }
-  domain:
-    needs: dc
-    runs-on: windows-2025
-    timeout-minutes: 30
-    defaults: { run: { shell: powershell } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: dc, path: img }
-      - run: dotnet build src -c Release -v q; dotnet build test/try/many.csproj -c Release -v q; exit $LASTEXITCODE
-      - run: |
-          $env:WSL_UTF8 = 1; [Console]::OutputEncoding = [Text.Encoding]::UTF8; New-Item -ItemType Directory -Force C:\wsl | Out-Null; wsl --import dc C:\wsl\dc "$pwd\img\dc.tar.gz" --version 2
-          Start-Process wsl "-d dc -u root -- sleep 1500" -WindowStyle Hidden; Start-Sleep 10; wsl -d dc -u root -- /dc.sh; $ip = (wsl -d dc -u root -- hostname -I).Trim().Split(' ')[0]; .\test\try\domain.ps1 $ip; exit $LASTEXITCODE
-  group:
-    runs-on: windows-2025
-    timeout-minutes: 30
-    defaults: { run: { shell: powershell } }
-    steps:
-      - uses: actions/checkout@v4
-      - run: dotnet build src -c Release -v q; dotnet build test/try/many.csproj -c Release -v q; exit $LASTEXITCODE
-      - run: .\test\try\group.ps1 "$pwd\src\bin\Release\net472\ITToolbox.exe"; exit $LASTEXITCODE
-  monkey:
-    strategy: { fail-fast: false, matrix: { seed: [1, 2, 3, 4], os: [windows-2022, windows-2025] } }
+  thai:
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025, windows-11-arm] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 15
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v4
       - run: dotnet build src -c Release -v q
-      - run: .\test\try\monkey.ps1 "$pwd\src\bin\Release\net472\ITToolbox.exe" ${{ matrix.seed }}; exit $LASTEXITCODE
+      - run: |
+          Set-Culture th-TH; Set-WinHomeLocation 227; tzutil /s 'SE Asia Standard Time'
+          foreach ($k in 'S-1-5-18', '.DEFAULT') { reg copy "HKCU\Control Panel\International" "HKU\$k\Control Panel\International" /s /f | Out-Null }
+          Copy-Item src\bin\Release\net472 C:\w -Recurse; Copy-Item test\try\thai.ps1 C:\w
+          $ps = "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe"; $m = if ('${{ matrix.os }}' -like '*arm') { '/machine amd64' }
+          cmd /v /c "start /b /wait $m powershell -NoProfile -ExecutionPolicy Bypass -File C:\w\thai.ps1 C:\w\ITToolbox.exe user & exit !errorlevel!"; $a = $LASTEXITCODE
+          if (!$m) { # งานที่เครื่องอื่นรันด้วยบัญชีระบบ
+            schtasks /create /tn t /ru SYSTEM /sc once /st 23:59 /f /tr "cmd /c $ps -NoProfile -ExecutionPolicy Bypass -File C:\w\thai.ps1 C:\w\ITToolbox.exe system > C:\w\sys.txt 2>&1" | Out-Null; schtasks /run /tn t; Start-Sleep 5; for ($i = 0; $i -lt 100 -and (Get-ScheduledTask t).State -eq 'Running'; $i++) { Start-Sleep 2 }
+            [Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content C:\w\sys.txt -Encoding UTF8; $a += (Get-ScheduledTaskInfo t).LastTaskResult
+          }
+          exit $a
