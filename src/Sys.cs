@@ -88,7 +88,7 @@ namespace ITToolbox
         {
             var r = Map(t, "SELECT * FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=TRUE", "การ์ด|IP|Subnet|Gateway|DNS|DHCP|MAC", o => new object[] { Wmi.S(o, "Description"), Wmi.S(o, "IPAddress"), Wmi.S(o, "IPSubnet"), Wmi.S(o, "DefaultIPGateway"), Wmi.S(o, "DNSServerSearchOrder"), Wmi.S(o, "DHCPEnabled") == "True" ? "ใช่ " + Wmi.S(o, "DHCPServer") : "ไม่", Wmi.S(o, "MACAddress") });
             var seen = string.Join(", ", r.Rows.Cast<DataRow>().Select(i => i["IP"])).Split(new[] { ", " }, StringSplitOptions.None); // WMI รุ่นเก่าไม่มีการ์ดเสมือนของ Hyper-V, WSL และ container
-            try { foreach (var o in Wmi.Q(t, "SELECT * FROM MSFT_NetIPAddress", "StandardCimv2")) if (Wmi.D(o, "AddressFamily") == 2 && Wmi.D(o, "AddressState") == 4 && Wmi.D(o, "Store") == 1 && Wmi.S(o, "IPAddress") is var ip && !ip.StartsWith("127.") && !seen.Contains(ip)) r.Rows.Add(Wmi.S(o, "InterfaceAlias"), ip, "/" + Wmi.S(o, "PrefixLength")); } catch (UserError) { }
+            try { foreach (var o in Wmi.Q(t, "SELECT * FROM MSFT_NetIPAddress", "StandardCimv2")) if (Wmi.D(o, "AddressFamily") == 2 && Wmi.D(o, "AddressState") == 4 && Wmi.D(o, "Store") == 1 && Wmi.S(o, "IPAddress") is var ip && !ip.StartsWith("127.") && !seen.Contains(ip)) r.Rows.Add(Wmi.S(o, "InterfaceAlias"), ip, "/" + Wmi.S(o, "PrefixLength"), "", "", "", ""); } catch (UserError) { }
             return r;
         }
 
