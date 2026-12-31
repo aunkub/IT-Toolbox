@@ -459,7 +459,7 @@ namespace ITToolbox
                 else s.Run((c == 1 ? "อ่านประวัติอัปเดตของ " : "อ่านไดรเวอร์ของ ") + t.Label, x => c == 1 ? Updates.History(t, x) : Updates.DriverTable(t), r => Done(r, "", null));
             });
             void Show() { tv.Set(cache[cur], cur == 0 ? "ทุกอย่างเป็นเวอร์ชันล่าสุดแล้ว" : "ยังไม่มีประวัติ"); tv.Note = notes[cur]; }
-            void Pick(int i) { cur = i; info.Visibility = up.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; page.Visibility = i != 1 ? Visibility.Visible : Visibility.Collapsed; undo.Visibility = i != 0 ? Visibility.Visible : Visibility.Collapsed; if (cache[i] != null) Show(); else if (s.Busy) { tv.Set(new DataTable(), "รองานก่อนหน้าเสร็จ แล้วจะอ่านให้เอง"); tv.Note = ""; } else Load(); }
+            void Pick(int i) { cur = i; info.Visibility = up.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; page.Visibility = i != 1 ? Visibility.Visible : Visibility.Collapsed; undo.Visibility = i != 0 ? Visibility.Visible : Visibility.Collapsed; if (cache[i] != null) { Show(); return; } bool busy = s.Busy; tv.Set(new DataTable(), busy ? "รองานก่อนหน้าเสร็จ แล้วจะอ่านให้เอง" : "กำลังอ่าน อาจใช้เวลาสักครู่\nถ้าอ่านไม่สำเร็จ กดตรวจสอบอีกครั้ง"); tv.Note = ""; if (!busy) Load(); } // ไม่ปล่อยรายการของแท็บเดิมค้างไว้ใต้ชื่อแท็บใหม่
             DataRowView Sel() => tv.Selected ?? throw new UserError("คลิกเลือกรายการในตารางก่อน");
             Upd U() => list[(int)(long)Sel()["_i"]];
             void Detail() => Shell.Try(() => { if (cur != 0) { Dlg.Row(Sel()); return; } var u = U(); var t = at; s.Run("อ่านรายละเอียดของ " + u.Name, x => Updates.Detail(t, u, x), r => Dlg.Row(r.DefaultView[0])); });
