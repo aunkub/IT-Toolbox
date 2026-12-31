@@ -488,7 +488,7 @@ namespace ITToolbox
                 s.Run("ลบออกจากคลัง", x => { foreach (var p in pick) { x.Check(); x.Say("ลบ " + p.Kb); Store.Drop(p); } return 0; }, _ => Load(), log: new Target(), detail: string.Join(", ", pick.Select(p => $"{p.Win} {p.Kb}")));
             }
             tv = new TableView("store", "", UI.Btn("ลบ", Drop, "Danger")) { Title = "update-store", PickAll = true };
-            var top = new StackPanel(); top.Children.Add(UI.Bar(UI.Field("ที่เก็บไฟล์อัปเดต", at), UI.Btn("เลือกโฟลเดอร์", Folder, "Ghost"), UI.Field("เว้นว่าง (GB)", spare), UI.Btn("ใช้ที่เก็บนี้", Keep), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => { Need(); UI.Open(Store.Root); }), "Ghost"))); top.Children.Add(UI.Bar(UI.Btn("เพิ่มจาก Microsoft", Add), UI.Btn("นำไฟล์เข้า", Import, "Ghost"), UI.Btn("รีเฟรช", Load, "Ghost"))); // อยู่นอกตาราง เพราะแถบปุ่มของตารางซ่อนเมื่อคลังว่าง
+            var top = new StackPanel(); top.Children.Add(UI.Bar(UI.Field("ที่เก็บไฟล์อัปเดต", at), UI.Btn("เลือกโฟลเดอร์", Folder, "Ghost"), UI.Field("เว้นว่าง (GB)", spare), UI.Btn("ใช้ที่เก็บนี้", Keep), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => { Need(); UI.Open(Store.Root); }), "Ghost"))); var add = UI.Bar(UI.Btn("เพิ่มจาก Microsoft", Add), UI.Btn("นำไฟล์เข้า", Import, "Ghost"), UI.Btn("รีเฟรช", Load, "Ghost")); add.Margin = new Thickness(0, 8, 0, 0); top.Children.Add(add); // อยู่นอกตาราง เพราะแถบปุ่มของตารางซ่อนเมื่อคลังว่าง
             var ui = UI.Rows((UI.Card(top), false), (TableCard(tv), true)); Load(); return ui;
         }
 
