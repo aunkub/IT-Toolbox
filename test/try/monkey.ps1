@@ -10,9 +10,11 @@ Add-Type 'using System; using System.Runtime.InteropServices; public class Ms { 
 # เมาส์จริงเหมือนคนกด: สั่งผ่าน UI Automation แล้วมีหน้าต่างเปิดซ้อน คำสั่งจะค้างจนหน้าต่างปิด
 function Click($e) { $r = $e.Current.BoundingRectangle; $null = [Ms]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); [Ms]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Ms]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
 function Act($t) { $acts.Add("$((Get-Date).ToString('HH:mm:ss.f')) $t") }
-$end = (Get-Date).AddMinutes($Minutes); $n = 0
+function Size($w) { $p = Get-Process -Id $app.Id; "memory $w $([int]($p.PrivateMemorySize64 / 1MB)) MB private, handles $($p.HandleCount), threads $($p.Threads.Count)" }
+$end = (Get-Date).AddMinutes($Minutes); $n = 0; $tell = Get-Date
 while ((Get-Date) -lt $end) {
   if ($app.HasExited) { "BUG   the program closed itself, code $($app.ExitCode)"; $bug++; break }
+  if ((Get-Date) -ge $tell) { Size "at $([int]($Minutes - ($end - (Get-Date)).TotalMinutes)) min"; $tell = (Get-Date).AddMinutes(3) }
   try {
     $ws = @(Wins); if (!$ws) { Start-Sleep -Milliseconds 300; continue }
     $ok = Find 'ตกลง' $Btn
@@ -34,6 +36,7 @@ while ((Get-Date) -lt $end) {
   Start-Sleep -Milliseconds $rnd.Next(30, 900)
 }
 "seed ${Seed}: $n actions, $($count.Count) different, $bug bugs"; $p = Get-Process -Id $app.Id -ErrorAction SilentlyContinue; if ($p) { "memory $([int]($p.WorkingSet64 / 1MB)) MB, handles $($p.HandleCount), threads $($p.Threads.Count)" }; Shot "end-$Seed"
+$c = Find 'ยกเลิก' $Btn; if ($c -and !$c.Current.IsOffscreen) { Click $c }; Start-Sleep 90; Size 'after 90 s of rest'
 # หลังกดมั่ว โปรแกรมต้องยังใช้ได้และปิดได้
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime', 'Application Error'; StartTime = (Get-Date).AddMinutes(-$Minutes - 2) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'ITToolbox' } | Select-Object -First 3 | ForEach-Object { $bug++; "BUG   crash: $($_.Message.Substring(0, [Math]::Min(700, $_.Message.Length)))" }
 exit $bug
