@@ -16,7 +16,7 @@ T 'event log' { # [NullString]: PowerShell แปลง $null เป็น "" �
   $more = $false; $ev = [ITToolbox.EventReader]::Read($t, 'System', [NullString]::Value, 720, $true, $x, [ref]$more); $a = [ITToolbox.Logs]::Analyze($ev)
   if (!$ev.Count -or $a.Rows[0]['ข้อความล่าสุด'].Length -lt 10) { throw 'no message text' }; "$($ev.Count) events, $($a.Rows.Count) groups: $($a.Rows[0]['ข้อความล่าสุด'].Split("`n")[0])"
 }
-T 'firewall rules' { $r = [ITToolbox.Sys]::FirewallRules($t, [ITToolbox.Sys]::Firewall($t).Item1, $x); if ($r.Select("[ชื่อกฎ]='IT Toolbox remote'").Count -ne 4) { throw 'our 4 rules not listed' }; "$($r.Rows.Count) rules" }
+T 'firewall rules' { $r = [ITToolbox.Sys]::FirewallRules($t, [ITToolbox.Sys]::Firewall($t).Item1, $x); if ($r.Select("[ชื่อกฎ]='IT Toolbox remote'").Count -ne 4) { throw 'our 4 rules not listed' }; $odd = $r.Select("[ชื่อกฎ] LIKE '@*'"); if ($odd.Count) { throw "$($odd.Count) names not readable: $($odd[0][0])" }; "$($r.Rows.Count) rules" }
 T 'compare services' { $g = ([ITToolbox.Sys]::Inventory | Where-Object Item1 -eq Services).Item2; $r = [ITToolbox.Sys]::CompareServices($g.Invoke((New-Object ITToolbox.Target)), $g.Invoke($t), 'container', 'host'); $r.Item2 }
 T 'share' { $t.ConnectShare(); $s = [ITToolbox.Disk]::Scan("$($t.Root)\lab", $x); if ($s.Files -ne 1) { throw "$($s.Files) files" }; $t.Root }
 T 'share follows the account' { # บัญชีที่ไม่ใช่ผู้ดูแลต้องไม่ได้ใช้ session ของบัญชีก่อนหน้า
