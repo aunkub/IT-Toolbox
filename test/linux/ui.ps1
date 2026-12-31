@@ -45,6 +45,15 @@ Step 'linux-25-install' { # ติดตั้งจาก repository (linux-23 
   $t = Text; if ($t -notcontains 'ติดตั้งครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; if ((& $Ask 'cat /usr/share/ittb-demo/version') -notlike '2.0*') { throw 'not installed' }
   Press 'ย้อนกลับ'; Start-Sleep 2; Tick 'ittb-demo'; Shot 'linux-25-undo'; Press 'ย้อนกลับที่เลือก'; Start-Sleep 1; Press 'ยืนยันย้อนกลับ'; Start-Sleep 2; Idle 150; Start-Sleep 1; $t = Text; if ($t -notcontains 'ย้อนกลับครบ 1 เครื่อง') { throw "result: $($t -join ' | ')" }; Press 'ตกลง'; Gone '/usr/share/ittb-demo'; for ($n = 0; $n -lt 10 -and ($t = Text) -notcontains 'ย้อนกลับแล้ว'; $n++) { Start-Sleep 1 }; if ($t -notcontains 'ย้อนกลับแล้ว') { throw "row: $($t -join ' | ')" }
 }
+Step 'linux-25-restart' { # เปิดหน้าค้างไว้: รหัสผิดต้องถูกลองครั้งเดียว และเครื่องที่หายไประหว่างรีสตาร์ตต้องได้ผลเองเมื่อกลับมา
+  $see = { param($p) for ($n = 0; $n -lt 36; $n++) { if ((Text) -like $p) { "      $((Text) -like $p)"; return }; Start-Sleep 5 }; throw "no '$p': $((Text) -join ' | ')" }; $tries = { [int](& $Ask 'journalctl --no-pager | grep -c Failed.password') }
+  $d = '/var/lib/ittoolbox/20260101-000000'; & $Ask "mkdir -p $d; cd $d; touch later.sh begun plan.txt"; Page 'ตั้งเวลา'; Page 'เครื่องอื่น'; Fill 'บัญชี Linux' $User; Fill 'รหัสผ่าน Linux' 'wrong'; $id = 'a' * 32; $f = 'yyyy-MM-ddTHH:mm:ssZ'; $now = [DateTime]::UtcNow
+  [IO.File]::WriteAllText("$env:ProgramData\ITToolbox\Later\$id.xml", "<Later xmlns=`"http://schemas.datacontract.org/2004/07/ITToolbox`"><Detail>restart</Detail><Host>$Ip</Host><Id>$id</Id><Linux>true</Linux><Stamp>20260101-000000</Stamp><State>รอเวลา</State><Text></Text><What>อัปเดต</What><When><From>$($now.AddMinutes(-9).ToString($f))</From><Gap>0</Gap><Reboot>true</Reboot><Until>$($now.AddHours(5).ToString($f))</Until></When></Later>")
+  $a = & $tries; Page 'เครื่องนี้'; Page 'เครื่องอื่น'; & $see '*ใส่บัญชีแล้วกดตรวจสอบผล*'; $b = & $tries; Start-Sleep 130; $c = & $tries; "      wrong password: $a, $b, $c"; if ($b -le $a -or $c -ne $b) { throw 'must try once only' }
+  Fill 'รหัสผ่าน Linux' $env:PW; & $see '*ตรวจสอบผลล่าสุดเมื่อ*'; if ((Text) -notcontains 'กำลังทำ') { throw 'not running' }
+  & $Ask 'systemctl stop ssh.socket ssh sshd 2>/dev/null; pkill -x sshd'; & $see '*จะลองใหม่ทุก 1 นาที*'; Shot 'linux-25-away'; if ((Text) -notcontains 'กำลังทำ' -or (Find 'ตกลง' $Btn)) { throw 'must stay quiet' }
+  & $Ask "cd $d; echo ok > state; date +%s > at; touch done; systemctl start ssh || systemctl start sshd"; & $see '*จบแล้ว 1 งาน · ตรวจสอบผลล่าสุดเมื่อ*'; & $Ask "rm -r $d"
+}
 Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; foreach ($q in 'ถอน ittb-demo', $Ip, 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { throw "no $q" } } }
 Stop-Process -Id $app.Id
 if ($bad) { throw "failed: $($bad -join ', ')" }
