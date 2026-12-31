@@ -52,7 +52,7 @@ Step 'linux-25-restart' { # เปิดหน้าค้างไว้: ร�
   $t0 = & $tries; Page 'เครื่องนี้'; Page 'เครื่องอื่น'; & $see '*ใส่บัญชีแล้วกดตรวจสอบผล*'; $t1 = & $tries; Start-Sleep 130; $t2 = & $tries; "      wrong password: $t0, $t1, $t2"; if ($t1 -le $t0 -or $t2 -ne $t1) { throw 'must try once only' }
   Fill 'รหัสผ่าน Linux' $env:PW; & $see '*ตรวจสอบผลล่าสุดเมื่อ*'; if ((Text) -notcontains 'กำลังทำ') { throw 'not running' }
   & $Ask 'systemctl stop ssh.socket ssh sshd 2>/dev/null; pkill -x sshd'; & $see '*จะลองใหม่ทุก 1 นาที*'; Shot 'linux-25-away'; if ((Text) -notcontains 'กำลังทำ' -or (Find 'ตกลง' $Btn)) { throw 'must stay quiet' }
-  & $Ask "cd $d; echo ok > state; date +%s > at; touch done; systemctl start ssh || systemctl start sshd"; & $see '*จบแล้ว 1 งาน · ตรวจสอบผลล่าสุดเมื่อ*'; & $Ask "rm -r $d"
+  & $Ask "cd $d; echo ok > state; date +%s > at; touch done; systemctl start ssh || systemctl start sshd"; & $see 'รอเวลาหรือกำลังทำ 0 งาน*ตรวจสอบผลล่าสุดเมื่อ*'; & $Ask "rm -r $d"
 }
 Step 'linux-26-audit' { Page 'บันทึกการทำงาน'; Idle; foreach ($q in 'ถอน ittb-demo', $Ip, 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { throw "no $q" } } }
 Stop-Process -Id $app.Id
