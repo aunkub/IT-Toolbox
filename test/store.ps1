@@ -1,7 +1,7 @@
 ﻿# คลังอัปเดต: ค้นหาและดาวน์โหลดจริงจาก Microsoft แล้วเก็บ ย้าย และส่งติดตั้ง; ใช้ใน CI เท่านั้น เพราะสร้างแชร์และติดตั้งอัปเดต
 param($Exe)
 $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$null = [Reflection.Assembly]::LoadFrom($Exe); $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $bad = 0; $St = [ITToolbox.Store]; $f = [Reflection.BindingFlags]'NonPublic,Static'
+$null = [Reflection.Assembly]::LoadFrom($Exe); $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $bad = 0; $St = [ITToolbox.Store]
 function T($n, [scriptblock]$do) { $sw = [Diagnostics.Stopwatch]::StartNew(); try { "ok    $n  $(& $do)  [$([int]$sw.Elapsed.TotalSeconds)s]" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)  $($_.ScriptStackTrace -replace '\s+', ' ')" } }
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return "`n      refused: $($e.Message -replace '\s+', ' ')" }; throw "should fail: $part" }
 function Left($d) { @(Get-ChildItem $d -Recurse -Force -File | ForEach-Object FullName) }
@@ -21,6 +21,10 @@ T 'download' {
   $m = $St::Fetch($net, $x); $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1) { throw "$($l.Count) in the store" }; foreach ($i in $l[0].Files) { if (!$i.Version -or !$i.Pack) { throw "$($i.Name) has no version" }; "`n      $($i.Name) = $($i.Pack) $($i.Version)" }
   if ($l[0].Files.Count -ne 2) { throw "$($l[0].Files.Count) files, Server 2019 needs one for 4.7.2 and one for 4.8" }; $again = $St::Fetch($net, $x); if ($again -notlike '*มีในคลังแล้ว*') { throw $again }; "$m"
 }
+T 'same file for another version is not downloaded twice' {
+  $o = $best | Where-Object { $_.Win -eq 'Windows 10 1809' -and $_.Kind -eq $St::Net }; $say = New-Object 'Collections.Generic.List[string]'; $y = New-Object ITToolbox.Ctx; $y.Say = { param($m) $say.Add($m) }; $free = (Get-PSDrive C).Free; $null = $St::Fetch($o, $y); if ($say -like 'ดาวน์โหลด*') { throw 'downloaded again' }
+  $used = $free - (Get-PSDrive C).Free; $l = @($St::List($St::Root, $x)); if ($l.Count -ne 2) { throw "$($l.Count)" }; $St::Drop(($l | Where-Object Win -eq $o.Win)); $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1) { throw 'the other one is gone' }; "used $([int]($used / 1MB)) MB"
+}
 T 'stop during a download' {
   $c = New-Object Threading.CancellationTokenSource; $y = New-Object ITToolbox.Ctx; $y.Ct = $c.Token; $c.CancelAfter(4000); $o = $best | Where-Object { $_.Win -eq 'Windows Server 2016' -and $_.Kind -eq $St::Os }; $n = (Left $St::Root).Count
   try { $null = $St::Fetch($o, $y); throw 'finished?' } catch { if ("$($_.Exception.InnerException.GetType().Name)" -ne 'OperationCanceledException') { throw } }; if ((Left $St::Root).Count -ne $n) { throw 'files left' }; 'nothing left'
@@ -33,10 +37,10 @@ T 'disk fills up while downloading' { # ดิสก์เสมือน 60 MB 
 }
 T 'move to a share' { $m = $St::Use($share, $true, $x); $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1 -or !$l[0].Dir.StartsWith($share)) { throw "$($l.Count) $($l.Dir)" }; if (Left $drive) { throw 'old files still there' }; $m }
 T 'share disappears while downloading' {
-  $j = Start-Job { Start-Sleep 7; Remove-SmbShare ittb-store -Force }; $o = $best | Where-Object { $_.Win -eq 'Windows Server 2016' -and $_.Kind -eq $St::Os }; try { Fails 'เขียนลงคลังไม่ได้' { $St::Fetch($o, $x) } } finally { $null = Wait-Job $j; Remove-Job $j; $null = New-SmbShare -Name ittb-store -Path $real -FullAccess Everyone }
+  $j = Start-Job { Start-Sleep 3; Remove-SmbShare ittb-store -Force }; $o = $best | Where-Object { $_.Win -eq 'Windows Server 2016' -and $_.Kind -eq $St::Os }; try { Fails 'เขียนลงคลังไม่ได้' { $St::Fetch($o, $x) } } finally { $null = Wait-Job $j; Remove-Job $j; $null = New-SmbShare -Name ittb-store -Path $real -FullAccess Everyone }
   $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1) { throw "$($l.Count) in the store" }; Get-ChildItem $real -Directory -Filter .new-* | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays(-2) }; $null = $St::List($St::Root, $x); if (Get-ChildItem $real -Directory -Filter .new-*) { throw 'half files stay' }; 'half files are cleaned'
 }
-$s = @($St::List($St::Root, $x))[0]; $pack = $St.GetMethod('Pack', $f); function Pack($i) { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $l.Add($i); , $pack.Invoke($null, @($l, $x)) }
+$s = @($St::List($St::Root, $x))[0]; function Pack($i) { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $l.Add($i); , $St::Pack($l, $x) }
 T 'changed file is refused' { $p = "$($s.Dir)\$($s.Files[0].Name)"; $b = [IO.File]::ReadAllBytes($p); $b[$b.Length - 5000] = $b[$b.Length - 5000] -bxor 1; Copy-Item $p C:\keep.msu; [IO.File]::WriteAllBytes($p, $b); try { Fails 'ลายเซ็น' { Pack $s } } finally { Copy-Item C:\keep.msu $p -Force } }
 T 'swapped file is refused' { $p = "$($s.Dir)\$($s.Files[0].Name)"; Copy-Item "$($s.Dir)\$($s.Files[1].Name)" $p -Force; try { Fails 'ไม่ตรงกับตอนที่เก็บ' { Pack $s } } finally { Copy-Item C:\keep.msu $p -Force } } # ลายเซ็นถูกต้องแต่คนละไฟล์
 T 'bring in files' {
@@ -48,8 +52,8 @@ $m = $St::Look($me); "this machine: $($m.Win) $($m.Arch) $($m.Build).$($m.Rev) .
 T 'install on this machine' {
   $r = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)); $r | Where-Object { $big -or $_.Kind -ne $St::Os } | ForEach-Object { "`n      $($_.Label): $($St::Fetch($_, $x))" }
   $all = $St::List($St::Root, $x); $d = New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'; $c = $St::Plan($me, $all, $d, $x); "`n      now $($c.Now); needs: $($c.After); skip $($c.Skip)"
-  $mine = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $all | Where-Object Win -eq $m.Win | Sort-Object { $_.Kind -eq $St::Os } | ForEach-Object { $mine.Add($_) }; $c = New-Object 'ITToolbox.Installer+Check'; $c.Pack = $pack.Invoke($null, @($mine, $x)) # ส่งทุกตัวแม้เครื่องมีแล้ว เพื่อทดสอบการส่งและการแปลผล
+  $mine = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $all | Where-Object Win -eq $m.Win | Sort-Object { $_.Kind -eq $St::Os } | ForEach-Object { $mine.Add($_) }; $c = New-Object 'ITToolbox.Installer+Check'; $c.Pack = $St::Pack($mine, $x) # ส่งทุกตัวแม้เครื่องมีแล้ว เพื่อทดสอบการส่งและการแปลผล
   "`n      $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", '; ')"; if ($l = Get-ChildItem C:\ProgramData\ITToolbox -Recurse -Filter *.msu) { throw "left on the machine: $($l.FullName)" }
 }
-T 'delete' { $St::List($St::Root, $x) | ForEach-Object { $St::Drop($_) }; if (@($St::List($St::Root, $x)).Count) { throw 'still listed' }; if (Left $real) { throw 'files left' } }
+T 'delete' { $St::List($St::Root, $x) | ForEach-Object { $St::Drop($_) }; if (@($St::List($St::Root, $x)).Count) { throw 'still listed' }; if ($l = Left $real) { throw "left $l" } }
 if ($bad) { "$bad failed"; exit 1 }

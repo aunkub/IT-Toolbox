@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
@@ -176,14 +177,21 @@ namespace ITToolbox
                 h.TransformFinalBlock(b, 0, 0); o.Flush(true); var got = Convert.ToBase64String(h.Hash); if (sha != "" && got != sha) throw new UserError($"{Path.GetFileName(to)} ไม่ตรงกับต้นฉบับ อาจเสียระหว่างทาง ลองใหม่อีกครั้ง"); return got;
             }
         }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool CreateHardLink(string to, string from, IntPtr zero);
         /// <summary>ดาวน์โหลดหนึ่งรายการเข้าคลัง; คืนข้อความผล</summary>
         public static string Fetch(Stock s, Ctx x)
         {
-            var root = Check(Root); var to = Path.Combine(root, $"{s.Win} {s.Arch}", s.Kb); if (File.Exists(Path.Combine(to, Info))) return "มีในคลังแล้ว"; var links = Links(s.Id); if (links.Count == 0) throw new UserError("Microsoft ไม่มีไฟล์ .msu ของรายการนี้"); Room(root, s.Bytes); s.Files.Clear();
+            var root = Check(Root); var to = Path.Combine(root, $"{s.Win} {s.Arch}", s.Kb); if (File.Exists(Path.Combine(to, Info))) return "มีในคลังแล้ว"; var links = Links(s.Id); if (links.Count == 0) throw new UserError("Microsoft ไม่มีไฟล์ .msu ของรายการนี้"); Room(root, s.Bytes); s.Files.Clear(); var have = List(root, x).SelectMany(o => o.Files.Select(f => (file: Path.Combine(o.Dir, f.Name), f))).ToList(); // Windows หลายรุ่นใช้ไฟล์เดียวกัน เช่น 11 24H2 กับ 25H2
             Fresh(root, to, tmp =>
             {
                 foreach (var (url, sha) in links) // shortcut: หลุดกลางไฟล์ต้องเริ่มไฟล์นั้นใหม่, ต่อจากเดิมด้วย Range เมื่อมีคนใช้เน็ตช้ากับไฟล์หลาย GB
-                    try { var name = url.Split('/').Last(); using (var a = Ask(url).GetResponse()) using (var i = a.GetResponseStream()) s.Files.Add(new Msu { Name = name, Size = a.ContentLength, Sha = Save(i, Path.Combine(tmp, name), sha, $"ดาวน์โหลด {s.Kb} ({s.Win})", a.ContentLength, x) }); } catch (WebException e) { throw Web(e); } catch (IOException e) when (e.InnerException is System.Net.Sockets.SocketException) { throw new UserError("การดาวน์โหลดขาดกลางทาง ลองใหม่อีกครั้ง\n" + e.Message.Trim()); }
+                    try
+                    {
+                        var name = url.Split('/').Last(); var same = have.FirstOrDefault(h => h.f.Name == name && h.f.Sha == sha); if (same.f != null && CreateHardLink(Path.Combine(tmp, name), same.file, IntPtr.Zero)) { s.Files.Add(same.f); continue; }
+                        using (var a = Ask(url).GetResponse()) using (var i = a.GetResponseStream()) s.Files.Add(new Msu { Name = name, Size = a.ContentLength, Sha = Save(i, Path.Combine(tmp, name), sha, $"ดาวน์โหลด {s.Kb} ({s.Win})", a.ContentLength, x) });
+                    }
+                    catch (WebException e) { throw Web(e); }
+                    catch (IOException e) when (e.InnerException is System.Net.Sockets.SocketException) { throw new UserError("การดาวน์โหลดขาดกลางทาง ลองใหม่อีกครั้ง\n" + e.Message.Trim()); }
                 Finish(s, tmp, x);
             });
             return $"เก็บแล้ว {s.Files.Count} ไฟล์ {Util.Size(s.Bytes)}";
@@ -196,7 +204,10 @@ namespace ITToolbox
         }
         static bool Has(string file, string kb) => file.IndexOf(kb, StringComparison.OrdinalIgnoreCase) >= 0;
         /// <summary>คลังอาจอยู่ในแชร์ที่คนอื่นเขียนได้ และไฟล์นี้จะรันด้วยสิทธิ์สูงสุดที่ปลายทาง: รับเฉพาะที่ Microsoft ลงลายเซ็น</summary>
-        static void Genuine(string file, Ctx x) { var (state, by) = Package.Signature(file, x); if (state != "Valid" || !Regex.IsMatch(by, @"(^|, )O=Microsoft Corporation(,|$)")) throw new UserError($"{Path.GetFileName(file)} ไม่มีลายเซ็นที่ถูกต้องของ Microsoft จึงไม่ใช้ไฟล์นี้ ({state})"); }
+        static void Genuine(string file, Ctx x)
+        {
+            var (state, by) = Package.Signature(file, x); if (state == "" || state == "?") throw new UserError($"อ่าน {file} เพื่อตรวจลายเซ็นไม่ได้ ถ้าคลังอยู่ในแชร์ ตรวจว่ายังเข้าแชร์ได้"); if (state != "Valid" || !Regex.IsMatch(by, @"(^|, )O=Microsoft Corporation(,|$)")) throw new UserError($"{Path.GetFileName(file)} ไม่มีลายเซ็นที่ถูกต้องของ Microsoft จึงไม่ใช้ไฟล์นี้ ({state})");
+        }
         /// <summary>ชื่อ เวอร์ชัน และสถาปัตยกรรม จาก .xml ในไฟล์; ไฟล์ของ Windows 11 24H2 ขึ้นไปเป็นอีกรูปแบบ อ่านแบบนี้ไม่ได้ จึงว่าง</summary>
         internal static (string pack, string version, string arch) Identity(string file, Ctx x)
         {
@@ -215,7 +226,7 @@ namespace ITToolbox
             var root = Check(Root); var bad = files.FirstOrDefault(f => !IsName(Path.GetFileName(f)) || !Regex.IsMatch(f, @"kb\d{6,8}-(x64|arm64)", RegexOptions.IgnoreCase)); if (files.Length == 0 || bad != null) throw new UserError("ใช้ได้เฉพาะไฟล์ .msu ชื่อเดิมจาก Microsoft เช่น windows10.0-kb5143582-x64_….msu" + (bad == null ? "" : "\nที่เลือกมา: " + Path.GetFileName(bad)));
             string Kb(string f) => "KB" + Regex.Match(Path.GetFileName(f), @"kb(\d+)", RegexOptions.IgnoreCase).Groups[1].Value; var main = files.OrderByDescending(f => long.Parse(Kb(f).Substring(2))).First(); x.Say("อ่าน " + Path.GetFileName(main)); Genuine(main, x); // ตัวประกอบ (checkpoint) ออกก่อนเสมอ เลข KB จึงน้อยกว่า
             var (pack, version, _) = Identity(main, x); var net = pack.Contains("DotNet") || Has(main, "-ndp"); var s = new Stock { Kb = Kb(main), Arch = Regex.Match(main, @"-(x64|arm64)", RegexOptions.IgnoreCase).Groups[1].Value.ToLowerInvariant(), Win = win, Kind = net ? Net : pack.Contains("ServicingStack") ? Stack : Os, Date = File.GetLastWriteTime(main).Date };
-            if (win == "") { int b = Version.TryParse(version, out var v) ? v.Major : 0; var fit = Known.Where(k => k.build == b).ToList(); if (fit.Count != 1) throw new UserError($"ไฟล์นี้ใช้ได้กับ{(fit.Count == 0 ? "รุ่นที่อ่านจากไฟล์ไม่ได้" : string.Join(" และ ", fit.Select(k => k.name)))} เลือกรุ่น Windows เองแล้วลองอีกครั้ง"); s.Win = fit[0].name; }
+            if (win == "") { int b = Version.TryParse(version, out var v) ? v.Major : 0; var fit = Known.Where(k => k.build == b).ToList(); if (fit.Count != 1) throw new UserError((fit.Count == 0 ? "อ่านรุ่น Windows จากไฟล์นี้ไม่ได้" : "ไฟล์นี้ใช้ได้กับ " + string.Join(" และ ", fit.Select(k => k.name))) + "\nเลือกรุ่น Windows เองแล้วลองอีกครั้ง"); s.Win = fit[0].name; }
             s.Title = "นำเข้าเอง: " + string.Join(", ", files.Select(Path.GetFileName)); var to = Path.Combine(root, $"{s.Win} {s.Arch}", s.Kb); if (File.Exists(Path.Combine(to, Info))) return $"{s.Kb} มีในคลังแล้ว"; Room(root, files.Sum(f => new FileInfo(f).Length));
             Fresh(root, to, tmp => { foreach (var f in files) using (var i = new Watched(f, x)) s.Files.Add(new Msu { Name = Path.GetFileName(f), Size = i.Length, Sha = Save(i, Path.Combine(tmp, Path.GetFileName(f)), "", "คัดลอก " + Path.GetFileName(f), i.Length, x) }); Finish(s, tmp, x); });
             return $"เก็บ {s.Label} ของ {s.Win} แล้ว";
@@ -249,7 +260,7 @@ namespace ITToolbox
         }
         static long Room(Target t) => (long)Wmi.D(Wmi.Q(t, "SELECT FreeSpace FROM Win32_LogicalDisk WHERE DeviceID='C:'")[0], "FreeSpace");
         /// <summary>รวมหลายรายการเป็นชุดเดียว และตรวจลายเซ็นใหม่ก่อนส่ง</summary>
-        internal static Package Pack(List<Stock> need, Ctx x)
+        public static Package Pack(List<Stock> need, Ctx x)
         {
             var all = new Parcel { Name = "updates", Source = Root }; foreach (var s in need)
             {

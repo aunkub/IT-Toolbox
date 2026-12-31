@@ -470,8 +470,8 @@ namespace ITToolbox
             void Get(List<Stock> want) => s.Run("ดาวน์โหลดอัปเดต", x =>
             {
                 var r = Util.Tab("ผล", "รุ่น Windows", "KB", "รายละเอียดผล"); foreach (var w in want) { string ok = null, bad = null; try { x.Check(); ok = Store.Fetch(w, x); } catch (OperationCanceledException) { bad = "ยกเลิก"; } catch (UserError e) { bad = e.Message; } r.Rows.Add(bad == null ? Audit.Ok : bad == "ยกเลิก" ? Audit.Stop : Audit.Fail, w.Win, w.Kb, ok ?? bad); Audit.Add("ดาวน์โหลดอัปเดตเข้าคลัง", new Target(), w.Title, bad == null ? Audit.Ok : bad == "ยกเลิก" ? Audit.Stop : Audit.Fail, ok ?? bad); }
-                return r;
-            }, r => { int bad = r.Select($"[ผล]<>'{Audit.Ok}'").Length; var v = new TableView("store", "") { Title = "download-result", Height = 300 }; v.Set(r); Load(); Dlg.Custom(bad == 0 ? $"เก็บครบ {r.Rows.Count} รายการ" : $"ยังไม่ได้ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", bad == 0 ? "store" : "n-bad", null); });
+                var now = Store.List(Store.Root, x); return (r, old: now.Where(i => !Store.Latest(i, now)).ToList());
+            }, o => { var r = o.r; int bad = r.Select($"[ผล]<>'{Audit.Ok}'").Length; var v = new TableView("store", "") { Title = "download-result", Height = 300 }; v.Set(r); Load(); Dlg.Custom(bad == 0 ? $"เก็บครบ {r.Rows.Count} รายการ" : $"ยังไม่ได้ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", bad == 0 ? "store" : "n-bad", null); if (o.old.Count > 0) Remove(o.old, "ตัวใหม่กว่าที่มีในคลังใช้แทนได้แล้ว\n"); });
             void Import() => Shell.Try(() =>
             {
                 Need(); var d = new Microsoft.Win32.OpenFileDialog { Filter = "Windows Update (*.msu)|*.msu", Multiselect = true, Title = "เลือกไฟล์ .msu ทั้งหมดของ KB เดียวกัน" }; if (d.ShowDialog() != true) return; var win = UI.Combo(240, 0, new[] { "อ่านจากไฟล์" }.Concat(Store.Wins).ToArray());
@@ -480,9 +480,13 @@ namespace ITToolbox
             });
             void Drop() => Shell.Try(() =>
             {
-                var pick = tv.Checked().Select(r => all[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) throw new UserError("ติ๊กเลือกรายการที่จะลบก่อน"); if (!Dlg.Ask($"ลบ {pick.Count} รายการออกจากคลัง?", Lines(pick.Select(p => $"• {p.Win} {p.Arch}: {p.Label}")) + $"\n\nคืนพื้นที่ {Util.Size(pick.Sum(p => p.Bytes))} ดาวน์โหลดใหม่ได้ภายหลัง เครื่องที่ติดตั้งไปแล้วไม่ได้รับผลกระทบ", "ลบออกจากคลัง", "store")) return;
-                s.Run("ลบออกจากคลัง", x => { foreach (var p in pick) { x.Check(); x.Say("ลบ " + p.Kb); Store.Drop(p); } return 0; }, _ => Load(), log: new Target(), detail: string.Join(", ", pick.Select(p => $"{p.Win} {p.Kb}")));
+                var pick = tv.Checked().Select(r => all[(int)(long)r["_i"]]).ToList(); if (pick.Count == 0) throw new UserError("ติ๊กเลือกรายการที่จะลบก่อน"); Remove(pick, "");
             });
+            void Remove(List<Stock> pick, string why)
+            {
+                if (!Dlg.Ask($"ลบ {pick.Count} รายการออกจากคลัง?", why + Lines(pick.Select(p => $"• {p.Win} {p.Arch}: {p.Label}")) + $"\n\nคืนพื้นที่ {Util.Size(pick.Sum(p => p.Bytes))} ดาวน์โหลดใหม่ได้ภายหลัง เครื่องที่ติดตั้งไปแล้วไม่ได้รับผลกระทบ", "ลบออกจากคลัง", "store")) return;
+                s.Run("ลบออกจากคลัง", x => { foreach (var p in pick) { x.Check(); x.Say("ลบ " + p.Kb); Store.Drop(p); } return 0; }, _ => Load(), log: new Target(), detail: string.Join(", ", pick.Select(p => $"{p.Win} {p.Kb}")));
+            }
             tv = new TableView("store", "", UI.Btn("ลบ", Drop, "Danger"), UI.Btn("นำไฟล์เข้า", Import, "Ghost"), UI.Btn("เพิ่มจาก Microsoft", Add)) { Title = "update-store", PickAll = true };
             var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("ที่เก็บไฟล์อัปเดต", at), UI.Btn("เลือกโฟลเดอร์", Folder, "Ghost"), UI.Field("เว้นว่าง (GB)", spare), UI.Btn("ใช้ที่เก็บนี้", Keep), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => { Need(); UI.Open(Store.Root); }), "Ghost"), UI.Btn("รีเฟรช", Load, "Ghost"))), false), (TableCard(tv), true)); Load(); return ui;
         }
