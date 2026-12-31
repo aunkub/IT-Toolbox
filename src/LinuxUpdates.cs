@@ -200,7 +200,7 @@ end ok; [ -z ""$go"" ] || shutdown -r +1 'IT Toolbox'"
         public static Lin.Parts LaterState(Target t, string stamp, Ctx x) => new Lin.Parts(Ssh.Run(t, $"cd {Root}/{Stamp(stamp)} 2>/dev/null && [ -e later.sh ] || exit 0; echo @@state; if [ -e done ]; then cat state; elif [ -e begun ]; then echo begun; else echo wait; fi; echo @@at; cat at 2>/dev/null; echo @@why; cat why 2>/dev/null; echo @@info; cat info 2>/dev/null; echo @@add; cat added 2>/dev/null; echo @@miss; awk '/^@@/{{s=($0==\"@@miss\");next}} s' plan.txt 2>/dev/null; true", x, 60, true));
         public static void LaterStop(Target t, string stamp, Ctx x)
         {
-            string d = $"{Root}/{Stamp(stamp)}", u = "ittb-later-" + stamp; if (Ssh.Run(t, $"cd {d} 2>/dev/null || exit 0; touch cancel; sleep 1; if [ -e begun ]; then rm -f cancel; echo busy; exit 0; fi; systemctl disable -q --now {u}.timer; rm -f /etc/systemd/system/{u}.timer /etc/systemd/system/{u}.service; systemctl daemon-reload; cd /; rm -rf {d}", x, 60, true).Contains("busy")) throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล");
+            string d = $"{Root}/{Stamp(stamp)}", u = "ittb-later-" + stamp; if (Ssh.Run(t, $"cd {d} 2>/dev/null || exit 0; touch cancel; sleep 1; if [ -e begun ]; then rm -f cancel; echo busy; exit 0; fi; systemctl disable -q --now {u}.timer; rm -f /etc/systemd/system/{u}.timer /etc/systemd/system/{u}.service; systemctl daemon-reload; cd /; rm -rf {d}", x, 60, true).Contains("busy")) throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดตรวจสอบผลเพื่อดูผล");
         }
 
         // ---------- ประวัติและย้อนกลับ ----------

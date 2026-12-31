@@ -13,6 +13,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ITToolbox
 {
@@ -41,8 +42,8 @@ namespace ITToolbox
         static (FrameworkElement ui, Func<When> get) WhenBox(Action<bool> changed = null, int machines = 1)
         {
             var gaps = new[] { 0, 1, 2, 5, 10 }; var gap = UI.Combo(210, 1, gaps.Select(g => g == 0 ? "เริ่มพร้อมกันทุกเครื่อง" : $"เว้นเครื่องละ {g} นาที").ToArray()); var wave = UI.Bar(UI.Field("ทยอยเริ่ม", gap));
-            var pick = UI.Combo(150, 0, "ทันที", "ตามเวลาที่กำหนด"); var from = UI.Box(DateTime.Today.AddHours(22).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), 150); var until = UI.Box("05:00", 90); var boot = UI.Check("รีสตาร์ตเองเมื่อจำเป็น"); boot.Margin = new Thickness(0, 0, 0, 10);
-            var more = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom }; foreach (var c in new UIElement[] { UI.Field("เริ่มได้ตั้งแต่", from), UI.Field("เริ่มได้ถึงเวลา", until), boot }) more.Children.Add(c); var tip = UI.Text($"งานที่เริ่มแล้วจะทำจนจบ · ถ้าเครื่องปิดอยู่จะลองใหม่ช่วงเดิมของวันถัดไป รวม {When.Days} วัน · ปิด IT Toolbox ได้ ผลดูที่ ตั้งเวลา > เครื่องอื่น", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 0, 0, 4);
+            var pick = UI.Combo(150, 0, "ทันที", "ตามเวลาที่กำหนด"); var from = UI.Box(DateTime.Today.AddHours(22).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), 172); var until = UI.Box("05:00", 100); var boot = UI.Check("รีสตาร์ตเองเมื่อจำเป็น"); boot.Margin = new Thickness(0, 0, 0, 10);
+            var more = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom }; foreach (var c in new UIElement[] { UI.When("เริ่มได้ตั้งแต่", from, "yyyy-MM-dd HH:mm", UI.Soon), UI.When("เริ่มได้ถึงเวลา", until, "HH:mm"), boot }) more.Children.Add(c); var tip = UI.Text($"งานที่เริ่มแล้วจะทำจนจบ · ถ้าเครื่องปิดอยู่จะลองใหม่ช่วงเดิมของวันถัดไป รวม {When.Days} วัน · ปิด IT Toolbox ได้ ผลดูที่ ตั้งเวลา > เครื่องอื่น", 12.5, UI.Br("Mute")); tip.Margin = new Thickness(0, 0, 0, 4);
             var ui = new StackPanel(); ui.Children.Add(UI.Bar(UI.Field("ทำเมื่อ", pick), more)); if (machines > 1) ui.Children.Add(wave); ui.Children.Add(tip); wave.Visibility = more.Visibility = tip.Visibility = Visibility.Collapsed;
             pick.SelectionChanged += (o, e) => { bool on = pick.SelectedIndex == 1; wave.Visibility = more.Visibility = tip.Visibility = on ? Visibility.Visible : Visibility.Collapsed; changed?.Invoke(on); };
             return (ui, () => { if (pick.SelectedIndex == 0) return null; var w = When.Parse(from.Text, until.Text, boot.IsChecked == true, DateTime.Now); w.Gap = gaps[gap.SelectedIndex]; w.For(machines - 1); return w; });
@@ -434,14 +435,14 @@ namespace ITToolbox
                 if (less && !Dlg.Ask($"เก็บบันทึกแค่ {name}?", "เดือนที่เก่ากว่านี้จะถูกลบทันที กู้คืนไม่ได้\nถ้ากฎหมายหรือองค์กรกำหนดให้เก็บนานกว่านี้ ให้ส่งออกหรือสำเนาไว้ก่อน", "เปลี่ยน", "audit")) { keep.SelectedIndex = was; return; }
                 Audit.Keep = days; Audit.Add("เปลี่ยนระยะเก็บบันทึก", new Target(), $"{Audit.Keeps[was].name} → {name}", Audit.Ok); was = to; Load();
             });
-            int topic = 0; const string D = "yyyy-MM-dd"; var from = UI.Box(DateTime.Today.AddDays(-6).ToString(D, CultureInfo.InvariantCulture), 120, "ปปปป-ดด-วว"); var to = UI.Box(DateTime.Today.ToString(D, CultureInfo.InvariantCulture), 120, "ปปปป-ดด-วว"); var span = UI.Combo(150, 0, "ทุกวัน", "วันนี้", "7 วันล่าสุด", "30 วันล่าสุด", "กำหนดเอง"); var custom = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+            int topic = 0; const string D = "yyyy-MM-dd"; var from = UI.Box(DateTime.Today.AddDays(-6).ToString(D, CultureInfo.InvariantCulture), 140, "ปปปป-ดด-วว"); var to = UI.Box(DateTime.Today.ToString(D, CultureInfo.InvariantCulture), 140, "ปปปป-ดด-วว"); var span = UI.Combo(150, 0, "ทุกวัน", "วันนี้", "7 วันล่าสุด", "30 วันล่าสุด", "กำหนดเอง"); var custom = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
             void Show() => Shell.Try(() =>
             {
                 DateTime Day(TextBox b) => DateTime.TryParseExact(b.Text.Trim(), D, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new UserError("รูปแบบวันที่: ปปปป-ดด-วว (ค.ศ.) เช่น " + DateTime.Today.ToString(D, CultureInfo.InvariantCulture));
                 bool own = span.SelectedIndex == 4; custom.Visibility = own ? Visibility.Visible : Visibility.Collapsed; DateTime b2 = own ? Day(to) : DateTime.Today, a = own ? Day(from) : b2.AddDays(-new[] { 0, 0, 6, 29 }[span.SelectedIndex]); if (a > b2) throw new UserError("วันเริ่มต้องไม่หลังวันสิ้นสุด");
                 tv.Also = string.Join(" AND ", new[] { topic == 0 ? "" : $"[_topic] = '{Audit.Topics[topic]}'", span.SelectedIndex == 0 ? "" : Audit.Between(a, b2) }.Where(f => f != ""));
             });
-            custom.Children.Add(UI.Field("ตั้งแต่วันที่", from)); custom.Children.Add(UI.Field("ถึงวันที่", to)); custom.Children.Add(UI.Btn("แสดง", Show, "Ghost")); span.SelectionChanged += (o, e) => Show(); var seg = UI.Seg(Audit.Topics, i => { topic = i; Show(); }); seg.Margin = new Thickness(0, 8, 0, 0);
+            custom.Children.Add(UI.When("ตั้งแต่วันที่", from, D)); custom.Children.Add(UI.When("ถึงวันที่", to, D)); custom.Children.Add(UI.Btn("แสดง", Show, "Ghost")); span.SelectionChanged += (o, e) => Show(); var seg = UI.Seg(Audit.Topics, i => { topic = i; Show(); }); seg.Margin = new Thickness(0, 8, 0, 0);
             var says = UI.Text("ไม่บันทึกรหัสผ่านหรือเนื้อหาไฟล์", 12.5, UI.Br("Mute")); says.VerticalAlignment = VerticalAlignment.Bottom; says.Margin = new Thickness(6, 0, 0, 12);
             var ui = UI.Rows((UI.Card(UI.Rows((UI.Bar(UI.Field("ช่วงวันที่ดู", span), custom, UI.Btn("รีเฟรช", Load), UI.Field("เก็บย้อนหลัง", keep), UI.Btn("เปิดโฟลเดอร์", () => Shell.Try(() => UI.Open(Audit.Dir)), "Ghost"), says), false), (seg, false))), false), (TableCard(tv), true)); ui.Loaded += (o, e) => Load(); return ui;
         }
@@ -623,8 +624,8 @@ namespace ITToolbox
         // ---------- ไฟล์ที่เปลี่ยน ----------
         static UIElement Changes(Shell s)
         {
-            const string F = "yyyy-MM-dd HH:mm"; var path = UI.Box("", 270, "ว่างไว้ = โฟลเดอร์ของผู้ใช้"); var ext = UI.Box("", 130, "docx, xlsx"); var span = UI.Combo(130, 0, "24 ชั่วโมง", "7 วัน", "30 วัน", "กำหนดเอง"); var from = UI.Box(DateTime.Today.AddDays(-1).ToString(F), 150); var to = UI.Box(DateTime.Now.ToString(F), 150);
-            var custom = UI.Bar(UI.Field("ตั้งแต่", from), UI.Field("ถึง", to)); custom.Visibility = Visibility.Collapsed; span.SelectionChanged += (o, e) => custom.Visibility = span.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+            const string F = "yyyy-MM-dd HH:mm"; var path = UI.Box("", 270, "ว่างไว้ = โฟลเดอร์ของผู้ใช้"); var ext = UI.Box("", 130, "docx, xlsx"); var span = UI.Combo(130, 0, "24 ชั่วโมง", "7 วัน", "30 วัน", "กำหนดเอง"); var from = UI.Box(DateTime.Today.AddDays(-1).ToString(F), 172); var to = UI.Box(DateTime.Now.ToString(F), 172);
+            var custom = UI.Bar(UI.When("ตั้งแต่", from, F), UI.When("ถึง", to, F)); custom.Visibility = Visibility.Collapsed; span.SelectionChanged += (o, e) => custom.Visibility = span.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
             DataTable files = null, sum = null; Target of = null; bool detail = true; TableView tv = null;
             void Previous() => Shell.Try(() =>
             {
@@ -654,7 +655,7 @@ namespace ITToolbox
         static UIElement SchedPage(Shell s)
         {
             const string F = "yyyy-MM-dd HH:mm"; const string Other = "โปรแกรม / คำสั่งอื่น"; var name = UI.Box("", 170, "ชื่องาน"); var job = UI.Combo(260, 0, Jobs.All.Select(j => j.name).Concat(new[] { Other }).ToArray()); var arg = UI.Box(Jobs.All[0].def, 230); var argL = UI.Field(Jobs.All[0].hint, arg);
-            var kind = UI.Combo(130, 1, Sched.Kinds); var start = UI.Box(DateTime.Today.AddDays(1).AddHours(8).ToString(F), 150); var acc = UI.Combo(170, 0, "SYSTEM", "ผู้ใช้ที่ล็อกอินอยู่"); TableView tv = null;
+            var kind = UI.Combo(130, 1, Sched.Kinds); var start = UI.Box(DateTime.Today.AddDays(1).AddHours(8).ToString(F), 172); var acc = UI.Combo(170, 0, "SYSTEM", "ผู้ใช้ที่ล็อกอินอยู่"); TableView tv = null;
             job.SelectionChanged += (o, e) => { int i = job.SelectedIndex; bool c = i == Jobs.All.Length; ((TextBlock)((StackPanel)argL).Children[0]).Text = c ? "คำสั่ง" : Jobs.All[i].hint; arg.Text = c ? "" : Jobs.All[i].def; argL.Visibility = c || Jobs.All[i].hint != "" ? Visibility.Visible : Visibility.Collapsed; };
             void Did(string what, string detail) => Audit.Add(what, new Target(), detail, Audit.Ok);
             void Load() => Shell.Try(() => tv.Set(Sched.List(), "ยังไม่มีงาน สร้างงานแรกจากแบบฟอร์มด้านบน"));
@@ -672,31 +673,38 @@ namespace ITToolbox
             });
             string Sel() { var r = tv.Selected; if (r == null) throw new UserError("คลิกเลือกงานในตารางก่อน"); return (string)r["ชื่องาน"]; }
             tv = new TableView("sched", "", UI.Btn("รันทันที", () => Shell.Try(() => { var n = Sel(); Sched.Run(n); Did("รันงานตั้งเวลา", n); Load(); }), "Ghost"), UI.Btn("เปิด/ปิดงาน", () => Shell.Try(() => { var n = Sel(); Sched.Toggle(n); Did("เปิด/ปิดงานตั้งเวลา", n); Load(); }), "Ghost"), UI.Btn("ลบ", () => Shell.Try(() => { var n = Sel(); if (Dlg.Ask("ลบงาน " + n + "?", "งานนี้จะไม่ทำงานตามเวลาอีก", "ลบงาน", "sched")) { Sched.Delete(n); Did("ลบงานตั้งเวลา", n); Load(); } }), "Danger")) { Title = "schedule" };
-            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("ชื่องาน", name), UI.Field("สิ่งที่ให้ทำ", job), argL, UI.Field("รอบ", kind), UI.Field("เริ่ม", start), UI.Field("ทำงานในชื่อ", acc), UI.Btn("สร้างงาน", Create), UI.Btn("รีเฟรช", Load, "Ghost"), UI.Btn("รายงานที่ได้", () => Shell.Try(() => UI.Open(Jobs.ReportDir)), "Ghost"))), false), (TableCard(tv), true)); Load();
+            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("ชื่องาน", name), UI.Field("สิ่งที่ให้ทำ", job), argL, UI.Field("รอบ", kind), UI.When("เริ่ม", start, F, UI.Soon), UI.Field("ทำงานในชื่อ", acc), UI.Btn("สร้างงาน", Create), UI.Btn("รีเฟรช", Load, "Ghost"), UI.Btn("รายงานที่ได้", () => Shell.Try(() => UI.Open(Jobs.ReportDir)), "Ghost"))), false), (TableCard(tv), true)); Load();
             var other = OtherSched(s); other.ui.Visibility = Visibility.Collapsed; other.ui.Loaded += (o, e) => { if (other.ui.Visibility == Visibility.Visible) other.load(); }; // กลับมาหน้านี้ขณะค้างที่แท็บนี้ งานที่เพิ่งตั้งต้องขึ้น
             var both = new Grid(); both.Children.Add(ui); both.Children.Add(other.ui); return UI.Rows((UI.Seg(new[] { "เครื่องนี้", "เครื่องอื่น" }, i => { ui.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; other.ui.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed; if (i == 1) other.load(); }), false), (both, true));
         }
-        /// <summary>งานติดตั้งและอัปเดตที่ตั้งไว้ที่เครื่องอื่น: ผลอยู่ที่ปลายทาง ดึงมาเมื่อเปิดหน้านี้หรือกดดึงผล</summary>
+        /// <summary>งานติดตั้งและอัปเดตที่ตั้งไว้ที่เครื่องอื่น: ผลอยู่ที่ปลายทาง ตรวจเมื่อเปิดหน้านี้ กดตรวจสอบผล หรือทุก 1 นาทีขณะเปิดหน้านี้ค้างไว้</summary>
         static (FrameworkElement ui, Action load) OtherSched(Shell s)
         {
-            TextBox wu = UI.Box("", 160, "ว่าง = บัญชีที่ใช้อยู่"), lu = UI.Box("", 150, "root หรือผู้ใช้ sudo"); PasswordBox wp = new PasswordBox { Width = 120, Height = 37 }, lp = new PasswordBox { Width = 120, Height = 37 }; TableView tv = null; List<Later> all = null; string refused = null; Account.Bind(wu, wp, () => false); Account.Bind(lu, lp, () => true);
+            TextBox wu = UI.Box("", 160, "ว่าง = บัญชีที่ใช้อยู่"), lu = UI.Box("", 150, "root หรือผู้ใช้ sudo"); PasswordBox wp = new PasswordBox { Width = 120, Height = 37 }, lp = new PasswordBox { Width = 120, Height = 37 }; TableView tv = null; List<Later> all = null; string refused = null, last = ""; Account.Bind(wu, wp, () => false); Account.Bind(lu, lp, () => true);
             Target At(Later l) => new Target { Host = l.Host, Linux = l.Linux, User = (l.Linux ? lu : wu).Text.Trim(), Pass = (l.Linux ? lp : wp).Password };
-            void Show() => Shell.Try(() => { all = Later.All(); tv.Set(Later.Table(all), "ยังไม่มีงานที่ตั้งเวลาไว้ที่เครื่องอื่น\nเลือก \"ตามเวลาที่กำหนด\" ตอนติดตั้งโปรแกรมในหน้ากลุ่มเครื่อง หรือตอนอัปเดต"); int n = all.Count(l => !l.Over); if (all.Count > 0) tv.Note = $"รอเวลาหรือกำลังทำ {n} งาน · จบแล้ว {all.Count - n} งาน"; });
+            void Show() => Shell.Try(() => { all = Later.All(); tv.Set(Later.Table(all), "ยังไม่มีงานที่ตั้งเวลาไว้ที่เครื่องอื่น\nเลือก \"ตามเวลาที่กำหนด\" ตอนติดตั้งโปรแกรมในหน้ากลุ่มเครื่อง หรือตอนอัปเดต"); Sum(); });
+            void Sum() { int n = all.Count(l => !l.Over); if (all.Count > 0) tv.Note = $"รอเวลาหรือกำลังทำ {n} งาน · จบแล้ว {all.Count - n} งาน{last}"; }
             // เครื่องที่ยังไม่ได้ใส่บัญชี Linux ข้ามไปก่อน; โหมดเงียบไม่เด้งข้อความเมื่อต่อไม่ได้
-            void Fetch(bool quiet) => Shell.Try(() =>
+            void Fetch(bool quiet, bool again = false) => Shell.Try(() =>
             {
-                Show(); var due = (all ?? new List<Later>()).Where(l => l.Due && (!l.Linux || lu.Text.Trim() != "")).ToList(); if (due.Count == 0) { if (!quiet) throw new UserError(all.Any(l => l.Due) ? "ใส่บัญชีและรหัสผ่าน Linux ก่อน" : "ยังไม่มีงานที่ถึงเวลา"); return; }
+                if (!again) Show(); var due = (all ?? new List<Later>()).Where(l => l.Due && (!l.Linux || lu.Text.Trim() != "")).ToList(); if (due.Count == 0) { if (!quiet) throw new UserError(all.Any(l => l.Due) ? "ใส่บัญชีและรหัสผ่าน Linux ก่อน" : "ยังไม่มีงานที่ถึงเวลา"); return; }
                 var who = string.Join("\n", wu.Text, wp.Password, lu.Text, lp.Password); if (quiet && who == refused) return; // ไม่ลองบัญชีที่เพิ่งไม่ผ่านซ้ำเองทุกครั้งที่เปิดหน้า บัญชีโดเมนอาจถูกล็อก
                 var on = due.Select(At).ToList();
-                s.Run("ดึงผลงานที่ตั้งเวลา", x => Groups.Each(on, 8, t => { due[on.IndexOf(t)].Fetch(t, x); return 0; }, x), r => { Show(); var bad = r.Select((i, n) => (i.error, on[n].Label)).Where(i => i.error != null).ToList(); refused = bad.Count == 0 ? null : who; if (bad.Count == 0) return; if (quiet) tv.Note = $"ยังดึงผลไม่ได้ {bad.Count} งาน ใส่บัญชีแล้วกดดึงผล"; else Dlg.Info($"ดึงผลไม่ได้ {bad.Count} งาน", Lines(bad.Select(i => $"• {i.Label}: {i.error.Message}")), "sched"); }, quiet);
+                var before = string.Join(",", due.Select(l => l.State)); s.Run("ตรวจสอบผลงานที่ตั้งเวลา", x => Groups.Each(on, 8, t => { due[on.IndexOf(t)].Fetch(t, x); return 0; }, x), r =>
+                {
+                    var bad = r.Select((i, n) => (i.error, on[n].Label)).Where(i => i.error != null).ToList(); bool off = bad.All(i => i.error is Offline); refused = off ? null : who; if (bad.Count == 0) last = $" · ตรวจสอบผลล่าสุดเมื่อ {DateTime.Now:HH:mm}";
+                    if (!again || before != string.Join(",", due.Select(l => l.State))) Show(); else if (bad.Count == 0) Sum(); // ไม่มีอะไรเปลี่ยน: ไม่วาดตารางใหม่ แถวที่เลือกไว้จึงไม่หลุด
+                    if (bad.Count == 0) return; if (quiet) tv.Note = $"ยังตรวจสอบผลไม่ได้ {bad.Count} งาน " + (off ? "เครื่องอาจกำลังรีสตาร์ต จะลองใหม่ทุก 1 นาที" : "ใส่บัญชีแล้วกดตรวจสอบผล"); else Dlg.Info($"ตรวจสอบผลไม่ได้ {bad.Count} งาน", Lines(bad.Select(i => $"• {i.Label}: {i.error.Message}")), "sched");
+                }, quiet);
             });
             void Cancel() => Shell.Try(() =>
             {
                 var l = all[(int)(long)(tv.Selected ?? throw new UserError("คลิกเลือกงานในตารางก่อน"))["_i"]]; var t = At(l); if (l.Over) { l.Cancel(t, new Ctx()); Show(); return; } if (l.Linux && t.User == "") throw new UserError("ใส่บัญชีและรหัสผ่าน Linux ก่อน");
-                if (Dlg.Ask("ยกเลิกงานนี้?", $"{t.Label}\n{l.What}: {l.Detail}\n{l.When}\n\nงานและไฟล์ที่ส่งไปเตรียมไว้จะถูกลบออกจากเครื่องนั้น", "ยกเลิกงาน", "sched")) s.Run("ยกเลิกงานตั้งเวลา", x => { l.Cancel(t, x); return 0; }, _ => Show());
+                if (Dlg.Ask("ยกเลิกงานนี้?", $"{t.Label}\n{l.What}: {l.Detail}\n{l.When}\n\nงานและไฟล์ที่ส่งไปเตรียมไว้จะถูกลบออกจากเครื่องนั้น", "ยกเลิกงาน", "sched", cancel: "เก็บงานไว้")) s.Run("ยกเลิกงานตั้งเวลา", x => { l.Cancel(t, x); return 0; }, _ => Show());
             });
             tv = new TableView("sched", "", UI.Btn("ยกเลิกหรือเอาออก", Cancel, "Danger")) { Title = "remote-schedule" }; Later.Added = () => s.Dispatcher.BeginInvoke(new Action(Show));
-            return (UI.Rows((UI.Card(UI.Bar(UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ดึงผล", () => Fetch(false)))), false), (TableCard(tv), true)), () => Fetch(true));
+            var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ตรวจสอบผล", () => Fetch(false)))), false), (TableCard(tv), true));
+            var clock = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) }; clock.Tick += (o, e) => { if (ui.IsVisible && !s.Busy && all?.Any(l => l.Due) == true) Fetch(true, true); }; clock.Start(); return (ui, () => Fetch(true));
         }
 
         public static void SelfTest(Shell s) => s.Run("ทดสอบโปรแกรม", ITToolbox.SelfTest.Run, t =>

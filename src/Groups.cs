@@ -43,7 +43,7 @@ namespace ITToolbox
         {
             if (t.IsLocal) return; if (t.Linux) port = t.Name != t.Host && int.TryParse(t.Host.Split(':')[1], out var p) ? p : 22;
             var s = (string)Net.TestPorts(t.Name, new List<int> { port }, 3000, false, new Ctx()).Rows[0]["สถานะ"];
-            if (s != "Open") throw new UserError($"ติดต่อไม่ได้ (พอร์ต {port}): เครื่องปิดอยู่หรือ Firewall ยังไม่เปิด");
+            if (s != "Open") throw new Offline($"ติดต่อไม่ได้ (พอร์ต {port}): เครื่องปิดอยู่หรือ Firewall ยังไม่เปิด");
         }
 
         /// <summary>ทำพร้อมกันหลายเครื่อง เครื่องที่ไม่สำเร็จไม่ทำให้เครื่องอื่นหยุด; error = null คือสำเร็จ</summary>

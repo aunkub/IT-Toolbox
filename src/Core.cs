@@ -19,6 +19,14 @@ namespace ITToolbox
     /// <summary>ข้อความที่แสดงให้ผู้ใช้อ่านได้ตรง ๆ</summary>
     public class UserError : Exception { public UserError(string m) : base(m) { } }
 
+    /// <summary>ต่อเครื่องไม่ได้ในตอนนี้ (ปิดอยู่ กำลังเปิด หรือเครือข่าย) ลองใหม่เองได้โดยบัญชีไม่ถูกล็อก</summary>
+    public class Offline : UserError
+    {
+        public Offline(string m) : base(m) { }
+        static readonly int[] Codes = { 2, 3, 21, 51, 53, 54, 55, 59, 64, 67, 71, 121, 1203, 1231, 1232, 1236, 1311 }; // หาแชร์ เครื่อง หรือ Domain Controller ไม่พบ: รหัสผ่านยังไม่ถูกตรวจ
+        public static bool Is(int code) => Codes.Contains(code);
+    }
+
     /// <summary>ตัวยกเลิก + ช่องรายงานความคืบหน้าของงานหนึ่งงาน</summary>
     public class Ctx
     {
@@ -110,7 +118,7 @@ namespace ITToolbox
             if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, Pass, User, 0); // เปลี่ยนบัญชีจากครั้งก่อน
             if (e == 1219) return; // ผู้ใช้เปิด session กับเครื่องนี้ไว้เอง ใช้ต่อ
             if (e == 0) lock (Opened) Opened[Host] = User;
-            if (e != 0) throw new UserError($"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""));
+            if (e == 0) return; string say = $"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""); throw Offline.Is(e) ? new Offline(say) : new UserError(say);
         }
     }
 

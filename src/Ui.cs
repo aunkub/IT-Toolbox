@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -110,6 +111,48 @@ namespace ITToolbox
             var t = Text(label, 12, Br("Mute")); t.Margin = new Thickness(2, 0, 0, 5); s.Children.Add(t); s.Children.Add(c);
             System.Windows.Automation.AutomationProperties.SetName(c, label); return s;
         }
+        /// <summary>ช่องวันเวลา: พิมพ์เองได้ หรือคลิกเลือก; format บอกว่ามีวันที่ เวลา หรือทั้งคู่</summary>
+        public static FrameworkElement When(string label, TextBox box, string format, params (string name, Func<DateTime> at)[] quick)
+        {
+            var inv = CultureInfo.InvariantCulture; bool date = format.Contains("yyyy"), time = format.Contains("HH"); var f = (StackPanel)Field(label, box); f.Children.Remove(box); box.Padding = new Thickness(10, 7, 26, 7);
+            var open = new Button { Style = (Style)Theme["Icon"], Content = Geometry.Parse(date ? "M1,3 H15 V15 H1 Z M1,7 H15 M5,1 V4 M11,1 V4" : "M8,1 A7,7 0 1 0 8.01,1 Z M8,4 V8 L11,10") }; System.Windows.Automation.AutomationProperties.SetName(open, "เลือก " + label);
+            var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left }; g.Children.Add(box); g.Children.Add(open); f.Children.Add(g);
+            var all = new StackPanel(); var pop = new Popup { PlacementTarget = box, VerticalOffset = 4, StaysOpen = false, AllowsTransparency = true, Child = new Border { CornerRadius = new CornerRadius(10), Background = Br("Pop"), BorderBrush = Br("Line"), BorderThickness = new Thickness(1), Padding = new Thickness(12), Child = all } }; g.Children.Add(pop);
+            DateTime? Read() => DateTime.TryParseExact(box.Text.Trim(), format, inv, DateTimeStyles.None, out var d) ? d : (DateTime?)null;
+            DateTime Old() => Read() ?? DateTime.Today; void Put(DateTime d) { box.Text = d.ToString(format, inv); box.CaretIndex = box.Text.Length; }
+            bool sync = false; RadioButton Cell(string s, string say, string group, Action pick) { var r = new RadioButton { Content = s, GroupName = group, Style = (Style)Theme["Cell"] }; System.Windows.Automation.AutomationProperties.SetName(r, say); r.Checked += (o, e) => { if (!sync) pick(); }; r.Click += (o, e) => { if (!time) pop.IsOpen = false; }; return r; }
+            UniformGrid Cells(int columns, IEnumerable<UIElement> c) { var u = new UniformGrid { Columns = columns }; foreach (var i in c) u.Children.Add(i); return u; }
+            TextBlock Head(string s) { var t = Text(s, 12, Br("Mute")); t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 4, 0, 4); return t; }
+            var id = Guid.NewGuid().ToString(); var days = new ContentControl { Focusable = false, MinHeight = 224 }; /* 6 สัปดาห์: ปุ่มด้านล่างไม่ขยับเมื่อเปลี่ยนเดือน */ var title = Text("", 14, null, true); title.HorizontalAlignment = HorizontalAlignment.Center; DateTime month = default;
+            var hours = Enumerable.Range(0, 24).Select(h => Cell(h.ToString("00"), $"{h:00} นาฬิกา", id + "h", () => { var d = Old(); Put(d.Date.AddHours(h).AddMinutes(d.Minute)); })).ToList(); var minutes = Enumerable.Range(0, 12).Select(m => Cell((m * 5).ToString("00"), $"{m * 5:00} นาที", id + "m", () => { var d = Old(); Put(d.Date.AddHours(d.Hour).AddMinutes(m * 5)); })).ToList();
+            void Month(DateTime m)
+            {
+                bool was = sync; sync = true; month = new DateTime(m.Year, m.Month, 1); title.Text = Months[month.Month - 1] + " " + month.Year; // ปี ค.ศ. ให้ตรงกับช่อง
+                days.Content = Cells(7, new[] { "อา", "จ", "อ", "พ", "พฤ", "ศ", "ส" }.Select(Head).Concat(Enumerable.Range(0, (int)month.DayOfWeek).Select(_ => (UIElement)new Border())).Concat(Enumerable.Range(0, DateTime.DaysInMonth(month.Year, month.Month)).Select(n =>
+                {
+                    var day = month.AddDays(n); var r = Cell((n + 1).ToString(), $"{n + 1} {title.Text}", id + "d", () => Put(day + Old().TimeOfDay)); r.Tag = day; r.IsChecked = Read()?.Date == day; if (day == DateTime.Today) r.FontWeight = FontWeights.Bold; return r;
+                }))); sync = was;
+            }
+            void Sync()
+            {
+                sync = true; var d = Read(); if (date) { var at = d ?? DateTime.Today; if (month.Year != at.Year || month.Month != at.Month) Month(at); foreach (var r in ((UniformGrid)days.Content).Children.OfType<RadioButton>()) r.IsChecked = d?.Date == (DateTime)r.Tag; }
+                for (int i = 0; i < 24; i++) hours[i].IsChecked = d?.Hour == i; for (int i = 0; i < 12; i++) minutes[i].IsChecked = d?.Minute == i * 5; sync = false;
+            }
+            void Open() { if (pop.IsOpen) return; month = default; Sync(); pop.IsOpen = true; }
+            var parts = new StackPanel { Orientation = Orientation.Horizontal }; all.Children.Add(parts);
+            if (date)
+            {
+                Button Turn(string s, string say, int by, Dock dock) { var b = new Button { Style = (Style)Theme["Icon"], Content = Geometry.Parse(s), Margin = new Thickness(0) }; System.Windows.Automation.AutomationProperties.SetName(b, say); b.Click += (o, e) => Month(month.AddMonths(by)); DockPanel.SetDock(b, dock); return b; }
+                var top = new DockPanel(); top.Children.Add(Turn("M10,3 L5,8 L10,13", "เดือนก่อนหน้า", -1, Dock.Left)); top.Children.Add(Turn("M6,3 L11,8 L6,13", "เดือนถัดไป", 1, Dock.Right)); top.Children.Add(title); var cal = new StackPanel(); cal.Children.Add(top); cal.Children.Add(days); parts.Children.Add(cal);
+            }
+            if (time) { var clock = new StackPanel { Margin = new Thickness(date ? 16 : 0, 0, 0, 0) }; clock.Children.Add(Head("ชั่วโมง")); clock.Children.Add(Cells(6, hours)); clock.Children.Add(Head("นาที")); clock.Children.Add(Cells(6, minutes)); parts.Children.Add(clock); }
+            if (time) { var end = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Right }; foreach (var q in quick) end.Children.Add(Btn(q.name, () => { Put(q.at()); pop.IsOpen = false; }, "Ghost")); var ok = Btn("เสร็จ", () => pop.IsOpen = false); ok.Margin = new Thickness(0); end.Children.Add(ok); all.Children.Add(end); }
+            open.Click += (o, e) => Open(); box.PreviewMouseLeftButtonUp += (o, e) => Open(); box.TextChanged += (o, e) => { if (pop.IsOpen) Sync(); };
+            KeyEventHandler esc = (o, e) => { if (e.Key != Key.Escape || !pop.IsOpen) return; pop.IsOpen = false; e.Handled = true; }; box.PreviewKeyDown += esc; all.PreviewKeyDown += esc; // Esc ปิดปฏิทินก่อน ไม่ใช่ปิดทั้งหน้าต่าง
+            return f;
+        }
+        static readonly string[] Months = { "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม" };
+        public static readonly (string, Func<DateTime>)[] Soon = { ("อีก 10 นาที", () => DateTime.Now.AddMinutes(10)), ("คืนนี้ 22:00", () => DateTime.Today.AddHours(22)) };
         public static WrapPanel Bar(params UIElement[] c) { var w = new WrapPanel(); foreach (var i in c) { if (i is FrameworkElement f) f.Margin = new Thickness(f.Margin.Left, 4, f.Margin.Right, Math.Max(4, f.Margin.Bottom)); w.Children.Add(i); } return w; }
 
         /// <summary>การ์ดลอย: เงาอยู่คนละชั้นกับเนื้อหา ตัวอักษรจึงไม่เบลอ</summary>
@@ -152,7 +195,7 @@ namespace ITToolbox
             return w.ShowDialog() == true;
         }
         static UIElement Body(string s) => new TextBox { Text = s, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, Padding = new Thickness(0) };
-        public static bool Ask(string title, string text, string ok, string art, bool danger = true) => Show(title, Body(text), art, ok, "ยกเลิก", danger, 580);
+        public static bool Ask(string title, string text, string ok, string art, bool danger = true, string cancel = "ยกเลิก") => Show(title, Body(text), art, ok, cancel, danger, 580);
         public static void Info(string title, string text, string art = "logs") => Show(title, Body(text), art, "ตกลง", null, false, 580);
         public static bool Custom(string title, UIElement body, string ok, string art, string cancel = "ยกเลิก") => Show(title, body, art, ok, cancel, false, 900);
 

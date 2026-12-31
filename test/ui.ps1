@@ -126,7 +126,17 @@ Step '15-later' { # ตั้งเวลาที่เครื่องนี
   Start-Sleep 1; if (!$early) { throw 'the job was saved before the page was open' }; Shot '15-later-list' # เปิดหน้านี้ก่อนตั้งเสร็จ งานต้องขึ้นเอง
   if ((Text) -notcontains 'รอเวลา') { throw "list: $((Text) -join ' | ')" }; if (!(Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*')) { throw 'no task' }
   $row = Find 'รอเวลา' ([Windows.Automation.ControlType]::Text); $p = [Windows.Automation.TreeWalker]::ControlViewWalker; while ($row -and $row.Current.ControlType -ne [Windows.Automation.ControlType]::DataItem) { $row = $p.GetParent($row) }; $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-  Press 'ยกเลิกหรือเอาออก'; Start-Sleep 1; Press 'ยกเลิกงาน'; Start-Sleep 2; Idle; Start-Sleep 1; if ((Text) -contains 'รอเวลา') { throw 'still listed' }; if (Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*') { throw 'task left' }; if (Test-Path 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\ITTBExe') { throw 'installed too early' }
+  Press 'ยกเลิกหรือเอาออก'; Start-Sleep 1; Press 'เก็บงานไว้'; Start-Sleep 1; if ((Text) -notcontains 'รอเวลา') { throw 'not kept' }; Press 'ยกเลิกหรือเอาออก'; Start-Sleep 1; Shot '15-later-cancel'; Press 'ยกเลิกงาน'; Start-Sleep 2; Idle; Start-Sleep 1; if ((Text) -contains 'รอเวลา') { throw 'still listed' }; if (Get-ScheduledTask -TaskPath \ITToolbox\ | Where-Object TaskName -like 'later-*') { throw 'task left' }; if (Test-Path 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\ITTBExe') { throw 'installed too early' }
+}
+Step '15-pick' { # เลือกวันเวลาด้วยการคลิก: ช่องต้องเปลี่ยนตาม และ Esc ปิดเฉพาะปฏิทิน
+  Page 'ตั้งเวลา'; Page 'เครื่องนี้'; $v = { (Find 'เริ่ม' $Edit).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }; Fill 'เริ่ม' '2027-01-31 08:00'
+  Press 'เลือก เริ่ม'; Start-Sleep 1; Press 'เดือนถัดไป'; Page '14 กุมภาพันธ์ 2027'; Page '21 นาฬิกา'; Page '45 นาที'; Shot '15-pick-open'; if ((& $v) -ne '2027-02-14 21:45') { throw "picked: $(& $v)" }
+  Press 'คืนนี้ 22:00'; Start-Sleep 1; if ((& $v) -ne (Get-Date -Format 'yyyy-MM-dd 22:00')) { throw "tonight: $(& $v)" }; if (Find 'เดือนถัดไป' $Btn) { throw 'still open' }
+}
+Step '15-later-auto' { # เปิดหน้านี้ค้างไว้: งานที่ถึงเวลาต้องขึ้นผลเองโดยไม่กดอะไร
+  Page 'กลุ่มเครื่อง'; Tick $env:COMPUTERNAME; Press 'ติดตั้งโปรแกรม'; Start-Sleep 2; Fill 'ไฟล์ติดตั้ง' 'C:\lab\ittb-app.exe'; Fill 'คำสั่งเงียบหรือตัวเลือกเพิ่ม (อย่าใส่รหัสผ่าน ผู้ใช้เครื่องนั้นอาจเห็นได้)' '/S'; Choose 'ทำเมื่อ' 'ตามเวลาที่กำหนด'; Start-Sleep 1
+  $at = (Get-Date).AddMinutes(2); Fill 'เริ่มได้ตั้งแต่' $at.ToString('yyyy-MM-dd HH:mm'); Fill 'เริ่มได้ถึงเวลา' $at.AddHours(1).ToString('HH:mm'); Press 'ตรวจก่อนติดตั้ง'; Await 'ตั้งเวลา'; Start-Sleep 1; Press 'ตั้งเวลา'; Start-Sleep 3; Await 'ตกลง'; Press 'ตกลง'; Page 'ตั้งเวลา'; Page 'เครื่องอื่น'
+  if ((Text) -notcontains 'รอเวลา') { throw "list: $((Text) -join ' | ')" }; for ($n = 0; $n -lt 60 -and (Text) -notcontains 'สำเร็จ'; $n++) { Start-Sleep 5 }; $t = Text; "      $($t -like '*ล่าสุดเมื่อ*')"; if ($t -notcontains 'สำเร็จ' -or !($t -like '*ตรวจสอบผลล่าสุดเมื่อ*')) { throw "no result by itself: $($t -join ' | ')" }
 }
 Step '16-audit' { Page 'บันทึกการทำงาน'; Idle; if (!((Text) -like '*ไม่พบการแก้ไข*')) { throw 'chain' } # จอเล็กเห็นไม่ครบทุกแถว จึงค้นหาทีละคำ
   foreach ($q in 'สร้างงานตั้งเวลา', 'ย้อนไฟล์', '192.0.2.1', 'ส่งไฟล์', 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม') { Fill 'ค้นหาในตาราง' $q; Start-Sleep 1; if ((Text) -notcontains $q) { Get-Content "$env:ProgramData\ITToolbox\Audit\audit-*.log" -Encoding UTF8 | Write-Host; throw "no $q" } }; Fill 'ค้นหาในตาราง' ''

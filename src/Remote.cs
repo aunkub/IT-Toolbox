@@ -32,7 +32,12 @@ namespace ITToolbox
             Open(t);
         }
         /// <summary>Directory.Exists ตอบ false ทั้งเมื่อไม่มีจริงและเมื่อเข้าไม่ได้ จึงต้องแยกให้ออกก่อนสรุปว่างานหายไป</summary>
-        static void Open(Target t) { t.ConnectShare(); if (!Directory.Exists(t.Root)) throw new UserError($"เข้าแชร์ {t.Root} ไม่ได้ ต้องใช้บัญชีผู้ดูแลของเครื่องนั้น และเครื่องนั้นต้องเปิดแชร์ C$ ไว้"); }
+        static void Open(Target t)
+        {
+            t.ConnectShare(); if (Directory.Exists(t.Root)) return; int e = 0; try { File.GetAttributes(t.Root); return; } catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { e = x.HResult & 0xFFFF; }
+            string say = $"เข้าแชร์ {t.Root} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message.Trim()} (รหัส {e})\n"; if (Offline.Is(e)) throw new Offline(say + "ถ้าเครื่องเพิ่งเปิด ให้รอ 2 ถึง 3 นาทีแล้วลองใหม่ ถ้ายังไม่ได้ ตรวจว่าเครื่องนั้นเปิดแชร์ C$ ไว้");
+            throw new UserError(say + "ต้องใช้บัญชีผู้ดูแลของเครื่องนั้น: ใส่บัญชีและรหัสผ่านให้ชัดเจน ถ้าเครื่องเพิ่งเปิด ให้รอ 2 ถึง 3 นาทีแล้วลองใหม่");
+        }
         static bool There(string dir) { try { File.GetAttributes(dir); return true; } catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException) { return false; } }
 
         static (string dir, string local) At(Target t, string part, string id) => ($@"{t.Root}\{Home}\{part}\{id}", $@"{(t.IsLocal ? t.Root : "C:")}\{Home}\{part}\{id}");
@@ -78,7 +83,7 @@ namespace ITToolbox
             Open(t); var (dir, local) = At(t, "Planned", id);
             try
             {
-                if (!There(dir)) return; File.WriteAllText(dir + @"\cancel", ""); Thread.Sleep(1000); if (File.Exists(dir + @"\begun")) { File.Delete(dir + @"\cancel"); throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดดึงผลเพื่อดูผล"); } // cancel ที่ค้างจะทำให้งานที่หยุดกลางคันไม่รายงานผล
+                if (!There(dir)) return; File.WriteAllText(dir + @"\cancel", ""); Thread.Sleep(1000); if (File.Exists(dir + @"\begun")) { File.Delete(dir + @"\cancel"); throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดตรวจสอบผลเพื่อดูผล"); } // cancel ที่ค้างจะทำให้งานที่หยุดกลางคันไม่รายงานผล
                 Ok(Tell(t, dir, local, id, "/forget", "gone.xml")); Clear(dir);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw Share(t, e); }
