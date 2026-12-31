@@ -680,15 +680,16 @@ namespace ITToolbox
         /// <summary>งานติดตั้งและอัปเดตที่ตั้งไว้ที่เครื่องอื่น: ผลอยู่ที่ปลายทาง ตรวจเมื่อเปิดหน้านี้ กดตรวจสอบผล หรือทุก 1 นาทีขณะเปิดหน้านี้ค้างไว้</summary>
         static (FrameworkElement ui, Action load) OtherSched(Shell s)
         {
-            TextBox wu = UI.Box("", 160, "ว่าง = บัญชีที่ใช้อยู่"), lu = UI.Box("", 150, "root หรือผู้ใช้ sudo"); PasswordBox wp = new PasswordBox { Width = 120, Height = 37 }, lp = new PasswordBox { Width = 120, Height = 37 }; TableView tv = null; List<Later> all = null; string refused = null, last = ""; Account.Bind(wu, wp, () => false); Account.Bind(lu, lp, () => true);
+            TextBox wu = UI.Box("", 160, "ว่าง = บัญชีที่ใช้อยู่"), lu = UI.Box("", 150, "root หรือผู้ใช้ sudo"); PasswordBox wp = new PasswordBox { Width = 120, Height = 37 }, lp = new PasswordBox { Width = 120, Height = 37 }; TableView tv = null; List<Later> all = null; string refused = null, last = "", seen = null; Account.Bind(wu, wp, () => false); Account.Bind(lu, lp, () => true);
             Target At(Later l) => new Target { Host = l.Host, Linux = l.Linux, User = (l.Linux ? lu : wu).Text.Trim(), Pass = (l.Linux ? lp : wp).Password };
             void Show() => Shell.Try(() => { all = Later.All(); tv.Set(Later.Table(all), "ยังไม่มีงานที่ตั้งเวลาไว้ที่เครื่องอื่น\nเลือก \"ตามเวลาที่กำหนด\" ตอนติดตั้งโปรแกรมในหน้ากลุ่มเครื่อง หรือตอนอัปเดต"); Sum(); });
+            string Who() => string.Join("\n", wu.Text, wp.Password, lu.Text, lp.Password);
             void Sum() { int n = all.Count(l => !l.Over); if (all.Count > 0) tv.Note = $"รอเวลาหรือกำลังทำ {n} งาน · จบแล้ว {all.Count - n} งาน{last}"; }
             // เครื่องที่ยังไม่ได้ใส่บัญชี Linux ข้ามไปก่อน; โหมดเงียบไม่เด้งข้อความเมื่อต่อไม่ได้
             void Fetch(bool quiet, bool again = false) => Shell.Try(() =>
             {
                 if (!again) Show(); var due = (all ?? new List<Later>()).Where(l => l.Due && (!l.Linux || lu.Text.Trim() != "")).ToList(); if (due.Count == 0) { if (!quiet) throw new UserError(all.Any(l => l.Due) ? "ใส่บัญชีและรหัสผ่าน Linux ก่อน" : "ยังไม่มีงานที่ถึงเวลา"); return; }
-                var who = string.Join("\n", wu.Text, wp.Password, lu.Text, lp.Password); if (quiet && who == refused) return; // ไม่ลองบัญชีที่เพิ่งไม่ผ่านซ้ำเองทุกครั้งที่เปิดหน้า บัญชีโดเมนอาจถูกล็อก
+                var who = Who(); if (quiet && who == refused) return; // ไม่ลองบัญชีที่เพิ่งไม่ผ่านซ้ำเองทุกครั้งที่เปิดหน้า บัญชีโดเมนอาจถูกล็อก
                 var on = due.Select(At).ToList();
                 var before = string.Join(",", due.Select(l => l.State)); s.Run("ตรวจสอบผลงานที่ตั้งเวลา", x => Groups.Each(on, 8, t => { due[on.IndexOf(t)].Fetch(t, x); return 0; }, x), r =>
                 {
@@ -704,7 +705,7 @@ namespace ITToolbox
             });
             tv = new TableView("sched", "", UI.Btn("ยกเลิกหรือเอาออก", Cancel, "Danger")) { Title = "remote-schedule" }; Later.Added = () => s.Dispatcher.BeginInvoke(new Action(Show));
             var ui = UI.Rows((UI.Card(UI.Bar(UI.Field("บัญชี Windows", wu), UI.Field("รหัสผ่าน Windows", wp), UI.Field("บัญชี Linux", lu), UI.Field("รหัสผ่าน Linux", lp), UI.Btn("ตรวจสอบผล", () => Fetch(false)))), false), (TableCard(tv), true));
-            var clock = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) }; clock.Tick += (o, e) => { if (ui.IsVisible && !s.Busy && all?.Any(l => l.Due) == true) Fetch(true, true); }; clock.Start(); return (ui, () => Fetch(true));
+            var clock = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) }; clock.Tick += (o, e) => { bool typing = seen != Who(); seen = Who(); if (!typing && ui.IsVisible && !s.Busy && all?.Any(l => l.Due) == true) Fetch(true, true); }; clock.Start(); /* บัญชีเพิ่งเปลี่ยน = อาจพิมพ์รหัสยังไม่ครบ รอรอบหน้า */ return (ui, () => Fetch(true));
         }
 
         public static void SelfTest(Shell s) => s.Run("ทดสอบโปรแกรม", ITToolbox.SelfTest.Run, t =>
