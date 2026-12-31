@@ -40,7 +40,17 @@ T 'Windows Update: new Windows version' {
   "$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion)"; $f = @($list | Where-Object Feature); if (!$f) { return 'none offered to this machine' }
   $r = $U::Install($me, (Pick $f[0]), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; "$($f[0].Name)  $($f[0].From) -> $($f[0].To)  $($r['รายละเอียดผล'])"
 }
-T 'history' { $h = $U::History($me, $x); $k = $h.Select("[_undo] LIKE 'kb%'"); $k | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง'])" }; foreach ($q in Get-HotFix | Where-Object { $_.HotFixID -and $_.Description -ne 'Update' }) { if (!($h.Select("[เปลี่ยนแปลง]='$($q.HotFixID)'"))) { "`n      not removable or not listed: $($q.HotFixID) $($q.Description)" } }; "`n      $($h.Rows.Count) rows" }
+T 'install time in the local time zone' { # เครื่องทดสอบใช้ UTC จึงต้องเปลี่ยนเขตเวลาก่อน ไม่อย่างนั้นเวลาผิดก็ผ่าน
+  $tz = tzutil /g; tzutil /s 'SE Asia Standard Time'; [TimeZoneInfo]::ClearCachedData()
+  try {
+    $o = (dism /online /english /get-packages /format:list) -split "`r?`n"; $n = 0
+    foreach ($p in $U::DismList([string[]]$o)) {
+      $k = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages\$($p.Item1)"; if (!$k.InstallTimeHigh -or !$p.Item4) { continue }
+      $real = [DateTime]::FromFileTime(([long]$k.InstallTimeHigh -shl 32) + ([long]$k.InstallTimeLow -band 0xFFFFFFFFL)); $n++; "`n      $($p.Item4) = $real"; if ([Math]::Abs(($real - $p.Item4).TotalMinutes) -gt 2) { throw "$($p.Item1): $($p.Item4), registry $real" }
+    }; if (!$n) { throw 'nothing to compare' }
+  } finally { tzutil /s $tz; [TimeZoneInfo]::ClearCachedData() }
+}
+T 'history' { $h = $U::History($me, $x); $k = $h.Select("[_undo] LIKE 'kb%'"); $k | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง'])" }; foreach ($q in Get-HotFix | Where-Object { $_.HotFixID -and $_.Description -ne 'Update' }) { if (!($h.Select("[เปลี่ยนแปลง]='$($q.HotFixID)'"))) { "`n      not removable or not listed: $($q.HotFixID) $($q.Description)" } }; $h.Select("[ช่องทาง]='Windows Update'") | Select-Object -First 8 | ForEach-Object { "`n      $($_['เมื่อ']) | $($_['รายการ']) | $($_['ผล'])" }; "`n      $($h.Rows.Count) rows" }
 T 'drivers' {
   $d = $U::Drivers($me); $w = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -and $_.DriverVersion }); $p = @(Get-CimInstance Win32_PnPEntity | Where-Object ConfigManagerErrorCode -ne 0).Count; $h = @{}; $d | ForEach-Object { $h[$_.InstanceId] = "$($_.Version) $('{0:yyyy-MM-dd}' -f $_.Date) $($_.Maker)" }; $diff = $w | ForEach-Object { $e = "$($_.DriverVersion) $(if ($_.DriverDate) { $_.DriverDate.ToUniversalTime().ToString('yyyy-MM-dd') }) $($_.DriverProviderName)"; if ($h[$_.DeviceID] -ne $e) { "$($_.DeviceID): app '$($h[$_.DeviceID])' windows '$e'" } }; if ($diff) { throw "$(@($diff).Count) differ: $($diff | Select-Object -First 5)" }; "$($d.Count) devices, $p with problems"
 }

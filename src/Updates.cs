@@ -131,7 +131,7 @@ namespace ITToolbox
             try
             {
                 dynamic q = ((dynamic)Com("Microsoft.Update.Session")).CreateUpdateSearcher(); int n = Math.Min((int)q.GetTotalHistoryCount(), 300);
-                if (n > 0) foreach (dynamic h in q.QueryHistory(0, n)) { int res = (int)h.ResultCode; r.Rows.Add(DateTime.SpecifyKind((DateTime)h.Date, DateTimeKind.Utc).ToLocalTime(), "Windows Update", (string)h.Title, (int)h.Operation == 2 ? "ถอนออก" : "ติดตั้ง", res == 2 || res == 3 ? "สำเร็จ" : "ไม่สำเร็จ", "ไม่", Regex.IsMatch((string)h.Title, @"KB\d+") ? "ถ้าถอนได้ จะมีรายการ Windows (DISM) ของ KB เดียวกัน" : "", ""); }
+                if (n > 0) foreach (dynamic h in q.QueryHistory(0, n)) { int res = (int)h.ResultCode; r.Rows.Add(DateTime.SpecifyKind((DateTime)h.Date, DateTimeKind.Utc).ToLocalTime(), "Windows Update", (string)h.Title, (int)h.Operation == 2 ? "ถอนออก" : "ติดตั้ง", res == 2 || res == 3 ? "สำเร็จ" : res < 2 ? "ยังไม่เสร็จ" : "ไม่สำเร็จ", "ไม่", res < 2 ? "รีสตาร์ตเครื่องนั้นแล้วกดตรวจสอบอีกครั้ง" : Regex.IsMatch((string)h.Title, @"KB\d+") ? "ถ้าถอนได้ จะมีรายการ Windows (DISM) ของ KB เดียวกัน" : "", ""); }
             }
             catch (COMException) { } // ปิดบริการ Windows Update ไว้: ยังมีประวัติจาก DISM และ winget
             r.DefaultView.Sort = "[เมื่อ] DESC"; return r;
@@ -160,7 +160,7 @@ namespace ITToolbox
             foreach (var l in lines)
             {
                 var m = Regex.Match(l, @"^(Package Identity|State|Release Type|Install Time) : ?(.*)$"); if (!m.Success) continue; var v = m.Groups[2].Value.Trim();
-                switch (m.Groups[1].Value) { case "Package Identity": id = v; break; case "State": st = v; break; case "Release Type": ty = v; break; default: if (Regex.IsMatch(id, @"^Package_for_(?!ServicingStack)") && (st == "Installed" || st == "Install Pending")) r.Add((id, st, ty, DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null)); break; }
+                switch (m.Groups[1].Value) { case "Package Identity": id = v; break; case "State": st = v; break; case "Release Type": ty = v; break; default: if (Regex.IsMatch(id, @"^Package_for_(?!ServicingStack)") && (st == "Installed" || st == "Install Pending")) r.Add((id, st, ty, DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : (DateTime?)null)); break; } // DISM พิมพ์เวลาเป็น UTC (test/updates.ps1 เทียบกับ registry)
             }
             return r;
         }
