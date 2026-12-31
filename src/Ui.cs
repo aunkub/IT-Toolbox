@@ -262,6 +262,8 @@ namespace ITToolbox
         bool _wide;
         static bool InRow(object src) { for (var d = src as DependencyObject; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (d is DataGridRow) return true; else if (d is CheckBox) return false; return false; }
 
+        /// <summary>เปลี่ยนแท็บแล้วยังไม่มีข้อมูล: ไม่ปล่อยรายการของแท็บเดิมค้างไว้ใต้ชื่อแท็บใหม่; again = ปุ่มที่ใช้อ่านซ้ำ</summary>
+        public void Wait(bool busy, string again) => Set(new DataTable(), busy ? "รองานก่อนหน้าเสร็จ แล้วจะอ่านให้เอง" : $"กำลังอ่าน อาจใช้เวลาสักครู่\nถ้าอ่านไม่สำเร็จ กด{again}อีกครั้ง");
         public void Set(DataTable t, string none = "ไม่พบข้อมูล")
         {
             Table = t; bool has = t.Rows.Count > 0; _find.Text = Note = ""; _filters.Children.Clear();

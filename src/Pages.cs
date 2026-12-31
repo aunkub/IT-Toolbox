@@ -204,8 +204,8 @@ namespace ITToolbox
             int cur = 0; var tv = new TableView("inventory", "กดอ่านข้อมูลเพื่อเริ่ม"); var drives = new WrapPanel { Margin = new Thickness(-7, -6, -7, -6) }; var driveBox = new ScrollViewer { Content = drives, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 270, Visibility = Visibility.Collapsed, Focusable = false };
             void Load() => Shell.Try(() =>
             {
-                var t = s.Target; var i = Sys.Inventory[cur]; tv.Title = $"{t.Label}-{i.name}";
-                s.Run($"อ่าน {i.name} ของ {t.Label}", x => i.get(t), r => { tv.Set(r); s.Shown("inventory", t); driveBox.Visibility = i.name == "ไดรฟ์" ? Visibility.Visible : Visibility.Collapsed; if (i.name == "ไดรฟ์") Drives(drives, r); });
+                int n = cur; var t = s.Target; var i = Sys.Inventory[n]; tv.Title = $"{t.Label}-{i.name}";
+                s.Run($"อ่าน {i.name} ของ {t.Label}", x => i.get(t), r => { if (n != cur) return; /* เปลี่ยนแท็บไประหว่างรอ */ tv.Set(r); s.Shown("inventory", t); driveBox.Visibility = i.name == "ไดรฟ์" ? Visibility.Visible : Visibility.Collapsed; if (i.name == "ไดรฟ์") Drives(drives, r); });
             });
             _readInventory = Load; var other = UI.Box("", 190, "IP หรือชื่อเครื่อง"); var compare = UI.Bar(UI.Field("เทียบกับเครื่อง", other), UI.Btn("เปรียบเทียบ Services", () => Shell.Try(() =>
             {
@@ -213,7 +213,7 @@ namespace ITToolbox
                 var get = Sys.Inventory.First(i => i.name == "Services").get; tv.Title = $"services-{a.Label}-{b.Label}";
                 s.Run($"เทียบ Services ของ {a.Label} กับ {b.Label}", x => { var one = Task.Run(() => get(a)); var two = get(b); return Sys.CompareServices(one.GetAwaiter().GetResult(), two, a.Label, b.Label); }, r => { tv.Set(r.table); tv.Note = r.summary; s.Shown("inventory", a); });
             })), UI.Text("ใช้บัญชีและรหัสผ่านด้านบนกับเครื่องที่ไม่ใช่เครื่องนี้", 12.5, UI.Br("Mute"))); compare.Visibility = Visibility.Collapsed;
-            var seg = UI.Seg(Sys.Inventory.Select(i => i.name).ToArray(), i => { cur = i; compare.Visibility = Sys.Inventory[i].name == "Services" ? Visibility.Visible : Visibility.Collapsed; Load(); }); seg.VerticalAlignment = VerticalAlignment.Center;
+            var seg = UI.Seg(Sys.Inventory.Select(i => i.name).ToArray(), i => { cur = i; compare.Visibility = Sys.Inventory[i].name == "Services" ? Visibility.Visible : Visibility.Collapsed; driveBox.Visibility = Visibility.Collapsed; tv.Wait(s.Busy, "อ่านข้อมูล"); s.Next(Load); }); seg.VerticalAlignment = VerticalAlignment.Center;
             var full = UI.Btn("รายงานฉบับเต็ม", () => Shell.Try(() =>
             {
                 var t = s.Target; var d = new Microsoft.Win32.SaveFileDialog { Filter = "รายงาน HTML|*.html", FileName = $"inventory-{t.Label}-{DateTime.Now:yyyyMMdd}" }; if (d.ShowDialog() != true) return;
@@ -454,12 +454,12 @@ namespace ITToolbox
             void Load() => Shell.Try(() =>
             {
                 var t = s.Target; int c = cur; if (at == null || at.Label != t.Label || at.Linux != t.Linux) Array.Clear(cache, 0, 3); tv.Title = $"{t.Label}-{(c == 0 ? "updates" : c == 1 ? "update-history" : "drivers")}";
-                void Done(DataTable r, string note, List<Upd> l) { at = t; s.Shown("updates", t); cache[c] = r; notes[c] = note; if (c == 0) list = l; if (c == cur) Show(); else if (cache[cur] == null) Load(); }
+                void Done(DataTable r, string note, List<Upd> l) { at = t; s.Shown("updates", t); cache[c] = r; notes[c] = note; if (c == 0) list = l; if (c == cur) Show(); }
                 if (c == 0) s.Run("ตรวจอัปเดตของ " + t.Label, x => Updates.Find(t, x), r => { int N(string n) => r.list.Count(u => u.Need == n); Done(Updates.Table(r.list), (r.list.Count > 0 ? $"จำเป็น {N(Upd.Must)} · แนะนำ {N(Upd.Should)} · เลือกได้ {N(Upd.IfNeeded)}" : "") + (r.note == "" ? "" : (r.list.Count > 0 ? " · " : "") + r.note), r.list); });
                 else s.Run((c == 1 ? "อ่านประวัติอัปเดตของ " : "อ่านไดรเวอร์ของ ") + t.Label, x => c == 1 ? Updates.History(t, x) : Updates.DriverTable(t), r => Done(r, "", null));
             });
             void Show() { tv.Set(cache[cur], cur == 0 ? "ทุกอย่างเป็นเวอร์ชันล่าสุดแล้ว" : "ยังไม่มีประวัติ"); tv.Note = notes[cur]; }
-            void Pick(int i) { cur = i; info.Visibility = up.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; page.Visibility = i != 1 ? Visibility.Visible : Visibility.Collapsed; undo.Visibility = i != 0 ? Visibility.Visible : Visibility.Collapsed; if (cache[i] != null) { Show(); return; } bool busy = s.Busy; tv.Set(new DataTable(), busy ? "รองานก่อนหน้าเสร็จ แล้วจะอ่านให้เอง" : "กำลังอ่าน อาจใช้เวลาสักครู่\nถ้าอ่านไม่สำเร็จ กดตรวจสอบอีกครั้ง"); tv.Note = ""; if (!busy) Load(); } // ไม่ปล่อยรายการของแท็บเดิมค้างไว้ใต้ชื่อแท็บใหม่
+            void Pick(int i) { cur = i; info.Visibility = up.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; page.Visibility = i != 1 ? Visibility.Visible : Visibility.Collapsed; undo.Visibility = i != 0 ? Visibility.Visible : Visibility.Collapsed; if (cache[i] != null) { Show(); return; } tv.Wait(s.Busy, "ตรวจสอบ"); s.Next(() => { if (cache[cur] == null) Load(); }); }
             DataRowView Sel() => tv.Selected ?? throw new UserError("คลิกเลือกรายการในตารางก่อน");
             Upd U() => list[(int)(long)Sel()["_i"]];
             void Detail() => Shell.Try(() => { if (cur != 0) { Dlg.Row(Sel()); return; } var u = U(); var t = at; s.Run("อ่านรายละเอียดของ " + u.Name, x => Updates.Detail(t, u, x), r => Dlg.Row(r.DefaultView[0])); });
