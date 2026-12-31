@@ -13,6 +13,11 @@ T 'firewall rules match Windows' {
   "$($r.Rows.Count) rules, $in inbound allow, $($d.Count) names differ, $ms ms"
 }
 
+T 'every IP address is shown' {
+  $t = ([ITToolbox.Sys]::Inventory | Where-Object { $_.Item1 -eq 'เครือข่าย' }).Item2.Invoke($me); $a = @($t.Rows | ForEach-Object { $_['IP'] -split ', ' } | Where-Object { $_ -like '*.*' } | Sort-Object); $w = @(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object IPAddress -notlike '127.*' | ForEach-Object IPAddress | Sort-Object)
+  if ("$a" -ne "$w") { throw "app $a | Windows $w" }; ($t.Rows | ForEach-Object { "$($_['การ์ด']) $($_['Subnet'])" }) -join ' · '
+}
+
 T 'previous versions' {
   $d = 'C:\ittbver'; $f = "$d\doc.txt"; New-Item -ItemType Directory -Force $d | Out-Null; Set-Content $f 'good'; (Get-Item $f).LastWriteTime = '2026-01-02 03:04:05'
   $s = Invoke-CimMethod Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = 'C:\'; Context = 'ClientAccessible' }; if ($s.ReturnValue) { throw "shadow copy $($s.ReturnValue)" }

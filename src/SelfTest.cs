@@ -35,6 +35,7 @@ namespace ITToolbox
             T("พอร์ต", "แปลงรายการพอร์ต", () => { Eq(string.Join(",", Net.ParsePorts("443, 80,20-22")), "20,21,22,80,443", "พอร์ต"); foreach (var b in new[] { "0", "70000", "5-1", "x", "" }) Bad(() => Net.ParsePorts(b), b); return "ถูกต้อง"; });
             T("พอร์ต", "พอร์ตที่ใช้งานในเครื่อง", () => { var r = Net.UsedPorts(me, x); Is(r.Rows.Count > 0, "ต้องมีอย่างน้อย 1 พอร์ต"); return $"{r.Rows.Count} พอร์ต"; });
             foreach (var i in Sys.Inventory) T("Inventory", i.name, () => $"{i.get(me).Rows.Count} รายการ");
+            T("Inventory", "วันที่ของ Hotfix", () => { Eq(Sys.Day("12/9/2026"), "2026-12-09", "เดือนมาก่อนวัน"); Eq(Sys.Day(""), "", "ไม่มีวันที่"); return Sys.Day("12/9/2026"); });
             T("Firewall", "สถานะ 3 โปรไฟล์", () => { var (p, s) = Sys.Firewall(me); Eq(p.Count, 3, "โปรไฟล์"); return string.Join(" · ", p.Select(i => $"{i.Name}={i.State}")) + $" · service {s}"; });
             T("Firewall", "อ่านกฎที่เปิดใช้", () =>
             {

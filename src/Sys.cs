@@ -35,6 +35,8 @@ namespace ITToolbox
             foreach (var o in Wmi.Q(t, wql, ns)) r.Rows.Add(row(o));
             return r;
         }
+        /// <summary>Windows ส่งวันที่ของ Hotfix เป็น เดือน/วัน/ปี เสมอ: 12/10/2026 จะถูกอ่านเป็น 12 ต.ค.</summary>
+        internal static string Day(string s) => DateTime.TryParseExact(s, "M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) && d.Year < 2400 ? d.ToString("yyyy-MM-dd") : s;
         static double Gb(double b) => Math.Round(b / Util.GB, 2);
 
         /// <summary>ทุกหมวดในครั้งเดียว: หมวดที่อ่านไม่ได้แสดงสาเหตุแทน แต่ถ้าหมวดแรกอ่านไม่ได้แปลว่าติดต่อเครื่องไม่ได้ จึงแจ้งทันที</summary>
@@ -49,11 +51,11 @@ namespace ITToolbox
             ("หน่วยความจำ", t => Map(t, "SELECT * FROM Win32_PhysicalMemory", "ช่อง|ความจุ (GB):n|ความเร็ว (MHz):i|ผู้ผลิต|Part number|Serial", o => new object[] { Wmi.S(o, "DeviceLocator"), Gb(Wmi.D(o, "Capacity")), (long)Wmi.D(o, "Speed"), Wmi.S(o, "Manufacturer"), Wmi.S(o, "PartNumber"), Wmi.S(o, "SerialNumber") })),
             ("ไดรฟ์", t => Map(t, "SELECT * FROM Win32_LogicalDisk WHERE DriveType=3", "ไดรฟ์|ชื่อ|ระบบไฟล์|ทั้งหมด (GB):n|ว่าง (GB):n|ว่าง (%):n|สัดส่วน:n", o => { double s = Wmi.D(o, "Size"), f = Wmi.D(o, "FreeSpace"); return new object[] { Wmi.S(o, "DeviceID"), Wmi.S(o, "VolumeName"), Wmi.S(o, "FileSystem"), Gb(s), Gb(f), s > 0 ? Math.Round(f * 100 / s, 1) : 0, s > 0 ? (s - f) * 100 / s : 0 }; })),
             ("ดิสก์จริง", t => Map(t, "SELECT * FROM Win32_DiskDrive", "รุ่น|เชื่อมต่อ|ความจุ (GB):n|สถานะ|Serial", o => new object[] { Wmi.S(o, "Model"), Wmi.S(o, "InterfaceType"), Gb(Wmi.D(o, "Size")), Wmi.S(o, "Status"), Wmi.S(o, "SerialNumber") })),
-            ("เครือข่าย", t => Map(t, "SELECT * FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=TRUE", "การ์ด|IP|Subnet|Gateway|DNS|DHCP|MAC", o => new object[] { Wmi.S(o, "Description"), Wmi.S(o, "IPAddress"), Wmi.S(o, "IPSubnet"), Wmi.S(o, "DefaultIPGateway"), Wmi.S(o, "DNSServerSearchOrder"), Wmi.S(o, "DHCPEnabled") == "True" ? "ใช่ " + Wmi.S(o, "DHCPServer") : "ไม่", Wmi.S(o, "MACAddress") })),
+            ("เครือข่าย", Network),
             ("โปรแกรมที่ทำงาน", Processes),
             ("โปรแกรมที่ติดตั้ง", t => Apps.Table(Apps.List(t))),
             ("Services", t => Map(t, "SELECT * FROM Win32_Service", "ชื่อ|ชื่อที่แสดง|สถานะ|เริ่มแบบ|บัญชี|ไฟล์", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "DisplayName"), Wmi.S(o, "State"), Wmi.S(o, "StartMode"), Wmi.S(o, "StartName"), Wmi.S(o, "PathName") })),
-            ("Hotfix", t => Map(t, "SELECT * FROM Win32_QuickFixEngineering", "KB|ชนิด|ติดตั้งเมื่อ|ติดตั้งโดย", o => new object[] { Wmi.S(o, "HotFixID"), Wmi.S(o, "Description"), Wmi.S(o, "InstalledOn"), Wmi.S(o, "InstalledBy") })),
+            ("Hotfix", t => Map(t, "SELECT * FROM Win32_QuickFixEngineering", "KB|ชนิด|ติดตั้งเมื่อ|ติดตั้งโดย", o => new object[] { Wmi.S(o, "HotFixID"), Wmi.S(o, "Description"), Day(Wmi.S(o, "InstalledOn")), Wmi.S(o, "InstalledBy") })),
             ("ผู้ใช้ในเครื่อง", t => Map(t, "SELECT * FROM Win32_UserAccount WHERE LocalAccount=TRUE", "ชื่อ|ชื่อเต็ม|สถานะ|ล็อก|รหัสผ่านหมดอายุ", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "FullName"), Wmi.S(o, "Disabled") == "True" ? "ปิดใช้งาน" : "ใช้งาน", Wmi.S(o, "Lockout") == "True" ? "ล็อก" : "", Wmi.S(o, "PasswordExpires") == "True" ? "ใช่" : "ไม่" })),
             ("แชร์", t => Map(t, "SELECT * FROM Win32_Share", "ชื่อ|Path|คำอธิบาย", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "Path"), Wmi.S(o, "Description") })),
         }.Select(i => (i.name, (Func<Target, DataTable>)(t => t.Linux ? Lin.Inventory[i.name](t) : i.get(t)))).ToArray();
@@ -79,6 +81,14 @@ namespace ITToolbox
             r.Rows.Add("ผู้ใช้ที่ล็อกอิน", Wmi.S(cs, "UserName"));
             if (Wmi.T(os, "InstallDate") is DateTime ins) r.Rows.Add("ติดตั้งเมื่อ", ins.ToString("yyyy-MM-dd HH:mm"));
             if (boot is DateTime b) { var up = DateTime.Now - b; r.Rows.Add("เปิดเครื่องเมื่อ", $"{b:yyyy-MM-dd HH:mm} ({(int)up.TotalDays} วัน {up.Hours} ชม.)"); }
+            return r;
+        }
+
+        static DataTable Network(Target t)
+        {
+            var r = Map(t, "SELECT * FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=TRUE", "การ์ด|IP|Subnet|Gateway|DNS|DHCP|MAC", o => new object[] { Wmi.S(o, "Description"), Wmi.S(o, "IPAddress"), Wmi.S(o, "IPSubnet"), Wmi.S(o, "DefaultIPGateway"), Wmi.S(o, "DNSServerSearchOrder"), Wmi.S(o, "DHCPEnabled") == "True" ? "ใช่ " + Wmi.S(o, "DHCPServer") : "ไม่", Wmi.S(o, "MACAddress") });
+            var seen = string.Join(", ", r.Rows.Cast<DataRow>().Select(i => i["IP"])).Split(new[] { ", " }, StringSplitOptions.None); // WMI รุ่นเก่าไม่มีการ์ดเสมือนของ Hyper-V, WSL และ container
+            try { foreach (var o in Wmi.Q(t, "SELECT * FROM MSFT_NetIPAddress", "StandardCimv2")) if (Wmi.D(o, "AddressFamily") == 2 && Wmi.D(o, "AddressState") == 4 && Wmi.D(o, "Store") == 1 && Wmi.S(o, "IPAddress") is var ip && !ip.StartsWith("127.") && !seen.Contains(ip)) r.Rows.Add(Wmi.S(o, "InterfaceAlias"), ip, "/" + Wmi.S(o, "PrefixLength")); } catch (UserError) { }
             return r;
         }
 
