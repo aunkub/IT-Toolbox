@@ -8,7 +8,7 @@ Set-Service Netlogon -StartupType Manual; Start-Service Netlogon; Start-Sleep 5;
 $null = [Reflection.Assembly]::LoadFrom((Resolve-Path src\bin\Release\net472\ITToolbox.exe)); $null = [Reflection.Assembly]::LoadFrom((Resolve-Path test\try\bin\Release\net472\many.dll))
 function Count($u) { [int]((wsl -d dc -u root -- samba-tool user show $u --attributes=badPwdCount | Select-String 'badPwdCount: (\d+)').Matches.Groups[1].Value) }
 function T($n, [scriptblock]$do) { try { "ok    $n  $(& $do)" } catch { $script:bad++; "FAIL  $n  $($_.Exception.Message)" } }
-function Ask($user, $pass) { $t = New-Object ITToolbox.Target; $t.Host = '127.0.0.9'; $t.User = $user; $t.Pass = $pass; $t.Refused() }
+function Ask($user, $pass) { $t = New-Object ITToolbox.Target; $t.Host = '127.0.0.9'; $t.User = $user; $t.Pass = $pass; $t.Refused([Collections.Generic.List[ITToolbox.Target]]@($t)) }
 "home: $([ITToolbox.Target].GetMethod('Joined', [Reflection.BindingFlags]'NonPublic,Static').Invoke($null, @()))"
 T 'right password, both ways to write it' { foreach ($u in 'LAB\good', 'good@lab.test', 'lab.test\good') { if ($r = Ask $u $P) { throw "$u refused: $r" } } }
 T 'wrong password is one try' { $a = Count wrong; $r = Ask 'LAB\wrong' 'nope'; $b = Count wrong; if ($r -notlike '*รหัส 1326*') { throw "said: $r" }; if ($b - $a -ne 1) { throw "counted $($b - $a)" }; $r }

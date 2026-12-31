@@ -18,3 +18,24 @@ jobs:
           2..61 | ForEach-Object { New-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -IPAddress "$net$_" -PrefixLength $a.PrefixLength -SkipAsSource $true | Out-Null }; Start-Sleep 5
           $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'; docker pull -q $img; docker run --rm -e PW -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\send.ps1 $net "$env:COMPUTERNAME\labadmin"; $bad = $LASTEXITCODE
           "status wrong password at 40 machines from outside the domain counted $(([ADSI]"WinNT://./many,user").BadPasswordAttempts.Value) times"; exit 0
+  dc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          touch /tmp/ca; docker build --secret id=ca,src=/tmp/ca -f test/try/dc.Dockerfile -t dc test/try; docker export "$(docker create dc)" | gzip -1 > dc.tar.gz
+      - uses: actions/upload-artifact@v4
+        with: { name: dc, path: dc.tar.gz, retention-days: 1, compression-level: 0 }
+  domain:
+    needs: dc
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: dc, path: img }
+      - run: dotnet build src -c Release -v q; dotnet build test/try/many.csproj -c Release -v q; exit $LASTEXITCODE
+      - run: |
+          $env:WSL_UTF8 = 1; [Console]::OutputEncoding = [Text.Encoding]::UTF8; "[wsl2]`ndnsTunneling=false`n" | Set-Content $env:USERPROFILE\.wslconfig -Encoding ascii; wsl --shutdown; New-Item -ItemType Directory -Force C:\wsl | Out-Null; wsl --import dc C:\wsl\dc "$pwd\img\dc.tar.gz" --version 2
+          Start-Process wsl "-d dc -u root -- sleep 1500" -WindowStyle Hidden; Start-Sleep 10; wsl -d dc -u root -- /dc.sh; Start-Process wsl "-d dc -u root -- samba -F --debug-stdout" -WindowStyle Hidden; Start-Sleep 10; wsl -d dc -u root -- sh -c "ss -lntup | grep -E ':(53|88|389|445) ' | cut -c1-110"; $ip = (wsl -d dc -u root -- hostname -I).Trim().Split(' ')[0]; .\test\try\domain.ps1 $ip; exit $LASTEXITCODE
