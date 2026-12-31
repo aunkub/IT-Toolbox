@@ -50,7 +50,7 @@ namespace ITToolbox
         public static (T value, Exception error)[] Each<T>(IList<Target> on, int together, Func<Target, T> work, Ctx x)
         {
             var r = new (T, Exception)[on.Count]; int done = 0; var no = new Dictionary<(string, string), string>();
-            foreach (var t in on) if (!t.IsLocal && !t.Linux && !no.ContainsKey((t.User, t.Pass))) no[(t.User, t.Pass)] = t.Refused();
+            foreach (var g in on.Where(t => !t.IsLocal && !t.Linux).GroupBy(t => (t.User, t.Pass))) no[g.Key] = g.First().Refused(g.ToList());
             Parallel.For(0, on.Count, new ParallelOptions { MaxDegreeOfParallelism = together }, i =>
             {
                 try { x.Check(); if (!on[i].IsLocal && !on[i].Linux && no[(on[i].User, on[i].Pass)] is string why) throw new UserError(why); r[i] = (work(on[i]), null); }

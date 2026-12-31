@@ -79,15 +79,21 @@ namespace ITToolbox
             try { return kind == 3 ? Marshal.PtrToStringUni(p) : ""; } finally { NetApiBufferFree(p); } // 3 = NetSetupDomainName
         }
 
-        /// <summary>ถามโดเมนครั้งเดียวก่อนไปหลายเครื่อง: รหัสผิดต้องไม่ถูกลองซ้ำทุกเครื่องจนบัญชีถูกล็อก; คืนเหตุผลที่ใช้ไม่ได้ หรือ null เมื่อผ่านหรือตรวจจากเครื่องนี้ไม่ได้</summary>
-        // shortcut: เฉพาะโดเมนของเครื่องนี้ (โดเมนที่ไม่รู้จัก Windows ตอบว่ารหัสผิดเหมือนกัน), เพิ่มโดเมนที่ trust กันเมื่อมีคนใช้ข้ามโดเมน
-        public string Refused()
+        /// <summary>ลองบัญชีครั้งเดียวก่อนไปหลายเครื่อง: รหัสผิดต้องไม่ถูกลองซ้ำทุกเครื่องจนบัญชีถูกล็อก; ถามโดเมนของเครื่องนี้ ถ้าเป็นโดเมนอื่นหรือเครื่องนี้อยู่นอกโดเมน ให้เครื่องแรกที่ติดต่อได้ใน on ตรวจแทน; คืนเหตุผลที่ใช้ไม่ได้ หรือ null เมื่อผ่านหรือตรวจไม่ได้</summary>
+        public string Refused(List<Target> on)
         {
             if (Linux) return null; int cut = User.IndexOf('\\'), at = User.LastIndexOf('@'); string dom = cut > 0 ? User.Substring(0, cut) : at > 0 ? User.Substring(at + 1) : "", home = dom == "" ? "" : Joined();
-            if (home == "" || !new[] { home, IPGlobalProperties.GetIPGlobalProperties().DomainName }.Contains(dom, StringComparer.OrdinalIgnoreCase)) return null;
-            if (LogonUser(cut > 0 ? User.Substring(cut + 1) : User, cut > 0 ? dom : null, Pass, 3, 0, out var token)) { CloseHandle(token); return null; } // 3 = network: ไม่เก็บบัญชีไว้ในเครื่อง
-            int e = Marshal.GetLastWin32Error(); string why = e == 1326 ? "ชื่อหรือรหัสผ่านไม่ถูก กดปุ่มรูปตาตรวจรหัสแล้วลองใหม่" : e == 1909 ? "บัญชีถูกล็อกอยู่" : e == 1330 || e == 1907 ? "รหัสผ่านหมดอายุหรือต้องเปลี่ยนก่อน" : e == 1331 ? "บัญชีถูกปิดใช้งาน" : e == 1793 ? "บัญชีหมดอายุ" : e == 1328 ? "อยู่นอกเวลาที่อนุญาตให้ใช้บัญชีนี้" : null;
-            return why == null ? null : $"โดเมนไม่รับชื่อผู้ใช้ {User}: {why} (รหัส {e}) · ยังไม่ได้ลองที่เครื่องนี้";
+            int e; string at1 = "โดเมน", left = "ยังไม่ได้ลองที่เครื่องนี้";
+            if (home == "" || !new[] { home, IPGlobalProperties.GetIPGlobalProperties().DomainName }.Contains(dom, StringComparer.OrdinalIgnoreCase))
+            {
+                if (dom == "" || dom == "." || on.Count < 2) return null; // บัญชีในเครื่องนับแยกกันทุกเครื่อง
+                var one = on.AsParallel().WithDegreeOfParallelism(16).FirstOrDefault(t => { try { Groups.Reach(t, 445); return true; } catch (Offline) { return false; } }); if (one == null) return null;
+                e = one.Connect(); at1 = one.Host + " "; left = "หยุดที่เครื่องแรกเพื่อไม่ให้บัญชีถูกล็อก ถ้าเครื่องนั้นอยู่นอกโดเมนให้แยกออกจากกลุ่ม";
+            }
+            else if (LogonUser(cut > 0 ? User.Substring(cut + 1) : User, cut > 0 ? dom : null, Pass, 3, 0, out var token)) { CloseHandle(token); return null; } // 3 = network: ไม่เก็บบัญชีไว้ในเครื่อง
+            else e = Marshal.GetLastWin32Error();
+            string why = e == 1326 ? "ชื่อหรือรหัสผ่านไม่ถูก กดปุ่มรูปตาตรวจรหัสแล้วลองใหม่" : e == 1909 ? "บัญชีถูกล็อกอยู่" : e == 1330 || e == 1907 ? "รหัสผ่านหมดอายุหรือต้องเปลี่ยนก่อน" : e == 1331 ? "บัญชีถูกปิดใช้งาน" : e == 1793 ? "บัญชีหมดอายุ" : e == 1328 ? "อยู่นอกเวลาที่อนุญาตให้ใช้บัญชีนี้" : null;
+            return why == null ? null : $"{at1}ไม่รับชื่อผู้ใช้ {User}: {why} (รหัส {e}) · {left}";
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -105,6 +111,16 @@ namespace ITToolbox
             foreach (var s in Enumerable.Range('A', 26).Select(c => (char)c + "$").Concat(new[] { "IPC$" })) WNetCancelConnection2($@"\\{Host}\{s}", 0, true); return true;
         }
 
+        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+        static extern int WNetGetLastError(out int code, StringBuilder text, int size, StringBuilder provider, int size2);
+        int Connect()
+        {
+            var r = new NETRESOURCE { Type = 0, Remote = @"\\" + Host + @"\IPC$" }; int e = WNetAddConnection2(ref r, Pass, User, 0);
+            if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, Pass, User, 0); // เปลี่ยนบัญชีจากครั้งก่อน
+            if (e == 0) lock (Opened) Opened[Host] = User;
+            return e == 1219 ? 0 : e; // 1219 = ผู้ใช้เปิด session กับเครื่องนี้ไว้เอง ใช้ต่อ
+        }
+
         /// <summary>เปิด session SMB ด้วยบัญชีที่กรอก เพื่อให้เข้า \\host\C$ ได้</summary>
         public void ConnectShare()
         {
@@ -114,12 +130,9 @@ namespace ITToolbox
                 string was; lock (Opened) Opened.TryGetValue(Host, out was); if (was == null || was.Equals(Environment.UserDomainName + "\\" + Environment.UserName, StringComparison.OrdinalIgnoreCase)) return;
                 throw new UserError($"{Host} ยังเชื่อมต่อด้วยบัญชี {was} ที่ใส่ไว้ก่อนหน้า: ใส่บัญชีที่ต้องการใช้ให้ชัดเจนแทนการเว้นว่าง");
             }
-            var r = new NETRESOURCE { Type = 0, Remote = @"\\" + Host + @"\IPC$" };
-            int e = WNetAddConnection2(ref r, Pass, User, 0);
-            if (e == 1219 && Drop()) e = WNetAddConnection2(ref r, Pass, User, 0); // เปลี่ยนบัญชีจากครั้งก่อน
-            if (e == 1219) return; // ผู้ใช้เปิด session กับเครื่องนี้ไว้เอง ใช้ต่อ
-            if (e == 0) lock (Opened) Opened[Host] = User;
-            if (e == 0) return; string say = $"เข้า {r.Remote} ไม่ได้: {new System.ComponentModel.Win32Exception(e).Message} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""); throw Offline.Is(e) ? new Offline(say) : new UserError(say);
+            int e = Connect(); if (e == 0) return; string real = new System.ComponentModel.Win32Exception(e).Message;
+            if (e == 1208) { var s = new StringBuilder(500); var by = new StringBuilder(200); if (WNetGetLastError(out int k, s, s.Capacity, by, by.Capacity) == 0) { e = k; real = s.ToString().Trim(); } } // 1208 = สาเหตุอยู่ที่ตัวเชื่อมเครือข่าย ต้องถามใน thread เดิมทันที
+            string say = $@"เข้า \\{Host}\IPC$ ไม่ได้: {real} (รหัส {e})" + (e == 1311 ? "\nตรวจบัญชีกับ Domain Controller ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง หรือเพิ่มเครื่องด้วยชื่อแทน IP" : ""); throw Offline.Is(e) ? new Offline(say) : new UserError(say);
         }
     }
 

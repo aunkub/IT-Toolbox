@@ -154,7 +154,7 @@ namespace ITToolbox
                 else if (IPAddress.TryParse(name, out _)) ids[h] = name;
                 else try { ids[h] = Dns.GetHostAddresses(name).First(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).ToString(); } catch (Exception e) when (e is System.Net.Sockets.SocketException || e is InvalidOperationException) { ids[h] = h; err[h] = "หาชื่อใน DNS ไม่พบ"; }
             }
-            if (cred.Refused() is string no) foreach (var i in ids) { var t = Of(i.Key, cred); if (!t.IsLocal && !t.Linux && !err.ContainsKey(i.Value)) err[i.Value] = no; }
+            if (cred.Refused(ids.Keys.Select(h => Of(h, cred)).Where(t => !t.IsLocal && !t.Linux).ToList()) is string no) foreach (var i in ids) { var t = Of(i.Key, cred); if (!t.IsLocal && !t.Linux && !err.ContainsKey(i.Value)) err[i.Value] = no; }
             var end = DateTime.Now.AddSeconds(seconds); int round = 0;
             do
             {

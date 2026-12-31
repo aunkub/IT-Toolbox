@@ -27,6 +27,10 @@ T 'share follows the account' { # บัญชีที่ไม่ใช่ผ�
   $kind = { param($o, $do) try { & $do $o; 'none' } catch { $_.Exception.InnerException.GetType().Name } }; $o.User = $User; $o.Pass = 'wrong'; $a = & $kind $o { param($o) $o.ConnectShare() }; $o.Host = '192.0.2.1'; $b = & $kind $o { param($o) [ITToolbox.Groups]::Reach($o, 445) }
   if ("$a $b" -ne 'UserError Offline') { throw "kinds: $a $b" }; $cut, $denied = 0x80070040, 0x8007052E | ForEach-Object { [ITToolbox.Offline]::Is([Exception](New-Object IO.IOException 'x', $_)) }; if (!$cut -or $denied) { throw "dropped: $cut, denied: $denied" }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back after wrong password' }
 }
+T 'wrong password stops at the first machine' { # เครื่องนี้อยู่นอกโดเมน จึงถามโดเมนไม่ได้: ต้องลองเครื่องเดียว ไม่ใช่ทุกเครื่อง
+  $l = New-Object 'Collections.Generic.List[ITToolbox.Target]'; $d = New-Object ITToolbox.Target; $d.Host = '192.0.2.1'; $d.User = $User; $d.Pass = $env:PW; $l.Add($d); 1..5 | ForEach-Object { $l.Add($t) }; if ($m = $t.Refused($l)) { throw "right password: $m" }
+  $w = New-Object 'Collections.Generic.List[ITToolbox.Target]'; 1..5 | ForEach-Object { $o = New-Object ITToolbox.Target; $o.Host = $Computer; $o.User = $User -replace 'labadmin', 'labother'; $o.Pass = 'wrong'; $w.Add($o) }; $m = $w[0].Refused($w); if ($m -notlike '*รหัส 1326*หยุดที่เครื่องแรก*') { throw "wrong password: $m" }; $w[0].User = 'labother'; if ($w[0].Refused($w)) { throw 'local account must not be stopped' }; $t.ConnectShare(); $m
+}
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return }; throw "should fail: $part" }
 T 'send a folder' {
   $null = New-Item -ItemType Directory -Force 'C:\src\งาน 1\ว่าง', 'C:\src\งาน 1\sub'; $b = New-Object byte[] 30000001; (New-Object Random 7).NextBytes($b); [IO.File]::WriteAllBytes('C:\src\งาน 1\sub\big.bin', $b); Set-Content 'C:\src\งาน 1\a.txt' 'new'
