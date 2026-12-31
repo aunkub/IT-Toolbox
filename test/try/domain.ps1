@@ -2,7 +2,7 @@
 param($Dc)
 $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:WSL_UTF8 = 1; $bad = 0; $P = 'Right-1234'
 Add-DnsClientNrptRule -Namespace '.lab.test' -NameServers $Dc; Add-DnsClientNrptRule -Namespace 'lab.test' -NameServers $Dc; Clear-DnsClientCache
-(Resolve-DnsName _ldap._tcp.dc._msdcs.lab.test -Type SRV | Select-Object -First 1 | Out-String).Trim()
+nslookup -timeout=5 dc1.lab.test $Dc 2>&1 | Out-String; (Resolve-DnsName _ldap._tcp.dc._msdcs.lab.test -Type SRV | Select-Object -First 1 | Out-String).Trim()
 Add-Computer -DomainName lab.test -Credential (New-Object PSCredential 'LAB\Administrator', (ConvertTo-SecureString $P -AsPlainText -Force)) -Force -WarningAction SilentlyContinue
 Set-Service Netlogon -StartupType Manual; Start-Service Netlogon; Start-Sleep 5; nltest /sc_verify:lab.test; 'reboot not possible here; joined without one'
 $null = [Reflection.Assembly]::LoadFrom((Resolve-Path src\bin\Release\net472\ITToolbox.exe)); $null = [Reflection.Assembly]::LoadFrom((Resolve-Path test\try\bin\Release\net472\many.dll))
