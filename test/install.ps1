@@ -45,7 +45,9 @@ T 'signatures' {
 T 'every step is in the log' { $a = [ITToolbox.Audit]::Read($x); Eq $a.Item2 '' 'chain'; $r = @($a.Item1.Rows | Where-Object { $_['ทำอะไร'] -in 'ติดตั้งโปรแกรม', 'ย้อนกลับโปรแกรม' }); if ($r.Count -lt 15) { throw "$($r.Count) rows" }; if (Get-ChildItem "$env:ProgramData\ITToolbox" -Recurse -File | Where-Object Length -lt 1MB | Select-String -SimpleMatch $env:PW -List) { throw 'password on disk' }; "$($r.Count) rows" }
 T 'windows update: find, install, history' {
   $f = [ITToolbox.Updates]::Find($t, $x); $l = @($f.Item1); $s = $l | Where-Object Name -like '*Security Intelligence*' | Select-Object -First 1; $n = "$($l.Count) offered; $($f.Item2)"
-  if ($s) { $p = New-Object 'Collections.Generic.List[ITToolbox.Upd]'; $p.Add($s); $r = [ITToolbox.Updates]::Install($t, $p, $x).Rows[0]; $n += "; $($r['ผล']) $($r['รายการ']) $($r['รายละเอียดผล'])"; if ($r['ผล'] -ne 'สำเร็จ') { throw $n } } else { $n += '; no definition update to install' }
+  if ($s) { $p = New-Object 'Collections.Generic.List[ITToolbox.Upd]'; $p.Add($s); $r = [ITToolbox.Updates]::Install($t, $p, $x).Rows[0]
+    if ($r['รายละเอียดผล'] -like '*ไม่เสนอรายการนี้แล้ว*') { $s = @([ITToolbox.Updates]::Find($t, $x).Item1) | Where-Object Name -like '*Security Intelligence*' | Select-Object -First 1; if (!$s) { return "$n; installed by Windows itself meanwhile" }; $p.Clear(); $p.Add($s); $r = [ITToolbox.Updates]::Install($t, $p, $x).Rows[0] } # Defender ออกรุ่นใหม่วันละหลายครั้ง รายการจึงอาจถูกแทนที่ระหว่างสองขั้น
+    $n += "; $($r['ผล']) $($r['รายการ']) $($r['รายละเอียดผล'])"; if ($r['ผล'] -ne 'สำเร็จ') { throw $n } } else { $n += '; no definition update to install' }
   $h = [ITToolbox.Updates]::History($t, $x); if (!$h.Rows.Count -or !$h.Rows[0]['เมื่อ'].Year) { throw 'no history' }; "$n; $($h.Rows.Count) in history"
 }
 function New1($was) { [ITToolbox.Later]::All() | Where-Object { $_.Id -notin $was } } # งานที่เพิ่งตั้ง ไม่ปนกับงานที่ค้างจากข้อที่ไม่ผ่าน
