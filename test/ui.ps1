@@ -17,6 +17,10 @@ Step '04-tracert' { Page 'ทดสอบเครือข่าย'; Fill 'ป
 Step '05-ports-used' { Page 'พอร์ต'; Press 'ดูพอร์ตที่ใช้งานในเครื่อง'; Idle }
 Step '06-inventory' { Page 'Inventory'; Press 'อ่านข้อมูล'; Idle }
 $n = 0; foreach ($t in 'เครือข่าย', 'โปรแกรมที่ทำงาน', 'ไดรฟ์', 'Services') { $n++; Step "06-inventory-$n" { Page $t; Idle } }
+Step '06-inventory-fast' { # กดแท็บใหม่ก่อนแท็บแรกอ่านเสร็จ: ต้องได้ข้อมูลของแท็บใหม่เอง ไม่มีหน้าต่างเตือน และไม่ใช่ข้อมูลของแท็บแรก
+  $two = 'โปรแกรมที่ทำงาน', 'Hotfix' | ForEach-Object { (Find $_ $Radio).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern) }; $two | ForEach-Object { $_.Select() }; Start-Sleep 1; Idle; Start-Sleep 2; Idle
+  $h = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { $_.Current.Name } }; "      $($h -join ' | ')"; if ($h -notcontains 'KB') { throw 'not the hotfix table' }; Page 'Services'; Idle
+}
 Step '06-services-running' {
   $c = Find 'กรอง สถานะ' ([Windows.Automation.ControlType]::ComboBox); $x = $c.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern); $x.Expand(); Start-Sleep 1
   $i = $c.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like 'Running*' }; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); $x.Collapse(); Start-Sleep 1

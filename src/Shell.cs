@@ -113,6 +113,9 @@ namespace ITToolbox
 
         public void Status(string s) => _status.Text = s;
         public bool Busy => _cts != null;
+        Action _next;
+        /// <summary>ทำทันที หรือทำเองเมื่องานปัจจุบันจบ; เก็บเฉพาะคำขอล่าสุด</summary>
+        public void Next(Action a) { if (Busy) _next = a; else a(); }
         /// <summary>รันงานเบื้องหลังทีละงาน พร้อมสถานะ ปุ่มยกเลิก และข้อความผิดพลาดที่อ่านรู้เรื่อง; งานที่แก้ไขเครื่องต้องใส่ log = เครื่องที่ถูกแก้ เพื่อลงบันทึก, detail = แก้อะไร, bad = ส่วนที่ไม่สำเร็จ (ว่าง = สำเร็จทั้งหมด)</summary>
         public async void Run<T>(string what, Func<Ctx, T> work, Action<T> done, bool quiet = false, Target log = null, string detail = "", Func<T, string> bad = null)
         {
@@ -125,7 +128,7 @@ namespace ITToolbox
             try { var r = await Task.Run(() => work(x)); var part = bad?.Invoke(r) ?? ""; Log(part == "" ? Audit.Ok : Audit.Fail, part); _cts = null; Idle(); end = $"{what} เสร็จใน {sw.Elapsed.TotalSeconds:N1} วินาที"; _status.Text = end; done(r); return; }
             catch (OperationCanceledException) { end = what + " ถูกยกเลิก"; Log(Audit.Stop, "อาจทำไปแล้วบางส่วน"); }
             catch (Exception e) { end = what + " ไม่สำเร็จ"; Log(Audit.Fail, e.Message); Idle(); _status.Text = end; Dlg.Info(end, e is UserError ? e.Message : e.Message + "\n\n" + e.GetType().Name); }
-            finally { if (_cts == cts) _cts = null; Idle(); cts.Dispose(); if (_closing) Close(); }
+            finally { if (_cts == cts) _cts = null; Idle(); cts.Dispose(); if (_closing) Close(); else if (_cts == null && _next is Action a) { _next = null; _ = Dispatcher.BeginInvoke(a); } }
             _status.Text = end;
         }
         /// <summary>ตรวจค่าที่กรอกบน UI thread; ค่าผิดแสดงเป็นข้อความ ไม่ใช่ exception</summary>
