@@ -2,15 +2,21 @@ name: try
 on: { push: { branches: [try-151] } }
 permissions: { contents: read }
 jobs:
-  truth:
-    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025, windows-11-arm], region: [en-US, th-TH] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  same:
+    runs-on: windows-2022
+    timeout-minutes: 30
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v4
-      - run: dotnet build src -c Release -v q
       - run: |
-          if ('${{ matrix.region }}' -eq 'th-TH') { Set-Culture th-TH; tzutil /s 'SE Asia Standard Time'; foreach ($k in 'S-1-5-18', 'S-1-5-19', 'S-1-5-20', '.DEFAULT') { reg copy "HKCU\Control Panel\International" "HKU\$k\Control Panel\International" /s /f | Out-Null }; Get-Process WmiPrvSE -ErrorAction SilentlyContinue | Stop-Process -Force }
-          Copy-Item src\bin\Release\net472 C:\w -Recurse; Copy-Item test\try\truth.ps1 C:\w; $m = if ('${{ matrix.os }}' -like '*arm') { '/machine amd64' }
-          cmd /v /c "start /b /wait $m powershell -NoProfile -ExecutionPolicy Bypass -File C:\w\truth.ps1 C:\w\ITToolbox.exe & exit !errorlevel!"; exit $LASTEXITCODE
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8; dotnet build src -c Release -v q; Copy-Item src\bin\Release\net472 C:\w -Recurse; Copy-Item test\try\dump.ps1 C:\w
+          $pw = 'Aa1!' + [guid]::NewGuid().ToString('N'); "::add-mask::$pw"; $env:PW = $pw; New-LocalUser labadmin -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Administrators labadmin
+          Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1 -Type DWord; Set-NetFirewallProfile -All -Enabled False
+          Start-Service docker; for ($i = 0; $i -lt 30 -and !($a = Get-NetIPAddress -InterfaceAlias 'vEthernet (nat)' -AddressFamily IPv4 -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 }
+          $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'; docker pull -q $img; $env:STOP = (Get-Date).ToString('s')
+          docker run --rm -e PW -e STOP -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\dump.ps1 C:\w\far $a.IPAddress "$env:COMPUTERNAME\labadmin"
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\w\dump.ps1 C:\w\near
+          $bad = 0; foreach ($f in Get-ChildItem C:\w\near\*.txt) {
+            $n = @([IO.File]::ReadAllLines($f.FullName)); $r = if (Test-Path "C:\w\far\$($f.Name)") { @([IO.File]::ReadAllLines("C:\w\far\$($f.Name)")) } else { @('MISSING') }; if (!$n) { $n = @('') }; if (!$r) { $r = @('') }
+            $d = @(Compare-Object $n $r); if ($d.Count) { $bad++; "FAIL  $($f.BaseName) here $($n.Count) far $($r.Count) differ $($d.Count)"; $d | Select-Object -First 10 | ForEach-Object { "      $($_.SideIndicator) $($_.InputObject)" } } else { "ok    $($f.BaseName) $($n.Count) rows: $($n[0])" }
+          }; "$bad failed"; exit $bad
