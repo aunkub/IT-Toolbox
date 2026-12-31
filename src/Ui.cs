@@ -148,7 +148,7 @@ namespace ITToolbox
             if (time) { var clock = new StackPanel { Margin = new Thickness(date ? 16 : 0, 0, 0, 0) }; clock.Children.Add(Head("ชั่วโมง")); clock.Children.Add(Cells(6, hours)); clock.Children.Add(Head("นาที")); clock.Children.Add(Cells(6, minutes)); parts.Children.Add(clock); }
             if (time) { var end = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Right }; foreach (var q in quick) end.Children.Add(Btn(q.name, () => { Put(q.at()); pop.IsOpen = false; }, "Ghost")); var ok = Btn("เสร็จ", () => pop.IsOpen = false); ok.Margin = new Thickness(0); end.Children.Add(ok); all.Children.Add(end); }
             open.Click += (o, e) => Open(); box.PreviewMouseLeftButtonUp += (o, e) => Open(); box.TextChanged += (o, e) => { if (pop.IsOpen) Sync(); };
-            KeyEventHandler esc = (o, e) => { if (e.Key != Key.Escape || !pop.IsOpen) return; pop.IsOpen = false; e.Handled = true; }; box.PreviewKeyDown += esc; all.PreviewKeyDown += esc; // Esc ปิดปฏิทินก่อน ไม่ใช่ปิดทั้งหน้าต่าง
+            KeyEventHandler esc = (o, e) => { if (e.Key != Key.Escape || !pop.IsOpen) return; pop.IsOpen = false; e.Handled = true; }; g.PreviewKeyDown += esc; all.PreviewKeyDown += esc; // Esc ปิดปฏิทินก่อน ไม่ใช่ปิดทั้งหน้าต่าง
             return f;
         }
         static readonly string[] Months = { "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม" };

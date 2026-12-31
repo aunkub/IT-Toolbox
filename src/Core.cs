@@ -25,6 +25,7 @@ namespace ITToolbox
         public Offline(string m) : base(m) { }
         static readonly int[] Codes = { 2, 3, 21, 51, 53, 54, 55, 59, 64, 67, 71, 121, 1203, 1231, 1232, 1236, 1311 }; // หาแชร์ เครื่อง หรือ Domain Controller ไม่พบ: รหัสผ่านยังไม่ถูกตรวจ
         public static bool Is(int code) => Codes.Contains(code);
+        public static bool Is(Exception e) => e is Offline || e is IOException && Is(e.HResult & 0xFFFF); // หลุดกลางทางขณะอ่านไฟล์ผล
     }
 
     /// <summary>ตัวยกเลิก + ช่องรายงานความคืบหน้าของงานหนึ่งงาน</summary>

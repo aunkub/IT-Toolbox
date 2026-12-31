@@ -692,7 +692,7 @@ namespace ITToolbox
                 var on = due.Select(At).ToList();
                 var before = string.Join(",", due.Select(l => l.State)); s.Run("ตรวจสอบผลงานที่ตั้งเวลา", x => Groups.Each(on, 8, t => { due[on.IndexOf(t)].Fetch(t, x); return 0; }, x), r =>
                 {
-                    var bad = r.Select((i, n) => (i.error, on[n].Label)).Where(i => i.error != null).ToList(); bool off = bad.All(i => i.error is Offline); refused = off ? null : who; if (bad.Count == 0) last = $" · ตรวจสอบผลล่าสุดเมื่อ {DateTime.Now:HH:mm}";
+                    var bad = r.Select((i, n) => (i.error, on[n].Label)).Where(i => i.error != null).ToList(); bool off = bad.All(i => Offline.Is(i.error)); refused = off ? null : who; if (bad.Count == 0) last = $" · ตรวจสอบผลล่าสุดเมื่อ {DateTime.Now:HH:mm}";
                     if (!again || before != string.Join(",", due.Select(l => l.State))) Show(); else if (bad.Count == 0) Sum(); // ไม่มีอะไรเปลี่ยน: ไม่วาดตารางใหม่ แถวที่เลือกไว้จึงไม่หลุด
                     if (bad.Count == 0) return; if (quiet) tv.Note = $"ยังตรวจสอบผลไม่ได้ {bad.Count} งาน " + (off ? "เครื่องอาจกำลังรีสตาร์ต จะลองใหม่ทุก 1 นาที" : "ใส่บัญชีแล้วกดตรวจสอบผล"); else Dlg.Info($"ตรวจสอบผลไม่ได้ {bad.Count} งาน", Lines(bad.Select(i => $"• {i.Label}: {i.error.Message}")), "sched");
                 }, quiet);

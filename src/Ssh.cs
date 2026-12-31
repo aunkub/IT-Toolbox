@@ -70,7 +70,7 @@ namespace ITToolbox
                         lock (All) File.AppendAllText(file, id + " " + seen + Environment.NewLine); continue; // หลายเครื่องต่อพร้อมกันได้
                     }
                     if (e is SshAuthenticationException) throw new UserError($"{id} ไม่รับชื่อผู้ใช้หรือรหัสผ่านนี้" + (t.Pass == "" ? "\nไม่ได้ใส่รหัสผ่าน จึงลองใช้ SSH key ใน " + KeyDir : ""));
-                    if (e is SocketException || e is SshOperationTimeoutException || e is SshConnectionException) throw new UserError($"ติดต่อ SSH ของ {id} ไม่ได้: {e.Message}\nตรวจว่าเครื่องเปิดอยู่ มี openssh-server และ Firewall เปิดพอร์ต {port}");
+                    if (e is SocketException || e is SshOperationTimeoutException || e is SshConnectionException) { string say = $"ติดต่อ SSH ของ {id} ไม่ได้: {e.Message}\nตรวจว่าเครื่องเปิดอยู่ มี openssh-server และ Firewall เปิดพอร์ต {port}"; throw e.Message.IndexOf("auth", StringComparison.OrdinalIgnoreCase) < 0 ? new Offline(say) : new UserError(say); } // เซิร์ฟเวอร์ตัดสายเพราะลองรหัสเกินครั้ง: ห้ามลองซ้ำเอง
                     throw;
                 }
             }
@@ -130,8 +130,8 @@ namespace ITToolbox
                 if (code != 0 && o.Trim() == "") throw new UserError($"คำสั่งบน {t.Host} ไม่สำเร็จ (รหัส {code}): {e.Trim()}");
                 return o;
             }
-            catch (SshOperationTimeoutException) { throw new UserError($"{t.Host} ใช้เวลาเกิน {seconds} วินาที"); }
-            catch (SshException e) { throw new UserError($"การเชื่อมต่อ SSH กับ {t.Host} ขาด: {e.Message}"); }
+            catch (SshOperationTimeoutException) { throw new Offline($"{t.Host} ใช้เวลาเกิน {seconds} วินาที"); }
+            catch (SshException e) { throw new Offline($"การเชื่อมต่อ SSH กับ {t.Host} ขาด: {e.Message}"); }
         }
     }
 }

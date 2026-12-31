@@ -25,7 +25,7 @@ T 'share follows the account' { # บัญชีที่ไม่ใช่ผ�
   $o.User = ''; $said = ''; try { $o.ConnectShare() } catch { $said = $_.Exception.InnerException.Message }; if ($said -notlike '*ที่ใส่ไว้ก่อนหน้า*') { throw "blank: $said" }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back after blank' }
   # หน้าตั้งเวลาลองใหม่เองเฉพาะปัญหาเครือข่าย รหัสผิดต้องไม่ถูกลองซ้ำ
   $kind = { param($o, $do) try { & $do $o; 'none' } catch { $_.Exception.InnerException.GetType().Name } }; $o.User = $User; $o.Pass = 'wrong'; $a = & $kind $o { param($o) $o.ConnectShare() }; $o.Host = '192.0.2.1'; $b = & $kind $o { param($o) [ITToolbox.Groups]::Reach($o, 445) }
-  if ("$a $b" -ne 'UserError Offline') { throw "kinds: $a $b" }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back after wrong password' }
+  if ("$a $b" -ne 'UserError Offline') { throw "kinds: $a $b" }; $cut, $denied = 0x80070040, 0x8007052E | ForEach-Object { [ITToolbox.Offline]::Is([Exception](New-Object IO.IOException 'x', $_)) }; if (!$cut -or $denied) { throw "dropped: $cut, denied: $denied" }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back after wrong password' }
 }
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return }; throw "should fail: $part" }
 T 'send a folder' {
