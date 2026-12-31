@@ -35,6 +35,8 @@ namespace ITToolbox
             foreach (var o in Wmi.Q(t, wql, ns)) r.Rows.Add(row(o));
             return r;
         }
+        /// <summary>Windows ส่งวันที่ของ Hotfix เป็น เดือน/วัน/ปี เสมอ: 12/10/2026 จะถูกอ่านเป็น 12 ต.ค.</summary>
+        internal static string Day(string s) => DateTime.TryParseExact(s, "M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) && d.Year < 2400 ? d.ToString("yyyy-MM-dd") : s;
         static double Gb(double b) => Math.Round(b / Util.GB, 2);
 
         /// <summary>ทุกหมวดในครั้งเดียว: หมวดที่อ่านไม่ได้แสดงสาเหตุแทน แต่ถ้าหมวดแรกอ่านไม่ได้แปลว่าติดต่อเครื่องไม่ได้ จึงแจ้งทันที</summary>
@@ -53,7 +55,7 @@ namespace ITToolbox
             ("โปรแกรมที่ทำงาน", Processes),
             ("โปรแกรมที่ติดตั้ง", t => Apps.Table(Apps.List(t))),
             ("Services", t => Map(t, "SELECT * FROM Win32_Service", "ชื่อ|ชื่อที่แสดง|สถานะ|เริ่มแบบ|บัญชี|ไฟล์", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "DisplayName"), Wmi.S(o, "State"), Wmi.S(o, "StartMode"), Wmi.S(o, "StartName"), Wmi.S(o, "PathName") })),
-            ("Hotfix", t => Map(t, "SELECT * FROM Win32_QuickFixEngineering", "KB|ชนิด|ติดตั้งเมื่อ|ติดตั้งโดย", o => new object[] { Wmi.S(o, "HotFixID"), Wmi.S(o, "Description"), Wmi.S(o, "InstalledOn"), Wmi.S(o, "InstalledBy") })),
+            ("Hotfix", t => Map(t, "SELECT * FROM Win32_QuickFixEngineering", "KB|ชนิด|ติดตั้งเมื่อ|ติดตั้งโดย", o => new object[] { Wmi.S(o, "HotFixID"), Wmi.S(o, "Description"), Day(Wmi.S(o, "InstalledOn")), Wmi.S(o, "InstalledBy") })),
             ("ผู้ใช้ในเครื่อง", t => Map(t, "SELECT * FROM Win32_UserAccount WHERE LocalAccount=TRUE", "ชื่อ|ชื่อเต็ม|สถานะ|ล็อก|รหัสผ่านหมดอายุ", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "FullName"), Wmi.S(o, "Disabled") == "True" ? "ปิดใช้งาน" : "ใช้งาน", Wmi.S(o, "Lockout") == "True" ? "ล็อก" : "", Wmi.S(o, "PasswordExpires") == "True" ? "ใช่" : "ไม่" })),
             ("แชร์", t => Map(t, "SELECT * FROM Win32_Share", "ชื่อ|Path|คำอธิบาย", o => new object[] { Wmi.S(o, "Name"), Wmi.S(o, "Path"), Wmi.S(o, "Description") })),
         }.Select(i => (i.name, (Func<Target, DataTable>)(t => t.Linux ? Lin.Inventory[i.name](t) : i.get(t)))).ToArray();
