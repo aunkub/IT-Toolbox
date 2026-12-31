@@ -6,6 +6,9 @@ $rnd = New-Object Random $Seed; $bug = 0; $acts = New-Object Collections.Generic
 $safe = 'รีเฟรช', 'ตรวจสอบ', 'ตรวจสถานะ', 'อ่านข้อมูล', 'ตรวจสอบผล', 'แสดง', 'วิเคราะห์', 'สร้างแผนภาพ', 'ดูพอร์ตที่ใช้งานในเครื่อง', 'ค้นหา', 'สแกน', 'สแกนซ้ำ', 'สแกนสิ่งตกค้าง', 'ดู log', 'ยกเลิก', 'ทดสอบ', '+', '−', 'ขยายตาราง', 'รายละเอียด', 'แสดงแผนภาพเชื่อมต่อ'
 $junk = "'", '[', ']*%', '"', '192', 'a', '', '  ', 'ก็', '#(', '\', '%%', "O'Brien [x]"
 function Inside($w) { $w.FindAll($S::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen } }
+Add-Type 'using System; using System.Runtime.InteropServices; public class Ms { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, IntPtr e); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'; $null = [Ms]::SetProcessDPIAware()
+# เมาส์จริงเหมือนคนกด: สั่งผ่าน UI Automation แล้วมีหน้าต่างเปิดซ้อน คำสั่งจะค้างจนหน้าต่างปิด
+function Click($e) { $r = $e.Current.BoundingRectangle; $null = [Ms]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); [Ms]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Ms]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
 function Act($t) { $acts.Add("$((Get-Date).ToString('HH:mm:ss.f')) $t") }
 $end = (Get-Date).AddMinutes($Minutes); $n = 0
 while ((Get-Date) -lt $end) {
@@ -18,12 +21,12 @@ while ((Get-Date) -lt $end) {
       $t = (@($w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | Select-Object -First 5 | ForEach-Object { $_.Current.Name }) -join ' / ') -replace '\s+', ' '
       if ($t -like '*เกิดข้อผิดพลาด*') { $bug++; Shot "bug-$Seed-$bug"; "BUG   $t"; $acts | Select-Object -Last 8 | ForEach-Object { "        $_" } }
       elseif (!$seen[$t]) { $seen[$t] = 1; "note  $t   <- $($acts | Select-Object -Last 1)" }
-      $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 200; continue
+      Click $ok; Start-Sleep -Milliseconds 300; continue
     }
     $w = if ($ws.Count -gt 1) { $ws | Where-Object { $_.Current.Name -ne 'IT Toolbox' } | Select-Object -First 1 } else { $ws[0] }; if (!$w) { $w = $ws[0] }
     $k = $rnd.Next(100)
-    if ($k -lt 55) { $e = @($w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Radio)) | Where-Object { $_.Current.IsEnabled }); if ($e) { $p = $e[$rnd.Next($e.Count)]; Act "tab $($p.Current.Name)"; $p.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() } }
-    elseif ($k -lt 88) { $e = @($w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Btn)) | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen -and $safe -contains $_.Current.Name }); if ($e) { $p = $e[$rnd.Next($e.Count)]; Act "button $($p.Current.Name)"; $p.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } }
+    if ($k -lt 55) { $e = @($w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Radio)) | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen }); if ($e) { $p = $e[$rnd.Next($e.Count)]; Act "tab $($p.Current.Name)"; Click $p } }
+    elseif ($k -lt 88) { $e = @($w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Btn)) | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen -and $safe -contains $_.Current.Name }); if ($e) { $p = $e[$rnd.Next($e.Count)]; Act "button $($p.Current.Name)"; Click $p } }
     elseif ($k -lt 95) { $e = @($w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Edit)) | Where-Object { !$_.Current.IsOffscreen -and $_.Current.Name -like '*ค้นหา*' }); if ($e) { $v = $junk[$rnd.Next($junk.Count)]; Act "search $v"; $e[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($v) } }
     else { $h = Find 'เครื่องเป้าหมาย' $Edit; if ($h) { $v = '', '192.0.2.1', '127.0.0.5', 'no-such-pc'; $v = $v[$rnd.Next(4)]; Act "target '$v'"; $h.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($v) } }
     $n++; $last = ($acts | Select-Object -Last 1) -replace '^\S+ ', ''; $count[$last] = 1 + $count[$last]
