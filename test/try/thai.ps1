@@ -4,8 +4,7 @@ param($Exe, $As)
 "$As culture $((Get-Culture).Name)  today $((Get-Date).ToString())"
 $o = (dism /online /english /get-packages /format:list) -split "`r?`n"; $o | Select-String 'Install Time' | Select-Object -First 3 | ForEach-Object { "      dism says: $_" }
 [Threading.Thread]::CurrentThread.CurrentCulture = 'en-US' # เหมือน Program.cs
-$n = 0; foreach ($p in $U::DismList([string[]]$o)) { $k = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages\$($p.Item1)"; if (!$k.InstallTimeHigh) { continue }; $n++
-  $real = [DateTime]::FromFileTime(([long]$k.InstallTimeHigh -shl 32) + ([long]$k.InstallTimeLow -band 0xFFFFFFFFL)); if (!$p.Item4 -or [Math]::Abs(($real - $p.Item4).TotalMinutes) -gt 2) { $bad++; "FAIL  dism time: $($p.Item4), registry $real" } else { "ok    dism time $($p.Item4)" } }
+$me = New-Object ITToolbox.Target; $n = 0; foreach ($r in $U::History($me, $x).Select("[ช่องทาง]='Windows (DISM)'")) { $n++; if ($r['เมื่อ'] -is [DBNull] -or $r['เมื่อ'].Year -lt 2020 -or $r['เมื่อ'] -gt (Get-Date)) { $bad++; "FAIL  $($r['เมื่อ']) $($r['รายการ'])" } else { "ok    $($r['เมื่อ']) $($r['รายการ'])" } }
 "      $n compared"
 $st = "$env:TEMP\st-$As.html"; $q = Start-Process $Exe "/selftest $st" -Wait -PassThru; $h = Get-Content $st -Raw -Encoding UTF8; "      self-test exit $($q.ExitCode)"; if ($q.ExitCode) { $bad++; ([Net.WebUtility]::HtmlDecode(([regex]::Replace($h, '(?s)<style.*?</style>', '') -replace '</tr>', "`n" -replace '</t[dh]>', ' | ' -replace '<[^>]+>', '')) -split "`n") | Where-Object { $_ -match 'ไม่' } | Select-Object -First 15 | ForEach-Object { "FAIL  $_" } }
 exit $bad

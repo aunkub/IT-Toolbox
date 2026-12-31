@@ -6,4 +6,4 @@ samba-tool domain passwordsettings set --account-lockout-threshold=5 --account-l
 for u in good wrong upn locked disabled change expired many many2 page; do samba-tool user create $u "$P" >/dev/null; done
 samba-tool user disable disabled; samba-tool user setpassword change --newpassword="$P" --must-change-at-next-login >/dev/null; samba-tool user setexpiry expired --days=0 >/dev/null
 samba; sleep 8; for i in 1 2 3 4 5 6; do smbclient -L //$ip -U 'LAB\locked%nope' >/dev/null 2>&1 || true; done
-samba-tool user show locked --attributes=badPwdCount,lockoutTime; echo ready $ip
+samba-tool user show locked --attributes=badPwdCount,lockoutTime; pkill samba; sleep 3; echo ready $ip

@@ -16,7 +16,7 @@ Try-It 'connections' { param($t) [ITToolbox.Net]::TcpRows($t) }
 Try-It 'used ports' { param($t) [ITToolbox.Net]::UsedPorts($t, $x) }
 Try-It 'firewall' { param($t) $Y::Firewall($t) }
 Try-It 'firewall rules' { param($t) $Y::FirewallRules($t, (New-Object 'Collections.Generic.List[ITToolbox.Sys+Profile]'), $x) }
-Try-It 'event log' { param($t) $c = $false; [ITToolbox.Logs]::Read($t, 'System', [NullString]::Value, 1, $true, $x, [ref]$c) }
+Try-It 'event log' { param($t) $c = $false; [ITToolbox.EventReader]::Read($t, 'System', [NullString]::Value, 1, $true, $x, [ref]$c) }
 Try-It 'share' { param($t) $t.ConnectShare() }
 Try-It 'share, checked before install' { param($t) [ITToolbox.Remote]::Ready($t) }
 Try-It 'updates: find' { param($t) [ITToolbox.Updates]::Find($t, $x) }

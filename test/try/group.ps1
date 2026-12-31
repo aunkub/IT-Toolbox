@@ -4,7 +4,10 @@ New-Item -ItemType Directory -Force "$env:ProgramData\ITToolbox\Groups", C:\many
 [IO.File]::WriteAllLines("$env:ProgramData\ITToolbox\Groups\groups.txt", @((2..($live + 1) | ForEach-Object { "ใหญ่`twindows`t127.0.0.$_" }) + (1..$dead | ForEach-Object { "ใหญ่`twindows`t192.0.2.$_" })))
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa DisableLoopbackCheck 1 -Type DWord; Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1 -Type DWord
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; $null = [Reflection.Assembly]::LoadFrom((Resolve-Path $Exe)); $null = [Reflection.Assembly]::LoadFrom((Resolve-Path test\try\bin\Release\net472\many.dll)); $code = 0
-$code += [Many]::Status(60, 10); $code += [Many]::Status(200, 30); $r = New-Object byte[] 8000000; (New-Object Random 1).NextBytes($r); [IO.File]::WriteAllBytes('C:\lab\big.dat', $r); $code += [Many]::Send(60, 10, 'C:\lab\big.dat')
+$code += [Many]::Status(60, 10); $code += [Many]::Status(200, 30); $r = New-Object byte[] 8000000; (New-Object Random 1).NextBytes($r); [IO.File]::WriteAllBytes('C:\lab\big.dat', $r); $pw = 'Aa1!' + [guid]::NewGuid().ToString('N'); "::add-mask::$pw"; New-LocalUser labadmin -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Administrators labadmin
+Set-NetFirewallProfile -All -Enabled False; Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0 BackConnectionHostNames @(2..61 | ForEach-Object { "127.0.0.$_" }) -Type MultiString
+net use \\127.0.0.2\IPC$ /user:$env:COMPUTERNAME\labadmin $pw 2>&1 | Out-String; cmd /c 'dir \\127.0.0.2\C$ 2>&1' | Select-Object -First 4; net use \\127.0.0.2\IPC$ /delete 2>&1 | Out-Null
+$code += [Many]::Send(60, 10, 'C:\lab\big.dat', "$env:COMPUTERNAME\labadmin", $pw)
 . "$PSScriptRoot\..\uia.ps1" $Exe
 Step 'group-70' {
   Page 'กลุ่มเครื่อง'; $c = [Diagnostics.Stopwatch]::StartNew(); Press 'ตรวจสถานะ'; Start-Sleep 1; Idle 240; "      screen: $([int]$c.Elapsed.TotalSeconds)s" | Out-Host
