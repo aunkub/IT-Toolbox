@@ -149,18 +149,23 @@ namespace ITToolbox
             foreach (var p in DismList(o))
             {
                 var kb = Regex.Match(p.id, @"KB\d+").Value; if (kb == "") kb = Regex.Match(string.Join("\n", Tool("dism.exe", "/online /english /get-packageinfo /packagename:" + p.id, x).lines), @"KB\d+").Value; // RollupFix เก็บเลข KB ไว้ในรายละเอียด
-                r.Add((p.id, (p.id.Contains("DotNet") ? "อัปเดตรวม .NET Framework" : p.id.Contains("RollupFix") ? "อัปเดตรวมของ Windows" : p.type.Contains("Security") ? "อัปเดตความปลอดภัย" : "อัปเดต Windows") + $" ({p.id.Split('~').Last()})", kb, p.state, p.time));
+                r.Add((p.id, (p.id.Contains("DotNet") ? "อัปเดตรวม .NET Framework" : p.id.Contains("RollupFix") ? "อัปเดตรวมของ Windows" : p.type.Contains("Security") ? "อัปเดตความปลอดภัย" : "อัปเดต Windows") + $" ({p.id.Split('~').Last()})", kb, p.state, Installed(p.id)));
             }
             return r;
         }
-        /// <summary>เฉพาะแพ็กเกจอัปเดต ไม่รวมส่วนประกอบหรือภาษาของ Windows</summary>
-        public static List<(string id, string state, string type, DateTime? time)> DismList(IEnumerable<string> lines)
+        /// <summary>เวลาที่ Windows บันทึกไว้เอง: ข้อความของ DISM เปลี่ยนตามภูมิภาคของเครื่อง (ไทยได้ วัน/เดือน/พ.ศ. แม้สั่ง /english) จึงไม่แปลจากข้อความ</summary>
+        static DateTime? Installed(string id)
         {
-            var r = new List<(string, string, string, DateTime?)>(); string id = "", st = "", ty = "";
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages\" + id)) return k?.GetValue("InstallTimeHigh") is int h && k.GetValue("InstallTimeLow") is int l ? DateTime.FromFileTime(((long)h << 32) | (uint)l) : (DateTime?)null;
+        }
+        /// <summary>เฉพาะแพ็กเกจอัปเดต ไม่รวมส่วนประกอบหรือภาษาของ Windows</summary>
+        public static List<(string id, string state, string type)> DismList(IEnumerable<string> lines)
+        {
+            var r = new List<(string, string, string)>(); string id = "", st = "", ty = "";
             foreach (var l in lines)
             {
                 var m = Regex.Match(l, @"^(Package Identity|State|Release Type|Install Time) : ?(.*)$"); if (!m.Success) continue; var v = m.Groups[2].Value.Trim();
-                switch (m.Groups[1].Value) { case "Package Identity": id = v; break; case "State": st = v; break; case "Release Type": ty = v; break; default: if (Regex.IsMatch(id, @"^Package_for_(?!ServicingStack)") && (st == "Installed" || st == "Install Pending")) r.Add((id, st, ty, DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : (DateTime?)null)); break; } // DISM พิมพ์เวลาเป็น UTC (test/updates.ps1 เทียบกับ registry)
+                switch (m.Groups[1].Value) { case "Package Identity": id = v; break; case "State": st = v; break; case "Release Type": ty = v; break; default: if (Regex.IsMatch(id, @"^Package_for_(?!ServicingStack)") && (st == "Installed" || st == "Install Pending")) r.Add((id, st, ty)); break; }
             }
             return r;
         }
