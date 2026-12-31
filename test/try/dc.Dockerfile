@@ -1,0 +1,3 @@
+FROM ubuntu:24.04
+COPY dc.sh /dc.sh
+RUN --mount=type=secret,id=ca if [ -s /run/secrets/ca ]; then install -m 644 /run/secrets/ca /tmp/ca.crt; echo 'Acquire::https::CaInfo "/tmp/ca.crt";' > /etc/apt/apt.conf.d/99ca; sed -i 's,http://,https://,' /etc/apt/sources.list.d/*.sources; fi; apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends samba samba-ad-dc samba-ad-provision samba-dsdb-modules samba-vfs-modules winbind python3-setproctitle iproute2 smbclient ldb-tools ca-certificates && rm -f /etc/samba/smb.conf /tmp/ca.crt /etc/apt/apt.conf.d/99ca && chmod +x /dc.sh
