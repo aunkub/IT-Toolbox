@@ -259,7 +259,9 @@ namespace ITToolbox
         public static List<Stock> Need(Machine m, List<Stock> all)
         {
             var r = all.Where(s => s.Win == m.Win && s.Arch == m.Arch && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 ? !m.Kbs.Contains(s.Kb) : m.Rev < s.Rev : s.Kind == Stack ? !m.Kbs.Contains(s.Kb) : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
-            if (!r.Any(s => s.Kind == Os)) r.RemoveAll(s => s.Kind == Stack); return r; // Servicing Stack มีไว้ให้ลงรายเดือนได้เท่านั้น
+            if (!r.Any(s => s.Kind == Os)) r.RemoveAll(s => s.Kind == Stack); // Servicing Stack มีไว้ให้ลงรายเดือนได้เท่านั้น
+            else if (m.Build == 14393) r.RemoveAll(s => s.Kind == Net); // Server 2016: ถ้า .NET พลาดหลังรีสตาร์ต Windows ย้อนกลับรายเดือนที่ลงรอบเดียวกันไปด้วย (0x800f0922) จึงให้ .NET ลงรอบถัดไป
+            return r;
         }
 
         /// <summary>สิ่งที่เครื่องนี้ขาดในคลัง ใช้กับขั้นตอนตรวจก่อนติดตั้งของหน้ากลุ่มเครื่อง; ready = ชุดไฟล์ที่อ่านแล้ว ใช้ร่วมกันทุกเครื่องที่ขาดเหมือนกัน</summary>
