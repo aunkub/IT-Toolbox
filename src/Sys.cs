@@ -163,6 +163,8 @@ namespace ITToolbox
             if (t.Linux) return Lin.Firewall(t).rules;
             var r = Util.Tab("ชื่อกฎ", "ทิศทาง", "การทำงาน", "มีผลตอนนี้", "โปรโตคอล", "พอร์ต", "IP อีกฝั่ง", "โปรไฟล์", "โปรแกรม / Service", "ที่มา"); var reg = new Reg(t);
             var live = new HashSet<string>(profiles.Where(p => p.Active && p.State == "เปิด").Select(p => p.Name));
+            var names = new Dictionary<string, string>(); // ชื่อกฎหลายกฎเก็บเป็นตำแหน่งในไฟล์ของเครื่องนั้น ซึ่งเครื่องนี้อาจไม่มี จึงถามชื่อจากเครื่องนั้น
+            if (!t.IsLocal) try { foreach (var o in Wmi.Q(t, "SELECT InstanceID,DisplayName FROM MSFT_NetFirewallRule", "StandardCimv2")) names[Wmi.S(o, "InstanceID")] = Wmi.S(o, "DisplayName"); } catch (UserError) { }
             foreach (var (key, from) in new[] { (FwLocal, "ในเครื่อง"), (@"SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules", "Group Policy"), (FwRoot + @"Mdm\FirewallRules", "MDM") })
                 foreach (var id in reg.Values(key))
                 {
@@ -170,7 +172,7 @@ namespace ITToolbox
                     if (!G("Active").Equals("TRUE", StringComparison.OrdinalIgnoreCase)) continue;
                     if (r.Rows.Count % 50 == 0) x.Say($"อ่านกฎ Firewall ของ {t.Label} แล้ว {r.Rows.Count:N0} กฎ");
                     bool inb = G("Dir") == "In"; var pr = f["Profile"].ToList(); var proto = G("Protocol"); var port = G(inb ? "LPort" : "RPort"); var ip = string.Join(", ", f["RA4"].Concat(f["RA6"]).Distinct());
-                    r.Rows.Add(FwName(G("Name")), inb ? "ขาเข้า" : "ขาออก", G("Action") == "Block" ? "บล็อก" : "อนุญาต", live.Count == 0 ? "ไม่" : pr.Count == 0 || pr.Any(live.Contains) ? "ใช่" : "ไม่",
+                    r.Rows.Add(FwName(names.TryGetValue(id, out var say) && say != "" ? say : G("Name")), inb ? "ขาเข้า" : "ขาออก", G("Action") == "Block" ? "บล็อก" : "อนุญาต", live.Count == 0 ? "ไม่" : pr.Count == 0 || pr.Any(live.Contains) ? "ใช่" : "ไม่",
                         proto == "" ? "ทั้งหมด" : Protocols.TryGetValue(proto, out var pn) ? pn : proto, port == "" ? "ทั้งหมด" : port, ip == "" ? "ทั้งหมด" : ip, pr.Count == 0 ? "ทั้งหมด" : string.Join(", ", pr),
                         string.Join(" · ", new[] { G("App"), G("Svc"), G("AppPkgId") != "" ? "แอปจาก Store" : "" }.Where(s => s != "")), from);
                 }
