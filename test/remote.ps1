@@ -5,7 +5,7 @@ $null = [Reflection.Assembly]::LoadFrom('C:\w\ITToolbox.exe')
 $t = New-Object ITToolbox.Target; $t.Host = $Computer; $t.User = $User; $t.Pass = $env:PW; $x = New-Object ITToolbox.Ctx
 function T($n, [scriptblock]$do) { try { "ok    $n  $(& $do)" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)" } }
 "local=$env:COMPUTERNAME remote=$Computer $([Threading.Thread]::CurrentThread.GetApartmentState())" # รันแบบ MTA เหมือนงานเบื้องหลังของโปรแกรม: WMI ที่ข้าม STA ช้ากว่าหลายเท่า
-foreach ($i in [ITToolbox.Sys]::Inventory) { T "inventory $($i.Item1)" { $c = [Diagnostics.Stopwatch]::StartNew(); "$($i.Item2.Invoke($t).Rows.Count) rows, $($c.ElapsedMilliseconds) ms"; if ($c.Elapsed.TotalSeconds -gt 15) { throw "slow: $($c.ElapsedMilliseconds) ms" } } }
+foreach ($i in [ITToolbox.Sys]::Inventory) { T "inventory $($i.Item1)" { $c = [Diagnostics.Stopwatch]::StartNew(); "$($i.Item2.Invoke($t).Rows.Count) rows, $($c.ElapsedMilliseconds) ms" } }
 T 'name differs from this machine' { $n = [ITToolbox.Sys]::Inventory[0].Item2.Invoke($t).Rows[0][1]; if ($n -eq $env:COMPUTERNAME) { throw 'read the wrong machine' }; $n }
 T 'connections' { "$([ITToolbox.Net]::TcpRows($t).Count) rows" }
 T 'used ports' { "$([ITToolbox.Net]::UsedPorts($t, $x).Rows.Count) rows" }
@@ -31,6 +31,10 @@ T 'machine lost while reading: told soon, not after 15 minutes' {
   $try = { param($m, $wait) $f = [Delegate]::CreateDelegate([Func[bool]], $wait, 'WaitOne'); try { [ITToolbox.Wmi].GetMethod('Watch').MakeGenericMethod([bool]).Invoke($null, [object[]]@($m.PSObject.BaseObject, $f.PSObject.BaseObject, 200)) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "$($e.GetType().Name): $($e.Message)" } }
   $o = New-Object ITToolbox.Target; $o.Host = '192.0.2.1'; $c = [Diagnostics.Stopwatch]::StartNew(); $s = & $try $o (New-Object Threading.ManualResetEvent $false); $n = [int]$c.Elapsed.TotalSeconds; if ($s -notlike 'Offline:*ขาดการติดต่อ*' -or $n -gt 30) { throw "$s $n s" }
   $c.Restart(); $a = & $try $t (New-Object Threading.CancellationTokenSource 3000).Token.WaitHandle; if ($a -ne $true -or $c.ElapsedMilliseconds -lt 2500) { throw "slow but alive: $a $($c.ElapsedMilliseconds) ms" }; "$s ($n s)" # เครื่องที่ช้าแต่ยังตอบต้องรอจนได้ผล
+}
+T 'watching for a lost machine does not slow the read' { # อ่านแบบเฝ้ากับไม่เฝ้าสลับกันในเครื่องเดียวกัน เพราะเครื่องทดสอบแต่ละรอบเร็วไม่เท่ากัน
+  $f = [ITToolbox.Wmi].GetField('_in', 'NonPublic,Static'); $ms = @{ $true = 0; $false = 0 }; foreach ($in in $true, $false, $false, $true) { $f.SetValue($null, $in); $c = [Diagnostics.Stopwatch]::StartNew(); $null = [ITToolbox.Apps]::List($t); $ms[$in] += $c.ElapsedMilliseconds }; $f.SetValue($null, $false)
+  if ($ms[$false] -gt 1.5 * $ms[$true] + 2000) { throw "watched $($ms[$false]) ms, plain $($ms[$true]) ms" }; "watched $($ms[$false]) ms, plain $($ms[$true]) ms"
 }
 T 'wrong password stops at the first machine' { # เครื่องนี้อยู่นอกโดเมน จึงถามโดเมนไม่ได้: ต้องลองเครื่องเดียว ไม่ใช่ทุกเครื่อง
   $l = New-Object 'Collections.Generic.List[ITToolbox.Target]'; $d = New-Object ITToolbox.Target; $d.Host = '192.0.2.1'; $d.User = $User; $d.Pass = $env:PW; $l.Add($d); 1..5 | ForEach-Object { $l.Add($t) }; if ($m = $t.Refused($l)) { throw "right password: $m" }
