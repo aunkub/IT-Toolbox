@@ -139,7 +139,7 @@ jobs:
           if (@(Get-NetFirewallRule -DisplayName 'IT Toolbox remote').Count -ne 4) { throw 'rules missing' }
           Set-NetFirewallRule -DisplayName 'IT Toolbox remote' -Profile Any # เครือข่าย NAT ของ docker เป็นแบบ Public
           "--- after install"; docker run --rm $img powershell -Command "try { $probe } catch { `$_.Exception.Message }"
-          docker run --rm -e PW -v C:\w:C:\w $img powershell -ExecutionPolicy Bypass -File C:\w\remote.ps1 -Computer $ip -User "$env:COMPUTERNAME\labadmin"
+          docker run --rm -e PW -v C:\w:C:\w $img powershell -MTA -ExecutionPolicy Bypass -File C:\w\remote.ps1 -Computer $ip -User "$env:COMPUTERNAME\labadmin"
           $code = $LASTEXITCODE
           & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -RemoveDefinitions -All # ให้ Windows Update มีรายการจริงให้ติดตั้ง
           .\test\old-net.ps1

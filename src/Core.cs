@@ -157,7 +157,7 @@ namespace ITToolbox
         public static T Watch<T>(Target t, Func<T> read, int every = 15000)
         {
             if (t.IsLocal) return read();
-            var k = Task.Run(read); // ใช้ thread เดิมซ้ำ: thread ใหม่ทุกครั้งทำให้อ่าน registry หลายร้อยค่าช้าลง 5 เท่า
+            var k = Task.Run(read);
             for (int lost = 0; Task.WaitAny(new Task[] { k }, every) < 0;)
                 try { Groups.Reach(t, 135); lost = 0; } catch (Offline) { if (++lost == 3) throw new Offline($"{t.Label} ขาดการติดต่อระหว่างอ่านข้อมูล: เครื่องปิดไปหรือเครือข่ายหลุด ลองใหม่อีกครั้งเมื่อเครื่องกลับมา"); }
             return k.GetAwaiter().GetResult();

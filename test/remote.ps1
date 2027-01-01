@@ -4,8 +4,8 @@ $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UT
 $null = [Reflection.Assembly]::LoadFrom('C:\w\ITToolbox.exe')
 $t = New-Object ITToolbox.Target; $t.Host = $Computer; $t.User = $User; $t.Pass = $env:PW; $x = New-Object ITToolbox.Ctx
 function T($n, [scriptblock]$do) { try { "ok    $n  $(& $do)" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)" } }
-"local=$env:COMPUTERNAME remote=$Computer"
-foreach ($i in [ITToolbox.Sys]::Inventory) { T "inventory $($i.Item1)" { "$($i.Item2.Invoke($t).Rows.Count) rows" } }
+"local=$env:COMPUTERNAME remote=$Computer $([Threading.Thread]::CurrentThread.GetApartmentState())" # รันแบบ MTA เหมือนงานเบื้องหลังของโปรแกรม: WMI ที่ข้าม STA ช้ากว่าหลายเท่า
+foreach ($i in [ITToolbox.Sys]::Inventory) { T "inventory $($i.Item1)" { $c = [Diagnostics.Stopwatch]::StartNew(); "$($i.Item2.Invoke($t).Rows.Count) rows, $($c.ElapsedMilliseconds) ms" } }
 T 'name differs from this machine' { $n = [ITToolbox.Sys]::Inventory[0].Item2.Invoke($t).Rows[0][1]; if ($n -eq $env:COMPUTERNAME) { throw 'read the wrong machine' }; $n }
 T 'connections' { "$([ITToolbox.Net]::TcpRows($t).Count) rows" }
 T 'used ports' { "$([ITToolbox.Net]::UsedPorts($t, $x).Rows.Count) rows" }
@@ -16,7 +16,7 @@ T 'event log' { # [NullString]: PowerShell แปลง $null เป็น "" �
   $more = $false; $ev = [ITToolbox.EventReader]::Read($t, 'System', [NullString]::Value, 720, $true, $x, [ref]$more); $a = [ITToolbox.Logs]::Analyze($ev)
   if (!$ev.Count -or $a.Rows[0]['ข้อความล่าสุด'].Length -lt 10) { throw 'no message text' }; "$($ev.Count) events, $($a.Rows.Count) groups: $($a.Rows[0]['ข้อความล่าสุด'].Split("`n")[0])"
 }
-T 'firewall rules' { $r = [ITToolbox.Sys]::FirewallRules($t, [ITToolbox.Sys]::Firewall($t).Item1, $x); if ($r.Select("[ชื่อกฎ]='IT Toolbox remote'").Count -ne 4) { throw 'our 4 rules not listed' }; $odd = $r.Select("[ชื่อกฎ] LIKE '@*'"); if ($odd.Count) { throw "$($odd.Count) names not readable: $($odd[0][0])" }; "$($r.Rows.Count) rules" }
+T 'firewall rules' { $c = [Diagnostics.Stopwatch]::StartNew(); $r = [ITToolbox.Sys]::FirewallRules($t, [ITToolbox.Sys]::Firewall($t).Item1, $x); if ($r.Select("[ชื่อกฎ]='IT Toolbox remote'").Count -ne 4) { throw 'our 4 rules not listed' }; $odd = $r.Select("[ชื่อกฎ] LIKE '@*'"); if ($odd.Count) { throw "$($odd.Count) names not readable: $($odd[0][0])" }; "$($r.Rows.Count) rules, $($c.ElapsedMilliseconds) ms" }
 T 'compare services' { $g = ([ITToolbox.Sys]::Inventory | Where-Object Item1 -eq Services).Item2; $r = [ITToolbox.Sys]::CompareServices($g.Invoke((New-Object ITToolbox.Target)), $g.Invoke($t), 'container', 'host'); $r.Item2 }
 T 'share' { $t.ConnectShare(); $s = [ITToolbox.Disk]::Scan("$($t.Root)\lab", $x); if ($s.Files -ne 1) { throw "$($s.Files) files" }; $t.Root }
 T 'share follows the account' { # บัญชีที่ไม่ใช่ผู้ดูแลต้องไม่ได้ใช้ session ของบัญชีก่อนหน้า
