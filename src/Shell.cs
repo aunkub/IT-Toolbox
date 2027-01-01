@@ -120,10 +120,10 @@ namespace ITToolbox
         public async void Run<T>(string what, Func<Ctx, T> work, Action<T> done, bool quiet = false, Target log = null, string detail = "", Func<T, string> bad = null)
         {
             if (_cts != null) { if (!quiet) Dlg.Info("มีงานกำลังทำอยู่", "รอให้งานปัจจุบันเสร็จ หรือกดยกเลิกที่มุมขวาล่าง", "sched"); return; }
-            var cts = _cts = new CancellationTokenSource(); long last = 0;
+            var cts = _cts = new CancellationTokenSource(); long last = -80; var sw = System.Diagnostics.Stopwatch.StartNew(); // ไม่ใช้ Environment.TickCount: ติดลบเมื่อเครื่องเปิดมา 25 ถึง 50 วัน แล้วความคืบหน้าจะไม่ขึ้นเลย
             void Idle() { if (_cts == cts) _cts = null; if (_cts == null) _run.Visibility = _cancel.Visibility = Visibility.Hidden; }
-            var x = new Ctx { Ct = cts.Token, Say = s => { long now = Environment.TickCount; if (now - Interlocked.Read(ref last) < 80) return; Interlocked.Exchange(ref last, now); Dispatcher.BeginInvoke(new Action(() => { if (_cts == cts) _status.Text = s; })); } };
-            _status.Text = what + " ..."; _run.Visibility = _cancel.Visibility = Visibility.Visible; var sw = System.Diagnostics.Stopwatch.StartNew(); string end;
+            var x = new Ctx { Ct = cts.Token, Say = s => { long now = sw.ElapsedMilliseconds; if (now - Interlocked.Read(ref last) < 80) return; Interlocked.Exchange(ref last, now); Dispatcher.BeginInvoke(new Action(() => { if (_cts == cts) _status.Text = s; })); } };
+            _status.Text = what + " ..."; _run.Visibility = _cancel.Visibility = Visibility.Visible; string end;
             void Log(string result, string info) { if (log != null) try { Audit.Add(what, log, detail, result, info); } catch (Exception e) when (e is UserError || e is System.IO.IOException || e is UnauthorizedAccessException) { Dlg.Info("ลงบันทึกไม่ได้", $"งาน \"{what}\" {result} แต่บันทึกไม่ได้\n{e.Message}"); } }
             try { var r = await Task.Run(() => work(x)); var part = bad?.Invoke(r) ?? ""; Log(part == "" ? Audit.Ok : Audit.Fail, part); _cts = null; Idle(); end = $"{what} เสร็จใน {sw.Elapsed.TotalSeconds:N1} วินาที"; _status.Text = end; done(r); return; }
             catch (OperationCanceledException) { end = what + " ถูกยกเลิก"; Log(Audit.Stop, "อาจทำไปแล้วบางส่วน"); }
