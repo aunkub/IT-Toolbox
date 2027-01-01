@@ -12,6 +12,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace ITToolbox
@@ -151,13 +152,23 @@ namespace ITToolbox
             return new ManagementScope($@"\\{(t.IsLocal ? "." : t.Host)}\root\{ns}", o);
         }
 
+        /// <summary>เครื่องที่หลุดกลางการอ่านทำให้ RPC รอนิ่งได้ราว 15 นาทีและยกเลิกไม่ได้ จึงถามพอร์ตเป็นระยะ ไม่ตอบ 3 ครั้งติดกันคือหลุด</summary>
+        public static T Watch<T>(Target t, Func<T> read, int every = 15000)
+        {
+            if (t.IsLocal) return read();
+            var k = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            for (int lost = 0; Task.WaitAny(new Task[] { k }, every) < 0;)
+                try { Groups.Reach(t, 135); lost = 0; } catch (Offline) { if (++lost == 3) throw new Offline($"{t.Label} ขาดการติดต่อระหว่างอ่านข้อมูล: เครื่องปิดไปหรือเครือข่ายหลุด ลองใหม่อีกครั้งเมื่อเครื่องกลับมา"); }
+            return k.GetAwaiter().GetResult();
+        }
+
         public static List<ManagementObject> Q(Target t, string wql, string ns = "cimv2")
         {
             try
             {
                 var s = Scope(t, ns);
                 s.Connect();
-                using (var q = new ManagementObjectSearcher(s, new ObjectQuery(wql))) return q.Get().Cast<ManagementObject>().ToList();
+                return Watch(t, () => { using (var q = new ManagementObjectSearcher(s, new ObjectQuery(wql))) return q.Get().Cast<ManagementObject>().ToList(); });
             }
             catch (Exception e) when (!(e is UserError)) { throw new UserError(Explain(t, e)); }
         }
@@ -204,12 +215,12 @@ namespace ITToolbox
     public class Reg
     {
         const uint HKLM = 0x80000002;
-        readonly ManagementClass _p;
+        readonly ManagementClass _p; readonly Target _t;
         readonly RegistryKey _local;
         public Reg(Target t)
         {
             if (t.IsLocal) { _local = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64); return; }
-            try { var s = Wmi.Scope(t, "default"); s.Connect(); _p = new ManagementClass(s, new ManagementPath("StdRegProv"), null); }
+            try { var s = Wmi.Scope(t, "default"); s.Connect(); _p = new ManagementClass(s, new ManagementPath("StdRegProv"), null); _t = t; }
             catch (Exception e) { throw new UserError(Wmi.Explain(t, e)); }
         }
         object Call(string method, string key, string value, string result)
@@ -218,7 +229,7 @@ namespace ITToolbox
             {
                 a["hDefKey"] = HKLM; a["sSubKeyName"] = key;
                 if (value != null) a["sValueName"] = value;
-                using (var r = _p.InvokeMethod(method, a, null)) return Convert.ToUInt32(r["ReturnValue"]) == 0 ? r[result] : null;
+                return Wmi.Watch(_t, () => { using (var r = _p.InvokeMethod(method, a, null)) return Convert.ToUInt32(r["ReturnValue"]) == 0 ? r[result] : null; });
             }
         }
         public string[] Keys(string key)

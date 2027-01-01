@@ -31,15 +31,20 @@ namespace ITToolbox
                     var u = t.User.Split(new[] { '\\' }, 2);
                     q.Session = t.User == "" ? new EventLogSession(t.Host) : new EventLogSession(t.Host, u.Length == 2 ? u[0] : null, u[u.Length - 1], pw, SessionAuthentication.Default);
                 }
-                using (var r = new EventLogReader(q))
+                bool More()
+                {
+                    using (var r = new EventLogReader(q))
                     for (EventRecord e; (e = r.ReadEvent()) != null;)
                     {
                         x.Check();
-                        if (list.Count >= Logs.MaxEvents) { capped = true; break; }
+                        if (list.Count >= Logs.MaxEvents) return true;
                         var rec = e;
                         list.Add(new Ev { Log = rec.LogName ?? log, Source = rec.ProviderName ?? "", Id = rec.Id, Level = Logs.Levels[Math.Min((int)(rec.Level ?? 0), 5)], Time = rec.TimeCreated ?? DateTime.MinValue, Message = () => Describe(rec) });
                         if (list.Count % 500 == 0) x.Say($"อ่าน {log} แล้ว {list.Count:N0} รายการ");
                     }
+                    return false;
+                }
+                capped = evtxFile != null ? More() : Wmi.Watch(t, More);
             }
             catch (EventLogNotFoundException) { throw new UserError($"ไม่พบ log ชื่อ \"{log}\" บน {t.Label}"); }
             catch (UnauthorizedAccessException) { throw new UserError($"ไม่มีสิทธิ์อ่าน log \"{log}\" ของ {t.Label}"); }

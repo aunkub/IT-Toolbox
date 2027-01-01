@@ -164,7 +164,7 @@ namespace ITToolbox
             var r = Util.Tab("ชื่อกฎ", "ทิศทาง", "การทำงาน", "มีผลตอนนี้", "โปรโตคอล", "พอร์ต", "IP อีกฝั่ง", "โปรไฟล์", "โปรแกรม / Service", "ที่มา"); var reg = new Reg(t);
             var live = new HashSet<string>(profiles.Where(p => p.Active && p.State == "เปิด").Select(p => p.Name));
             var names = new Dictionary<string, string>(); // ชื่อกฎหลายกฎเก็บเป็นตำแหน่งในไฟล์ของเครื่องนั้น ซึ่งเครื่องนี้อาจไม่มี จึงถามชื่อจากเครื่องนั้น
-            if (!t.IsLocal) try { foreach (var o in Wmi.Q(t, "SELECT InstanceID,DisplayName FROM MSFT_NetFirewallRule", "StandardCimv2")) names[Wmi.S(o, "InstanceID")] = Wmi.S(o, "DisplayName"); } catch (UserError) { }
+            if (!t.IsLocal) try { foreach (var o in Wmi.Q(t, "SELECT InstanceID,DisplayName FROM MSFT_NetFirewallRule", "StandardCimv2")) names[Wmi.S(o, "InstanceID")] = Wmi.S(o, "DisplayName"); } catch (UserError e) when (!(e is Offline)) { }
             foreach (var (key, from) in new[] { (FwLocal, "ในเครื่อง"), (@"SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules", "Group Policy"), (FwRoot + @"Mdm\FirewallRules", "MDM") })
                 foreach (var id in reg.Values(key))
                 {

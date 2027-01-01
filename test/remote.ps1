@@ -27,6 +27,11 @@ T 'share follows the account' { # บัญชีที่ไม่ใช่ผ�
   $kind = { param($o, $do) try { & $do $o; 'none' } catch { $_.Exception.InnerException.GetType().Name } }; $o.User = $User; $o.Pass = 'wrong'; $a = & $kind $o { param($o) $o.ConnectShare() }; $o.Host = '192.0.2.1'; $b = & $kind $o { param($o) [ITToolbox.Groups]::Reach($o, 445) }
   if ("$a $b" -ne 'UserError Offline') { throw "kinds: $a $b" }; $cut, $denied = 0x80070040, 0x8007052E | ForEach-Object { [ITToolbox.Offline]::Is([Exception](New-Object IO.IOException 'x', $_)) }; if (!$cut -or $denied) { throw "dropped: $cut, denied: $denied" }; $t.ConnectShare(); if (![IO.Directory]::Exists($t.Root)) { throw 'not back after wrong password' }
 }
+T 'machine lost while reading: told soon, not after 15 minutes' {
+  Add-Type -ReferencedAssemblies 'C:\w\ITToolbox.exe','System.Core' -TypeDefinition 'public static class Cut { public static string Try(ITToolbox.Target t, int ms) { try { return ITToolbox.Wmi.Watch(t, () => { System.Threading.Thread.Sleep(ms); return "read"; }, 200); } catch (ITToolbox.Offline e) { return e.Message; } } }'
+  $o = New-Object ITToolbox.Target; $o.Host = '192.0.2.1'; $c = [Diagnostics.Stopwatch]::StartNew(); $s = [Cut]::Try($o, 60000); if ($s -notlike '*ขาดการติดต่อ*' -or $c.Elapsed.TotalSeconds -gt 30) { throw "$s $($c.Elapsed.TotalSeconds)" }
+  $a = [Cut]::Try($t, 3000); if ($a -ne 'read') { throw "slow but alive: $a" }; "$s ($([int]$c.Elapsed.TotalSeconds) s)"
+}
 T 'wrong password stops at the first machine' { # เครื่องนี้อยู่นอกโดเมน จึงถามโดเมนไม่ได้: ต้องลองเครื่องเดียว ไม่ใช่ทุกเครื่อง
   $l = New-Object 'Collections.Generic.List[ITToolbox.Target]'; $d = New-Object ITToolbox.Target; $d.Host = '192.0.2.1'; $d.User = $User; $d.Pass = $env:PW; $l.Add($d); 1..5 | ForEach-Object { $l.Add($t) }; if ($m = $t.Refused($l)) { throw "right password: $m" }
   $w = New-Object 'Collections.Generic.List[ITToolbox.Target]'; 1..5 | ForEach-Object { $o = New-Object ITToolbox.Target; $o.Host = $Computer; $o.User = $User -replace 'labadmin', 'labother'; $o.Pass = 'wrong'; $w.Add($o) }; $m = $w[0].Refused($w); if ($m -notlike '*รหัส 1326*หยุดที่เครื่องแรก*') { throw "wrong password: $m" }; $w[0].User = 'labother'; if ($w[0].Refused($w)) { throw 'local account must not be stopped' }; $t.ConnectShare(); $m
