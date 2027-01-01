@@ -470,8 +470,8 @@ namespace ITToolbox
             });
             void Get(List<Stock> want) => s.Run("ดาวน์โหลดอัปเดต", x =>
             {
-                var r = Util.Tab("ผล", "รุ่น Windows", "KB", "รายละเอียดผล"); foreach (var w in want) { string ok = null, bad = null; try { x.Check(); ok = Store.Fetch(w, x); } catch (OperationCanceledException) { bad = "ยกเลิก"; } catch (UserError e) { bad = e.Message; } r.Rows.Add(bad == null ? Audit.Ok : bad == "ยกเลิก" ? Audit.Stop : Audit.Fail, w.Win, w.Kb, ok ?? bad); Audit.Add("ดาวน์โหลดอัปเดตเข้าคลัง", new Target(), w.Title, bad == null ? Audit.Ok : bad == "ยกเลิก" ? Audit.Stop : Audit.Fail, ok ?? bad); }
-                var now = Store.List(Store.Root, x); return (r, old: now.Where(i => !Store.Latest(i, now)).ToList());
+                var r = Util.Tab("ผล", "รุ่น Windows", "KB", "รายละเอียดผล"); foreach (var w in want) { string ok = null, bad = null; try { x.Check(); ok = Store.Fetch(w, x); } catch (OperationCanceledException) { bad = "ยกเลิก"; } catch (Exception e) { bad = e.Message; } r.Rows.Add(bad == null ? Audit.Ok : bad == "ยกเลิก" ? Audit.Stop : Audit.Fail, w.Win, w.Kb, ok ?? bad); Audit.Add("ดาวน์โหลดอัปเดตเข้าคลัง", new Target(), w.Title, bad == null ? Audit.Ok : bad == "ยกเลิก" ? Audit.Stop : Audit.Fail, ok ?? bad); }
+                List<Stock> now; try { now = Store.List(Store.Root, new Ctx()); } catch (UserError) { now = new List<Stock>(); } return (r, old: now.Where(i => !Store.Latest(i, now)).ToList()); // ยกเลิกหรือแชร์หลุดตอนท้าย ต้องยังเห็นว่าตัวใดเสร็จแล้ว
             }, o => { var r = o.r; int bad = r.Select($"[ผล]<>'{Audit.Ok}'").Length; var v = new TableView("store", "") { Title = "download-result", Height = 300 }; v.Set(r); Load(); Dlg.Custom(bad == 0 ? $"เก็บครบ {r.Rows.Count} รายการ" : $"ยังไม่ได้ {bad} จาก {r.Rows.Count} รายการ", v, "ตกลง", bad == 0 ? "store" : "n-bad", null); if (o.old.Count > 0) Remove(o.old, "ตัวใหม่กว่าที่มีในคลังใช้แทนได้แล้ว\n"); });
             void Import() => Shell.Try(() =>
             {
