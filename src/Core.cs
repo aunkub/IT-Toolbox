@@ -154,15 +154,14 @@ namespace ITToolbox
 
         [ThreadStatic] static bool _in;
         /// <summary>เครื่องอื่นที่ยังไม่มีใครเฝ้า: งานที่อ่าน registry หลายร้อยค่าต้องเฝ้าทั้งงานครั้งเดียว ทุกค่าจึงอยู่ใน thread เดียว</summary>
-        public static bool Far(Target t) => !t.IsLocal && !_in;
-        /// <summary>เครื่องที่หลุดกลางการอ่านทำให้ RPC รอนิ่งได้ราว 15 นาทีและยกเลิกไม่ได้ จึงถามพอร์ตเป็นระยะ ไม่ตอบ 3 ครั้งติดกันคือหลุด
-        /// ใช้ thread แบบ STA เพราะวัดแล้วอ่าน registry ผ่าน WMI เร็วกว่า MTA (thread ของ Task) ราว 6 เท่า: 76 โปรแกรม 4.7 กับ 27 วินาที</summary>
+        public static bool Far(Target t) => !_in && !t.IsLocal; // ถาม _in ก่อน: IsLocal ของ IP อ่านการ์ดเครือข่ายทั้งหมดใหม่ ราว 14 ms ต่อค่า
+        /// <summary>เครื่องที่หลุดกลางการอ่านทำให้ RPC รอนิ่งได้ราว 15 นาทีและยกเลิกไม่ได้ จึงถามพอร์ตเป็นระยะ ไม่ตอบ 3 ครั้งติดกันคือหลุด</summary>
         public static T Watch<T>(Target t, Func<T> read, int every = 15000)
         {
             if (!Far(t)) return read();
             var k = new TaskCompletionSource<T>();
             var h = new Thread(() => { _in = true; try { k.SetResult(read()); } catch (Exception e) { k.SetException(e); } }) { IsBackground = true };
-            h.SetApartmentState(ApartmentState.STA); h.Start();
+            h.Start();
             for (int lost = 0; Task.WaitAny(new Task[] { k.Task }, every) < 0;)
                 try { Groups.Reach(t, 135); lost = 0; } catch (Offline) { if (++lost == 3) throw new Offline($"{t.Label} ขาดการติดต่อระหว่างอ่านข้อมูล: เครื่องปิดไปหรือเครือข่ายหลุด ลองใหม่อีกครั้งเมื่อเครื่องกลับมา"); }
             return k.Task.GetAwaiter().GetResult();
