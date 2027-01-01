@@ -1,0 +1,12 @@
+name: acl
+on: push
+permissions: { contents: read }
+jobs:
+  acl:
+    runs-on: windows-2022
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          $k = 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full'; (Get-Acl $k).Access | Format-Table IdentityReference, RegistryRights; .\rel.ps1; $was = (Get-ItemProperty $k).Release
+          reg add 'HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release /t REG_DWORD /d 394802 /f; (Get-ItemProperty $k).Release; Set-ItemProperty $k Release $was; (Get-ItemProperty $k).Release
