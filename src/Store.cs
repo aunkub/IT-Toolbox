@@ -237,6 +237,8 @@ namespace ITToolbox
             }
             finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
         }
+        /// <summary>เลือกหลาย KB มาพร้อมกันจะถูกเก็บเป็นรายการเดียวและลงไม่ครบ จึงไม่รับเมื่อเห็นชัดว่าคนละชนิดหรือคนละ CPU</summary>
+        internal static bool Mixed(List<Msu> f) => f.Select(i => i.Pack.Contains("DotNet") || Has(i.Name, "-ndp")).Distinct().Count() > 1 || f.Select(i => Has(i.Name, "-arm64")).Distinct().Count() > 1;
         /// <summary>นำไฟล์ที่ดาวน์โหลดจากเครื่องอื่นเข้าคลัง: ทุกไฟล์ของ KB เดียวกัน; win ว่าง = อ่านรุ่นจากไฟล์</summary>
         public static string Import(string[] files, string win, Ctx x)
         {
@@ -245,7 +247,7 @@ namespace ITToolbox
             var (pack, version, _) = Identity(main, x); var net = pack.Contains("DotNet") || Has(main, "-ndp"); var s = new Stock { Kb = Kb(main), Arch = Regex.Match(main, @"-(x64|arm64)", RegexOptions.IgnoreCase).Groups[1].Value.ToLowerInvariant(), Win = win, Kind = net ? Net : pack.Contains("ServicingStack") ? Stack : Os, Date = File.GetLastWriteTime(main).Date };
             if (win == "") { int b = Version.TryParse(version, out var v) ? v.Major : 0; var fit = Known.Where(k => k.build == b).ToList(); if (fit.Count != 1) throw new UserError((fit.Count == 0 ? "อ่านรุ่น Windows จากไฟล์นี้ไม่ได้" : "ไฟล์นี้ใช้ได้กับ " + string.Join(" และ ", fit.Select(k => k.name))) + "\nเลือกรุ่น Windows เองแล้วลองอีกครั้ง"); s.Win = fit[0].name; }
             s.Title = "นำเข้าเอง: " + string.Join(", ", files.Select(Path.GetFileName)); var to = Path.Combine(root, $"{s.Win} {s.Arch}", s.Kb); if (File.Exists(Path.Combine(to, Info))) return $"{s.Kb} มีในคลังแล้ว"; Room(root, files.Sum(f => new FileInfo(f).Length));
-            Fresh(root, to, tmp => { foreach (var f in files) using (var i = new Watched(f, x)) s.Files.Add(new Msu { Name = Path.GetFileName(f), Size = i.Length, Sha = Save(i, Path.Combine(tmp, Path.GetFileName(f)), "", "คัดลอก " + Path.GetFileName(f), i.Length, x) }); Finish(s, tmp, x); });
+            Fresh(root, to, tmp => { foreach (var f in files) using (var i = new Watched(f, x)) s.Files.Add(new Msu { Name = Path.GetFileName(f), Size = i.Length, Sha = Save(i, Path.Combine(tmp, Path.GetFileName(f)), "", "คัดลอก " + Path.GetFileName(f), i.Length, x) }); Finish(s, tmp, x); if (Mixed(s.Files)) throw new UserError("ไฟล์ที่เลือกเป็นคนละอัปเดตกัน เลือกนำเข้าทีละ KB"); });
             return $"เก็บ {s.Label} ของ {s.Win} แล้ว";
         }
 
