@@ -163,7 +163,7 @@ namespace ITToolbox
                 var got = new Dictionary<string, List<TcpRow>>();
                 Task.WaitAll(ids.Where(i => !err.ContainsKey(i.Value)).GroupBy(i => i.Value).Select(g => Task.Run(() =>
                 {
-                    try { var r = Net.TcpRows(Of(g.First().Key, cred)); lock (got) got[g.Key] = r; } catch (UserError e) { lock (got) err[g.Key] = e.Message; }
+                    try { var r = Net.TcpRows(Of(g.First().Key, cred)); lock (got) got[g.Key] = r; } catch (UserError e) { lock (got) err[g.Key] = e.Message; } catch (OperationCanceledException) { lock (got) err[g.Key] = "ยังไม่ได้ยืนยันลายนิ้วมือของเครื่องนี้"; }
                 })).ToArray());
                 foreach (var id in ids.Values) if (!got.ContainsKey(id)) got[id] = new List<TcpRow>(); // อ่านไม่ได้ก็ยังเห็นจากฝั่งตรงข้าม
                 Net.Merge(all, Net.BuildMap(got, only, inet));

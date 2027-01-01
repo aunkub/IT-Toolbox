@@ -24,7 +24,12 @@ static class Check
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true }); var x = new Ctx(); if (a.Length > 2) _want = a[2];
         var t = new Target { Host = a[0], User = a[1], Pass = Environment.GetEnvironmentVariable("PW"), Linux = true }; string Sh(string c) => Ssh.Run(t, c, x).Trim(); double Num(string c) => Lin.N(Sh(c)); DataTable Inv(string n) => Sys.Inventory.First(i => i.name == n).get(t);
 
-        T("refuse unknown host key", () => { Ssh.Confirm = null; try { Ssh.Run(t, "true"); } catch (OperationCanceledException) { return "stopped"; } throw new Exception("connected without asking"); });
+        T("refuse unknown host key", () => { Ssh.Confirm = null; try { Ssh.Run(t, "true"); } catch (OperationCanceledException)
+            {
+                var r = typeof(Pages).GetMethod("Collect", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, new object[] { new System.Collections.Generic.List<string> { t.Host }, t, false, false, 0, x }); var e = (System.Collections.Generic.Dictionary<string, string>)r.GetType().GetField("Item3").GetValue(r);
+                if (e.Count != 1 || !e.Values.First().Contains("ลายนิ้วมือ")) throw new Exception("map: " + string.Join(", ", e.Values)); return "stopped, and the map goes on without it";
+            }
+            throw new Exception("connected without asking"); });
         string print = ""; Ssh.Confirm = (h, f) => { print = f; return true; };
         T("connect with sudo", () => { Eq(Sh("id -u"), "0", "uid"); Eq(print, Sh("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2; true").Split('\n')[0] is var ed && ed == print ? ed : Sh("for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f | cut -d' ' -f2; done").Split('\n').FirstOrDefault(k => k == print), "fingerprint"); return print; });
         T("password never reaches a command", () => { Eq(Sh("timeout 1 cat; echo end"), "end", "stdin"); return "stdin is empty"; });
