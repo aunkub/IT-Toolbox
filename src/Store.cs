@@ -272,7 +272,7 @@ namespace ITToolbox
         public class Machine { public int Build, Rev, Net; public string Win = "", Arch = ""; public bool Pending; public List<string> Packs = new List<string>(), Kbs = new List<string>(); public Dictionary<string, int> Undone = new Dictionary<string, int>(); } // Undone = แพ็กเกจที่ Windows ย้อนกลับหลังรีสตาร์ต และรหัส
         public static Machine Look(Target t)
         {
-            const string cv = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"; var g = new Reg(t); var m = new Machine { Rev = (int)(g.Dword(cv, "UBR") ?? 0), Net = (int)(g.Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) }; int.TryParse(g.Str(cv, "CurrentBuildNumber"), out m.Build);
+            if (Wmi.Far(t)) return Wmi.Watch(t, () => Look(t)); const string cv = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"; var g = new Reg(t); var m = new Machine { Rev = (int)(g.Dword(cv, "UBR") ?? 0), Net = (int)(g.Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) }; int.TryParse(g.Str(cv, "CurrentBuildNumber"), out m.Build);
             m.Win = WinOf(m.Build, g.Str(cv, "InstallationType") != "Client"); m.Arch = g.Str(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE") == "ARM64" ? "arm64" : "x64"; if (m.Win == "") throw new Unsupported($"คลังยังไม่รองรับ Windows build {m.Build}");
             m.Pending = g.Keys(Cbs).Contains("RebootPending"); foreach (var k in g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_(DotNet|RollupFix)")))
             {
