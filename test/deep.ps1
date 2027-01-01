@@ -35,6 +35,7 @@ T 'monthly task runs in every month' {
   }; 'days 15, 28, 29, 30, 31'
 }
 
+T 'this machine does not sleep while a job runs' { $in = [ITToolbox.Util]::Awake([Func[string]]{ (powercfg /requests | Out-String) }); $out = powercfg /requests | Out-String; $me = [Diagnostics.Process]::GetCurrentProcess().MainModule.ModuleName; if ($in -notlike "*$me*") { throw "not asked: $in" }; if ($out -like "*$me*") { throw "still asked: $out" } }
 T 'events that cannot be read are skipped and counted' {
   $f = "$env:TEMP\ittb.evtx"; 1..3 | ForEach-Object { eventcreate /L Application /T ERROR /SO ittbtest /ID $_ /D "test $_" | Out-Null }; wevtutil epl Application $f "/q:*[System[Provider[@Name='ittbtest']]]" /ow:true; $more = $false
   $h = [ITToolbox.EventReader].GetField('TestBad', 'NonPublic,Static'); $script:n = 0; $h.SetValue($null, [Func[bool]] { $script:n++; $script:n -in 1, 3, 4, 5 }) # รายการแรกพลาดครั้งเดียวแล้วอ่านได้ รายการที่สองอ่านไม่ได้เลย

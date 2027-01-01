@@ -125,7 +125,7 @@ namespace ITToolbox
             var x = new Ctx { Ct = cts.Token, Say = s => { long now = sw.ElapsedMilliseconds; if (now - Interlocked.Read(ref last) < 80) return; Interlocked.Exchange(ref last, now); Dispatcher.BeginInvoke(new Action(() => { if (_cts == cts) _status.Text = s; })); } };
             _status.Text = what + " ..."; _run.Visibility = _cancel.Visibility = Visibility.Visible; string end;
             void Log(string result, string info) { if (log != null) try { Audit.Add(what, log, detail, result, info); } catch (Exception e) when (e is UserError || e is System.IO.IOException || e is UnauthorizedAccessException) { Dlg.Info("ลงบันทึกไม่ได้", $"งาน \"{what}\" {result} แต่บันทึกไม่ได้\n{e.Message}"); } }
-            try { var r = await Task.Run(() => work(x)); var part = bad?.Invoke(r) ?? ""; Log(part == "" ? Audit.Ok : Audit.Fail, part); _cts = null; Idle(); end = $"{what} เสร็จใน {sw.Elapsed.TotalSeconds:N1} วินาที"; _status.Text = end; done(r); return; }
+            try { var r = await Task.Run(() => Util.Awake(() => work(x))); var part = bad?.Invoke(r) ?? ""; Log(part == "" ? Audit.Ok : Audit.Fail, part); _cts = null; Idle(); end = $"{what} เสร็จใน {sw.Elapsed.TotalSeconds:N1} วินาที"; _status.Text = end; done(r); return; }
             catch (OperationCanceledException) { end = what + " ถูกยกเลิก"; Log(Audit.Stop, "อาจทำไปแล้วบางส่วน"); }
             catch (Exception e) { end = what + " ไม่สำเร็จ"; Log(Audit.Fail, e.Message); Idle(); _status.Text = end; Dlg.Info(end, e is UserError ? e.Message : e.Message + "\n\n" + e.GetType().Name); }
             finally { if (_cts == cts) _cts = null; Idle(); cts.Dispose(); if (_closing) Close(); else if (_cts == null && _next is Action a) { _next = null; _ = Dispatcher.BeginInvoke(a); } }
