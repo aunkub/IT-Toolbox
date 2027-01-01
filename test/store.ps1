@@ -1,6 +1,6 @@
 ﻿# คลังอัปเดต: ค้นหาและดาวน์โหลดจริงจาก Microsoft แล้วเก็บ ย้าย และส่งติดตั้ง; ใช้ใน CI เท่านั้น เพราะสร้างแชร์และติดตั้งอัปเดต
 param($Exe)
-$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $null = [Reflection.Assembly]::LoadFrom($Exe); $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $bad = 0; $St = [ITToolbox.Store]
 function T($n, [scriptblock]$do) { $sw = [Diagnostics.Stopwatch]::StartNew(); try { "ok    $n  $(& $do)  [$([int]$sw.Elapsed.TotalSeconds)s]" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)  $($_.ScriptStackTrace -replace '\s+', ' ')" } }
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return "`n      refused: $($e.Message -replace '\s+', ' ')" }; throw "should fail: $part" }
