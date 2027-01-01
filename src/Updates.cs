@@ -36,7 +36,7 @@ namespace ITToolbox
         public static (List<Upd> list, string note) Find(Target t, Ctx x)
         {
             if (t.Linux) return LinUpdates.Find(t, x); if (!t.IsLocal) { var r = Remote.Ok(Remote.Do(t, new Order { Kind = "find" }, null, x)); return (r.Updates, r.Text); } var list = new List<Upd>(); var notes = new List<string>();
-            try { list.AddRange(WindowsUpdate(x)); } catch (UserError e) { notes.Add(e.Message); }
+            try { list.AddRange(WindowsUpdate(x, notes)); } catch (UserError e) { notes.Add(e.Message); }
             if (System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem) notes.Add("แอป (winget) ตรวจได้เฉพาะเมื่อเปิด IT Toolbox ที่เครื่องนั้น"); // winget ติดตั้งรายผู้ใช้
             else try { list.AddRange(Winget.Upgrades(x)); } catch (UserError e) { notes.Add(e.Message); }
             notes.AddRange(list.Select(u => u.Warn).Where(w => w != "").Distinct()); return (list, string.Join("\n\n", notes));
@@ -83,13 +83,15 @@ namespace ITToolbox
         internal static bool IsFeature(string title) => Regex.IsMatch(title, @"^(Feature update to )?Windows 1\d,? version \d\dH\d\b", RegexOptions.IgnoreCase);
         static dynamic Com(string id) => Activator.CreateInstance(Type.GetTypeFromProgID(id) ?? throw new UserError("Windows เครื่องนี้ไม่มี " + id));
         static string WuError(COMException e) => ((uint)e.ErrorCode == 0x80070422 ? "บริการ Windows Update ถูกปิดไว้ (เปิดที่ services.msc > Windows Update)" : (uint)e.ErrorCode == 0x80240016 ? "Windows กำลังติดตั้งอัปเดตอื่นหรือรอรีสตาร์ต ลองใหม่หลังรีสตาร์ต" : e.Message.Trim()) + $" (0x{e.ErrorCode:X8})";
-        static List<Upd> WindowsUpdate(Ctx x)
+        static List<Upd> WindowsUpdate(Ctx x, List<string> notes = null)
         {
             var list = new List<Upd>(); int.TryParse(new Reg(new Target()).Str(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber"), out int build); x.Say("ถาม Windows Update (อาจใช้เวลา 1 ถึง 3 นาที)");
             try
             {
-                dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; const string all = "IsInstalled=0 and IsHidden=0 and DeploymentAction="; // ไดรเวอร์และอัปเดตเสริมเป็น OptionalInstallation ซึ่งปกติไม่ถูกค้น
-                dynamic found = s.CreateUpdateSearcher().Search($"{all}'Installation' or {all}'OptionalInstallation'").Updates; var mine = (int)found.Count > 0 ? Drivers(new Target()) : null;
+                dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; const string all = "IsInstalled=0 and IsHidden=0"; dynamic q = s.CreateUpdateSearcher(), found; // ไดรเวอร์และอัปเดตเสริมเป็น OptionalInstallation ซึ่งปกติไม่ถูกค้น
+                try { found = q.Search($"{all} and DeploymentAction='Installation' or {all} and DeploymentAction='OptionalInstallation'").Updates; }
+                catch (COMException e) when ((uint)e.ErrorCode == 0x80240032) { found = q.Search(all).Updates; notes?.Add("Windows รุ่นนี้ค้นหาอัปเดตเสริมและไดรเวอร์ผ่านโปรแกรมไม่ได้ จึงแสดงเฉพาะอัปเดตหลัก"); } // Server 2016 ไม่รู้จัก OptionalInstallation
+                var mine = (int)found.Count > 0 ? Drivers(new Target()) : null;
                 for (int i = 0; i < (int)found.Count; i++)
                 {
                     dynamic u = found.Item(i); string title = u.Title, sev = u.MsrcSeverity ?? ""; bool drv = (int)u.Type == 2; var cats = new List<string>(); foreach (dynamic c in u.Categories) cats.Add((string)c.Name); var urls = new List<string>(); foreach (var m in u.MoreInfoUrls) urls.Add((string)m); var kbs = new List<string>(); foreach (var k in u.KBArticleIDs) kbs.Add((string)k);
