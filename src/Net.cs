@@ -155,10 +155,12 @@ namespace ITToolbox
         public static DataTable Scan(List<IPAddress> ips, bool useWmi, Target cred, Ctx x)
         {
             var t = Util.Tab("เลือก:b", "IP", "ชื่อเครื่อง", "ระบบปฏิบัติการ", "ที่มาของ OS", "MAC", "Ping (ms)", "พอร์ตที่เปิด", "_sort:i");
-            int done = 0;
+            int done = 0; var gate = new object(); string no = null; bool asked = false;
+            // ลองบัญชีที่เครื่องแรกเท่านั้นก่อนใช้กับเครื่องที่เหลือ รหัสผิดจึงไม่ทำให้บัญชีโดเมนถูกล็อก; shortcut: บัญชีที่เครื่องนี้ถามโดเมนเองไม่ได้ ต้องเจอเครื่องที่เปิดพอร์ต 445 จึงตรวจได้, ตรวจผ่าน WMI เมื่อพบเครือข่ายที่ปิด 445 แต่เปิด 135
+            void Ask(Target to, bool smb) { lock (gate) { if (no == null && !asked) { no = to.Refused(new List<Target> { to, to }); asked = smb; } if (no != null) throw new UserError(no); } }
             Each(ips, x, ip =>
             {
-                var row = ScanHost(ip, useWmi, cred);
+                var row = ScanHost(ip, useWmi, cred, Ask);
                 if (row != null) lock (t) t.Rows.Add(row);
                 x.Say($"สแกน {Interlocked.Increment(ref done)}/{ips.Count} · พบ {t.Rows.Count} เครื่อง");
             });
@@ -183,7 +185,7 @@ namespace ITToolbox
             bool Has(int p) => ports.Split(',').Any(i => i.Trim().Split(' ')[0] == p.ToString());
             return own ? "windows" : Has(22) && (os.Contains("Linux") || !Has(135)) ? "linux" : Has(135) ? "windows" : "";
         }
-        static object[] ScanHost(IPAddress ip, bool useWmi, Target cred)
+        static object[] ScanHost(IPAddress ip, bool useWmi, Target cred, Action<Target, bool> ask)
         {
             int ttl = 0; long ms = -1;
             try { using (var p = new Ping()) for (int i = 0; i < 2 && ms < 0; i++) { var r = p.Send(ip, 800); if (r.Status == IPStatus.Success) { ms = r.RoundtripTime; ttl = r.Options?.Ttl ?? 0; } } } catch (Exception e) when (e is PingException || e is NotSupportedException || e is InvalidOperationException) { }
@@ -207,12 +209,15 @@ namespace ITToolbox
             // SSH บอกชื่อระบบในข้อความทักทาย เช่น SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13
             if (os == "" && open.Contains(22) && Banner(ip.ToString()) is var b && b != "") { os = SshOs(b); if (os != "") how = "เครื่องแจ้งเอง (SSH)"; }
             bool self = LocalIPs().Contains(ip); if (self || useWmi && open.Contains(135))
+            {
+                var t = self ? new Target() : new Target { Host = ip.ToString(), User = cred.User, Pass = cred.Pass }; if (!self) ask(t, open.Contains(445));
                 try
                 {
-                    var t = self ? new Target() : new Target { Host = ip.ToString(), User = cred.User, Pass = cred.Pass }; var o = Wmi.Q(t, "SELECT Caption,BuildNumber,CSName FROM Win32_OperatingSystem")[0];
+                    var o = Wmi.Q(t, "SELECT Caption,BuildNumber,CSName FROM Win32_OperatingSystem")[0];
                     os = $"{Wmi.S(o, "Caption")} {Sys.Release(t)}".Trim() + " (build " + Wmi.S(o, "BuildNumber") + ")"; how = "WMI (แม่นยำ)"; if (name == "") name = Wmi.S(o, "CSName");
                 }
                 catch (UserError) { }
+            }
             if (os == "")
             {
                 if (open.Contains(9100)) { os = "เครื่องพิมพ์ (น่าจะ)"; how = "คาดเดาจากพอร์ต 9100"; }

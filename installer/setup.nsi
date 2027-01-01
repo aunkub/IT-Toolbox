@@ -3,6 +3,7 @@ Unicode true
 !include MUI2.nsh
 !include x64.nsh
 !include WinVer.nsh
+!include Sections.nsh
 !define NAME "IT Toolbox"
 !searchparse /file "..\src\ITToolbox.csproj" "<Version>" VER "</Version>"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox"
@@ -109,20 +110,6 @@ LangString DescRemote ${LANG_ENGLISH} "Opens inbound WMI, file sharing and Event
   ${EndIf}
 !macroend
 
-Function .onInit
-  SetRegView 64
-  ${IfNot} ${RunningX64}
-  ${OrIfNot} ${AtLeastWin10}
-    MessageBox MB_ICONSTOP "$(NeedOS)" /SD IDOK
-    Abort
-  ${EndIf}
-  ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" "Release"
-  ${If} $0 < 461808
-    MessageBox MB_ICONSTOP "$(NeedNet)" /SD IDOK
-    Abort
-  ${EndIf}
-FunctionEnd
-
 Section "${NAME}" SecMain
   SectionIn RO
   !insertmacro CheckInUse
@@ -156,6 +143,29 @@ Section "$(SecRemote)" SecFw
   !insertmacro OpenFirewall 'localport=RPC program="$WINDIR\System32\svchost.exe" service=EventLog'
   !insertmacro OpenFirewall 'localport=445 program=System'
 SectionEnd
+
+Function .onInit
+  SetRegView 64
+  ${IfNot} ${RunningX64}
+  ${OrIfNot} ${AtLeastWin10}
+    MessageBox MB_ICONSTOP "$(NeedOS)" /SD IDOK
+    Abort
+  ${EndIf}
+  ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" "Release"
+  ${If} $0 < 461808
+    MessageBox MB_ICONSTOP "$(NeedNet)" /SD IDOK
+    Abort
+  ${EndIf}
+  ; ติดตั้งทับเครื่องที่ไม่ได้เปิดให้เครื่องอื่นดู: คงไว้ตามเดิม ผู้ใช้ติ๊กเพิ่มเองได้
+  ReadRegStr $0 HKLM "${KEY}" UninstallString
+  ${If} $0 != ""
+    nsExec::Exec '${FW} show rule name="IT Toolbox remote"'
+    Pop $0
+    ${If} $0 == 1
+      !insertmacro UnselectSection ${SecFw}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "$(DescMain)"

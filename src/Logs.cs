@@ -16,6 +16,7 @@ namespace ITToolbox
     /// <summary>อ่าน Windows Event Log ผ่าน API ของระบบ</summary>
     public static class EventReader
     {
+        [ThreadStatic] internal static Func<bool> TestBad; // จำลอง event ที่อ่านไม่ได้
         public static List<Ev> Read(Target t, string log, string evtxFile, int hours, bool warnings, Ctx x, out bool capped)
         {
             string time = evtxFile != null && hours <= 0 ? "" : $" and TimeCreated[timediff(@SystemTime) <= {hours * 3600000L}]";
@@ -41,7 +42,7 @@ namespace ITToolbox
                         if (list.Count >= Logs.MaxEvents) return true;
                         var rec = e; Ev Take() => new Ev { Log = rec.LogName ?? log, Source = rec.ProviderName ?? "", Id = rec.Id, Level = Logs.Levels[Math.Min((int)(rec.Level ?? 0), 5)], Time = rec.TimeCreated ?? DateTime.MinValue, Message = () => Describe(rec) };
                         // .NET อ่านหัวของ event จากเครื่องอื่นไม่สำเร็จเป็นบางครั้ง ("We do not have 18 variants"): ลองซ้ำ แล้วข้ามเฉพาะรายการนั้นและบอกจำนวน ไม่ทิ้งทั้ง log
-                        Ev got = null; for (int n = 0; n < 3 && got == null; n++) try { got = Take(); } catch (InvalidOperationException) { }
+                        Ev got = null; for (int n = 0; n < 3 && got == null; n++) try { if (TestBad?.Invoke() == true) throw new InvalidOperationException(); got = Take(); } catch (InvalidOperationException) { }
                         if (got == null) { bad++; continue; }
                         list.Add(got);
                         if (list.Count % 500 == 0) x.Say($"อ่าน {log} แล้ว {list.Count:N0} รายการ");

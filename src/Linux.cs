@@ -321,14 +321,16 @@ echo @@ufw; ufw status verbose 2>/dev/null; echo @@ipt; iptables-save 2>/dev/nul
         public static (DataTable files, DataTable summary, int skipped, bool capped) Changes(Target t, string root, DateTime from, DateTime to, string exts, Ctx x)
         {
             root = Folder(t, root, x); var ext = (exts ?? "").Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(e => "-iname " + Ssh.Arg("*." + e.TrimStart('*', '.'))).ToList();
-            var o = Ssh.Run(t, $"find {Ssh.Arg(root)} -xdev -type f {(ext.Count > 0 ? "\\( " + string.Join(" -o ", ext) + " \\)" : "")} -newermt @{Unix(from)} ! -newermt @{Unix(to)} -print0 2>/dev/null | head -z -n {Disk.MaxChanges} | xargs -0 -r stat --printf '%s\\t%Y\\t%W\\t%U\\t%n\\0' 2>/dev/null; true", x, 900);
+            // ไฟล์ที่แตกหรือคัดลอกมาคงวันที่แก้ไขเดิมไว้: find ของ Linux ถามวันที่สร้างไม่ได้ จึงค้นจากเวลาที่ข้อมูลไฟล์เปลี่ยน (ctime) แล้วเทียบวันที่สร้างด้านล่าง
+            string find = $"find {Ssh.Arg(root)} -xdev -type f {(ext.Count > 0 ? "\\( " + string.Join(" -o ", ext) + " \\)" : "")}", edited = $"-newermt @{Unix(from)} ! -newermt @{Unix(to)}";
+            var o = Ssh.Run(t, $"e=$(mktemp); {{ {find} {edited} -print0 2>\"$e\"; {find} -newerct @{Unix(from)} ! \\( {edited} \\) -print0 2>/dev/null; }} | head -z -n {Disk.MaxChanges} | xargs -0 -r stat --printf '%s\\t%Y\\t%W\\t%U\\t%n\\0' 2>/dev/null; wc -l <\"$e\"; rm -f \"$e\"", x, 900); var all = o.Split('\0');
             var r = Util.Tab("ชื่อไฟล์", "ชนิดไฟล์", "การเปลี่ยนแปลง", "ขนาด (MB):n", "แก้ไขล่าสุด:d", "สร้างเมื่อ:d", "เจ้าของ", "โฟลเดอร์", "_path"); var sum = new Dictionary<string, (long n, long c, double size)>();
-            foreach (var f in o.Split('\0').Select(l => l.Split(new[] { Tab }, 5)).Where(f => f.Length == 5))
+            foreach (var f in all.Select(l => l.Split(new[] { Tab }, 5)).Where(f => f.Length == 5))
             {
-                var born = Time(f[2]); bool isNew = born >= from && born <= to; var kind = Kind(f[4]); r.Rows.Add(f[4].Substring(f[4].LastIndexOf('/') + 1), kind, isNew ? "สร้างใหม่" : "แก้ไข", Util.Mb(N(f[0])), Util.Db(Time(f[1])), Util.Db(born), f[3], Dir(f[4]), f[4]);
+                var born = Time(f[2]); bool isNew = born >= from && born <= to; if (!isNew && (N(f[1]) < N(Unix(from)) || N(f[1]) > N(Unix(to)))) continue; var kind = Kind(f[4]); r.Rows.Add(f[4].Substring(f[4].LastIndexOf('/') + 1), kind, isNew ? "สร้างใหม่" : "แก้ไข", Util.Mb(N(f[0])), Util.Db(Time(f[1])), Util.Db(born), f[3], Dir(f[4]), f[4]);
                 sum.TryGetValue(kind, out var s); sum[kind] = (s.n + 1, s.c + (isNew ? 1 : 0), s.size + N(f[0]));
             }
-            r.DefaultView.Sort = "[แก้ไขล่าสุด] DESC"; return (r, Disk.Summary(sum), 0, r.Rows.Count >= Disk.MaxChanges);
+            r.DefaultView.Sort = "[แก้ไขล่าสุด] DESC"; return (r, Disk.Summary(sum), (int)N(all.Last().Trim()), all.Length > Disk.MaxChanges);
         }
     }
 }

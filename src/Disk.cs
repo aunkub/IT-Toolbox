@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace ITToolbox
 {
@@ -299,6 +300,22 @@ namespace ITToolbox
             return cur.Where(p => Directory.Exists(p) && !IsLink(new DirectoryInfo(p)));
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFile(string p, uint access, uint share, IntPtr sec, uint mode, uint flags, IntPtr like);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern uint GetFinalPathNameByHandle(SafeFileHandle h, System.Text.StringBuilder p, int len, uint flags);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetFileInformationByHandle(SafeFileHandle h, int kind, byte[] data, int size);
+        static IOException Last() => new IOException(new System.ComponentModel.Win32Exception().Message);
+        static SafeFileHandle Open(string p, uint access, bool follow) { var h = CreateFile(p, access, 7, IntPtr.Zero, 3, follow ? 0x02000000u : 0x02200000u, IntPtr.Zero); return h.IsInvalid ? throw Last() : h; }
+        static string Real(SafeFileHandle h) { var b = new System.Text.StringBuilder(32768); return GetFinalPathNameByHandle(h, b, b.Capacity, 0) == 0 ? throw Last() : b.ToString(); }
+        /// <summary>ลบไฟล์หรือโฟลเดอร์ว่าง เฉพาะเมื่อของที่เปิดได้อยู่ที่ real จริง: ผู้ใช้สลับโฟลเดอร์ใน Temp เป็นลิงก์ระหว่างลบได้ และการลบด้วยชื่อจะตามลิงก์ออกไปนอก Temp</summary>
+        static void Erase(string path, string real, bool readOnly)
+        {
+            using (var h = Open(path, readOnly ? 0x10180u : 0x10080u, false)) // DELETE และอ่าน/เขียน attribute
+            {
+                if (!Real(h).Equals(real, StringComparison.OrdinalIgnoreCase)) throw new IOException("ถูกย้ายไปที่อื่น: " + path);
+                var normal = new byte[40]; normal[32] = 0x80; if (readOnly && !SetFileInformationByHandle(h, 0, normal, 40) || !SetFileInformationByHandle(h, 4, new byte[] { 1 }, 1)) throw Last(); // 0 = FileBasicInfo, 4 = FileDispositionInfo
+            }
+        }
+
         /// <summary>วัดหรือลบไฟล์ขยะที่เก่ากว่า days วัน; ไฟล์ที่ถูกใช้งานอยู่จะข้ามและนับไว้</summary>
         public static (long bytes, int files, int locked) Clean(string root, CleanItem item, int days, bool delete, Ctx x)
         {
@@ -306,29 +323,32 @@ namespace ITToolbox
             var limit = DateTime.Now.AddDays(-days);
             foreach (var dir in item.Paths.SelectMany(p => Expand(root, p)))
             {
+                var top = Path.Combine(root + "\\", dir.Substring(root.Length).Trim('\\').Split('\\')[0]); string real = ""; // ชั้นแรก เช่น C:\Users: ผู้ใช้ทั่วไปสลับไม่ได้ แต่ผู้ดูแลอาจย้ายไปไดรฟ์อื่นด้วย junction
+                if (delete) try { using (var h = Open(top, 0x80, true)) real = Real(h); } catch (IOException) { locked++; continue; }
+                void Gone(FileSystemInfo i, bool ro) => Erase(i.FullName, real + i.FullName.Substring(top.Length), ro);
                 foreach (var f in Files(dir, x, _ => locked++))
                 {
                     try
                     {
                         if (f.LastWriteTime > limit || (f.CreationTime > limit && days > 0) || f.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                         long len = f.Length;
-                        if (delete) { if (f.IsReadOnly) f.IsReadOnly = false; f.Delete(); }
+                        if (delete) Gone(f, f.IsReadOnly);
                         bytes += len; files++;
                         if (files % 500 == 0) x.Say($"{(delete ? "ลบแล้ว" : "ตรวจพบ")} {files:N0} ไฟล์ · {Util.Size(bytes)}");
                     }
                     catch (Exception e) when (e is UnauthorizedAccessException || e is IOException) { locked++; }
                 }
-                if (delete) RemoveEmpty(new DirectoryInfo(dir), limit, true);
+                if (delete) RemoveEmpty(new DirectoryInfo(dir), limit, true, Gone);
             }
             return (bytes, files, locked);
         }
-        static void RemoveEmpty(DirectoryInfo d, DateTime limit, bool top)
+        static void RemoveEmpty(DirectoryInfo d, DateTime limit, bool top, Action<FileSystemInfo, bool> gone)
         {
             try
             {
                 var created = d.CreationTime;
-                foreach (var s in d.GetDirectories()) if (!IsLink(s)) RemoveEmpty(s, limit, false);
-                if (!top && created < limit && d.GetFileSystemInfos().Length == 0) d.Delete();
+                foreach (var s in d.GetDirectories()) if (!IsLink(s)) RemoveEmpty(s, limit, false, gone);
+                if (!top && created < limit && d.GetFileSystemInfos().Length == 0) gone(d, (d.Attributes & FileAttributes.ReadOnly) != 0);
             }
             catch (Exception e) when (e is UnauthorizedAccessException || e is IOException) { }
         }

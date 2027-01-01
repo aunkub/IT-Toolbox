@@ -18,6 +18,35 @@ T 'every IP address is shown' {
   if ("$a" -ne "$w") { throw "app $a | Windows $w" }; ($t.Rows | ForEach-Object { "$($_['การ์ด']) $($_['Subnet'])" }) -join ' · '
 }
 
+foreach ($root in 'C:', '\\localhost\C$') { T "junk cleaning does not follow a folder swapped for a link ($root)" {
+  $d = 'C:\ittbjunk'; $v = 'C:\ittbvictim'; New-Item -ItemType Directory -Force "$d\tmp\sub\empty", $v | Out-Null; $old = [datetime]'2020-01-01'
+  1..800 | ForEach-Object { foreach ($p in "$d\tmp\sub\$_.dat", "$v\$_.dat") { [IO.File]::WriteAllText($p, 'x'); [IO.File]::SetLastWriteTime($p, $old); [IO.File]::SetCreationTime($p, $old) } }; [IO.File]::WriteAllText("$d\tmp\ro.dat", 'x'); [IO.File]::SetLastWriteTime("$d\tmp\ro.dat", $old); [IO.File]::SetCreationTime("$d\tmp\ro.dat", $old); [IO.File]::SetAttributes("$d\tmp\ro.dat", 'ReadOnly')
+  $y = New-Object ITToolbox.Ctx; $script:swap = $true; $y.Say = [Action[string]] { if ($script:swap) { $script:swap = $false; Rename-Item "$d\tmp\sub" gone; cmd /c mklink /J "$d\tmp\sub" $v | Out-Null } } # โปรแกรมเรียก Say เมื่อลบครบ 500 ไฟล์
+  $i = New-Object ITToolbox.CleanItem 't', $true, '', 'ittbjunk\tmp'; $r = [ITToolbox.Disk]::Clean($root, $i, 1, $true, $y); $n = @(Get-ChildItem $v).Count; $s = $script:swap; cmd /c rmdir "$d\tmp\sub"
+  $r2 = [ITToolbox.Disk]::Clean($root, $i, 1, $true, $x); $left = @(Get-ChildItem "$d\tmp" -Recurse -File).Count; Remove-Item $d, $v -Recurse -Force # ครั้งที่สองไม่มีใครสลับ: ต้องลบได้หมด
+  if ($s) { throw 'the folder was never swapped' }; if ($n -ne 800) { throw "$(800 - $n) files outside were deleted" }; if ($left -or $r2.Item3) { throw "$left files left, $($r2.Item3) skipped in a normal run" }; "first run $($r.Item2) deleted $($r.Item3) skipped, second $($r2.Item2)"
+} }
+
+T 'monthly task runs in every month' {
+  foreach ($day in 15, 28, 29, 30, 31) {
+    $p = New-Object ITToolbox.Plan; $p.Name = 'ittbmonth'; $p.Exe = 'cmd.exe'; $p.Args = '/c exit'; $p.Kind = 3; $p.AsSystem = $true; $p.Start = [datetime]::new((Get-Date).Year + 1, 1, $day, 8, 0, 0); [ITToolbox.Sched]::Create($p)
+    $s = New-Object -ComObject Schedule.Service; $s.Connect(); $months = @(); foreach ($t in $s.GetFolder('\ITToolbox').GetTask('ittbmonth').Definition.Triggers) { foreach ($m in 1..12) { if ($t.MonthsOfYear -band (1 -shl ($m - 1))) { $months += $m; $last = [datetime]::DaysInMonth(2027, $m); if ($t.RunOnLastDayOfMonth -ne ($day -gt $last) -or !$t.RunOnLastDayOfMonth -and $t.DaysOfMonth -ne (1 -shl ($day - 1))) { throw "day $day month $m" } } } }
+    [ITToolbox.Sched]::Delete('ittbmonth'); if ("$($months | Sort-Object)" -ne "$(1..12)") { throw "day $day runs in months $months" }
+  }; 'days 15, 28, 29, 30, 31'
+}
+
+T 'events that cannot be read are skipped and counted' {
+  $f = "$env:TEMP\ittb.evtx"; 1..3 | ForEach-Object { eventcreate /L Application /T ERROR /SO ittbtest /ID $_ /D "test $_" | Out-Null }; wevtutil epl Application $f "/q:*[System[Provider[@Name='ittbtest']]]" /ow:true; $more = $false
+  $h = [ITToolbox.EventReader].GetField('TestBad', 'NonPublic,Static'); $script:n = 0; $h.SetValue($null, [Func[bool]] { $script:n++; $script:n -in 1, 3, 4, 5 }) # รายการแรกพลาดครั้งเดียวแล้วอ่านได้ รายการที่สองอ่านไม่ได้เลย
+  try { $e = [ITToolbox.EventReader]::Read($me, 'Application', $f, 0, $true, $x, [ref]$more) } finally { $h.SetValue($null, $null); Remove-Item $f }
+  if ("$($e.Id)" -ne '3 1 0') { throw "ids $($e.Id)" }; $m = $e[2].Message.Invoke(); if ($m -notlike 'อ่านไม่ได้ 1 รายการ*') { throw $m }; $m
+}
+
+T 'changed files: folders that cannot be read are counted' {
+  $d = 'C:\ittbdeny'; New-Item -ItemType Directory -Force "$d\no" | Out-Null; Set-Content "$d\a.txt" x; Set-Content "$d\no\b.txt" x; icacls "$d\no" /deny '*S-1-1-0:(RD)' | Out-Null
+  try { $r = [ITToolbox.Disk]::Changes($d, (Get-Date).AddHours(-1), (Get-Date).AddMinutes(1), '', $x) } finally { icacls "$d\no" /remove:d '*S-1-1-0' | Out-Null; Remove-Item $d -Recurse }; if ($r.Item1.Rows.Count -ne 1 -or $r.Item3 -ne 1) { throw "$($r.Item1.Rows.Count) files, $($r.Item3) skipped" }; '1 file, 1 folder skipped'
+}
+
 T 'previous versions' {
   $d = 'C:\ittbver'; $f = "$d\doc.txt"; New-Item -ItemType Directory -Force $d | Out-Null; Set-Content $f 'good'; (Get-Item $f).LastWriteTime = '2026-01-02 03:04:05'
   $s = Invoke-CimMethod Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = 'C:\'; Context = 'ClientAccessible' }; if ($s.ReturnValue) { throw "shadow copy $($s.ReturnValue)" }

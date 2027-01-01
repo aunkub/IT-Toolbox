@@ -62,7 +62,11 @@ Step '11-clean-all' { # เลือกทั้งหมด: กล่องย
   $t = foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty $Edit)) | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }; Shot '11-clean-all-ask'; Press 'ยกเลิก'; Start-Sleep 1; $p.Toggle()
   if ("$t" -notmatch 'กู้คืนไม่ได้หลังลบ' -or "$t" -notmatch 'Crash dump') { throw "not all picked: $t" }
 }
-Step '12-changes' { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' 'C:\lab'; Press 'ค้นหา'; Idle }
+function Text { foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } } }
+Step '12-changes' { # โฟลเดอร์ที่เข้าไม่ได้ต้องบอกบนจอ
+  New-Item -ItemType Directory -Force C:\lab\no | Out-Null; icacls C:\lab\no /deny '*S-1-1-0:(RD)' | Out-Null
+  try { Page 'ไฟล์ที่เปลี่ยน'; Fill 'โฟลเดอร์' 'C:\lab'; Press 'ค้นหา'; Idle; if (!(Text | Where-Object { $_ -like 'เข้าไม่ได้ 1 โฟลเดอร์*' })) { throw 'nothing says a folder was skipped' } } finally { icacls C:\lab\no /remove:d '*S-1-1-0' | Out-Null; Remove-Item C:\lab\no }
+}
 Step '12-changes-restore' {
   $f = 'C:\lab\doc.txt'; Set-Content $f 'good'; $null = Invoke-CimMethod Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = 'C:\'; Context = 'ClientAccessible' }; Start-Sleep 1; Set-Content $f 'broken'
   Fill 'นามสกุล' 'txt'; Press 'ค้นหา'; Idle
@@ -77,7 +81,6 @@ Step '13-schedule' {
   if (!(Get-Item "$env:ProgramData\ITToolbox\Reports\*cleanup*.html")) { throw 'task made no report' }
   Press 'รีเฟรช'; Start-Sleep 2
 }
-function Text { foreach ($w in Wins) { $w.FindAll($S::Descendants, (Cond $A::ControlTypeProperty ([Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name } } }
 Step '15-group' {
   Page 'กลุ่มเครื่อง'; Shot '15-group-empty'; Press 'เพิ่มเครื่อง'; Start-Sleep 2; Fill 'ชื่อกลุ่ม' 'ทดสอบ'; Fill 'ชื่อเครื่องหรือ IP (หลายเครื่องคั่นด้วย , หรือขึ้นบรรทัดใหม่)' "$env:COMPUTERNAME, 192.0.2.1"; Shot '15-group-add'; Press 'เพิ่ม'; Start-Sleep 1
   Press 'ตรวจสถานะ'; Idle; $t = Text; if ($t -notcontains 'ออนไลน์' -or $t -notcontains 'ติดต่อไม่ได้') { throw "status: $($t -join ' | ')" }

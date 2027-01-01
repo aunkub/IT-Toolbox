@@ -699,7 +699,7 @@ namespace ITToolbox
         {
             const string F = "yyyy-MM-dd HH:mm"; var path = UI.Box("", 270, "ว่างไว้ = โฟลเดอร์ของผู้ใช้"); var ext = UI.Box("", 130, "docx, xlsx"); var span = UI.Combo(130, 0, "24 ชั่วโมง", "7 วัน", "30 วัน", "กำหนดเอง"); var from = UI.Box(DateTime.Today.AddDays(-1).ToString(F), 172); var to = UI.Box(DateTime.Now.ToString(F), 172);
             var custom = UI.Bar(UI.When("ตั้งแต่", from, F), UI.When("ถึง", to, F)); custom.Visibility = Visibility.Collapsed; span.SelectionChanged += (o, e) => custom.Visibility = span.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-            DataTable files = null, sum = null; Target of = null; bool detail = true; TableView tv = null;
+            DataTable files = null, sum = null; Target of = null; bool detail = true; int skipped = 0; TableView tv = null;
             void Previous() => Shell.Try(() =>
             {
                 if (!detail || !(tv.Selected is DataRowView sel)) throw new UserError("คลิกเลือกไฟล์ในตาราง \"รายไฟล์\" ก่อน");
@@ -712,13 +712,13 @@ namespace ITToolbox
                     s.Run("ย้อนไฟล์", x => { var bak = o ? Util.DataDir(Path.Combine("Backup", DateTime.Now.ToString("yyyyMMdd-HHmmss"))) : ""; return (to: Disk.Restore(src, file, when, o, bak), bak); }, d => Dlg.Info("ย้อนไฟล์แล้ว", $"เวอร์ชันของ {when:yyyy-MM-dd HH:mm} อยู่ที่\n{d.to}" + (o ? $"\n\nสำเนาก่อนย้อนอยู่ที่\n{d.bak}" : ""), "changes"), log: of, detail: $"{file} เป็นเวอร์ชัน {when:yyyy-MM-dd HH:mm}" + (o ? " · เขียนทับ" : ""));
                 });
             });
-            tv = new TableView("changes", "เลือกช่วงเวลา แล้วกดค้นหา", UI.Btn("เวอร์ชันก่อนหน้า", Previous, "Ghost")) { Title = "file-changes" }; void Show() { if (files != null) tv.Set(detail ? files : sum, "ไม่มีไฟล์เปลี่ยนแปลงในช่วงเวลานี้"); }
+            tv = new TableView("changes", "เลือกช่วงเวลา แล้วกดค้นหา", UI.Btn("เวอร์ชันก่อนหน้า", Previous, "Ghost")) { Title = "file-changes" }; void Show() { if (files == null) return; tv.Set(detail ? files : sum, "ไม่มีไฟล์เปลี่ยนแปลงในช่วงเวลานี้"); if (skipped > 0) tv.Note = $"เข้าไม่ได้ {skipped:N0} โฟลเดอร์ ผลนี้จึงอาจไม่ครบ"; }
             DateTime D(TextBox b) => DateTime.TryParseExact(b.Text.Trim(), new[] { F, "yyyy-MM-dd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new UserError("รูปแบบวันที่: ปปปป-ดด-วว ชช:นน (ค.ศ.) เช่น " + DateTime.Now.ToString(F));
             var go = UI.Btn("ค้นหา", () => Shell.Try(() =>
             {
                 var t = s.Target; var p = path.Text.Trim() == "" ? t.Linux ? "/home" : t.Root + @"\Users" : path.Text.Trim(); if (!t.Linux && !t.IsLocal && p.Length > 1 && p[1] == ':') p = $@"\\{t.Host}\{p[0]}${p.Substring(2)}"; if (p.EndsWith(":")) p += "\\";
                 DateTime b = span.SelectedIndex == 3 ? D(to) : DateTime.Now, a = span.SelectedIndex == 3 ? D(from) : b.AddDays(-new[] { 1, 7, 30 }[span.SelectedIndex]); if (a >= b) throw new UserError("เวลาเริ่มต้องมาก่อนเวลาสิ้นสุด"); var e = ext.Text;
-                s.Run("ค้นหาไฟล์ที่เปลี่ยน", x => { if (t.Linux) return Lin.Changes(t, p, a, b, e, x); t.ConnectShare(); return Disk.Changes(p, a, b, e, x); }, r => { files = r.files; sum = r.summary; of = t; s.Shown("changes", t); Show(); if (r.capped) Dlg.Info("ผลลัพธ์มากเกินไป", $"แสดง {Disk.MaxChanges:N0} ไฟล์แรกที่พบ ลองลดช่วงเวลาหรือระบุนามสกุล", "changes"); });
+                s.Run("ค้นหาไฟล์ที่เปลี่ยน", x => { if (t.Linux) return Lin.Changes(t, p, a, b, e, x); t.ConnectShare(); return Disk.Changes(p, a, b, e, x); }, r => { files = r.files; sum = r.summary; skipped = r.skipped; of = t; s.Shown("changes", t); Show(); if (r.capped) Dlg.Info("ผลลัพธ์มากเกินไป", $"แสดง {Disk.MaxChanges:N0} ไฟล์แรกที่พบ ลองลดช่วงเวลาหรือระบุนามสกุล", "changes"); });
             }));
             var seg = UI.Seg(new[] { "รายไฟล์", "สรุปตามชนิด" }, i => { detail = i == 0; Show(); }); seg.VerticalAlignment = VerticalAlignment.Bottom;
             return UI.Rows((UI.Card(UI.Bar(UI.Field("โฟลเดอร์", path), UI.Field("นามสกุล", ext), UI.Field("ช่วงเวลา", span), custom, go, seg)), false), (TableCard(tv), true));

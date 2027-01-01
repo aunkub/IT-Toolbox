@@ -19,11 +19,11 @@ namespace ITToolbox
         public static (List<Upd> list, string note) Find(Target t, Ctx x)
         {
             x.Say($"ให้ {t.Host} ตรวจหาอัปเดต"); var p = new Lin.Parts(Ssh.Run(t, @"if command -v apt-get >/dev/null; then
-echo @@apt; echo 1; apt-get -q update >/dev/null 2>/tmp/ittb.$$; echo @@err; grep -E '^[EW]:' /tmp/ittb.$$; rm -f /tmp/ittb.$$; echo @@hold; apt-mark showhold
+echo @@apt; echo 1; e=$(mktemp); apt-get -q update >/dev/null 2>""$e""; echo @@err; grep -E '^[EW]:' ""$e""; rm -f ""$e""; echo @@hold; apt-mark showhold
 echo @@sec; apt list --upgradable 2>/dev/null | sed -nE 's#^([^/]+)/.*#\1#p' | sort -u | xargs -r apt-cache policy 2>/dev/null | awk '/^[^ ]/{n=$1; s=1} /^ \*\*\*/{s=0} s && /security/{sub("":$"","""",n); print n}' | sort -u
 echo @@list; apt list --upgradable 2>/dev/null | grep upgradable; echo @@show; apt list --upgradable 2>/dev/null | sed -nE 's#^([^/]+)/[^ ]+ ([^ ]+) .*#\1=\2#p' | sort -u | xargs -r apt-cache show 2>/dev/null | sed 's/^$/@/'
 elif command -v dnf >/dev/null; then
-echo @@dnf; echo 1; echo @@show; dnf -q --refresh info --upgrades 2>/tmp/ittb.$$ | sed 's/^$/@/'; echo @@err; tail -n 5 /tmp/ittb.$$; rm -f /tmp/ittb.$$; echo @@sec; { dnf -q updateinfo list --security || dnf -q advisory list --security; } 2>/dev/null; echo @@sec2; dnf -q repoquery --upgrades --security --qf '%{name}.%{arch}\n' 2>/dev/null; echo @@now; rpm -qa --qf '%{NAME}.%{ARCH}\t%{EVR}\n'
+echo @@dnf; echo 1; echo @@show; e=$(mktemp); dnf -q --refresh info --upgrades 2>""$e"" | sed 's/^$/@/'; echo @@err; tail -n 5 ""$e""; rm -f ""$e""; echo @@sec; { dnf -q updateinfo list --security || dnf -q advisory list --security; } 2>/dev/null; echo @@sec2; dnf -q repoquery --upgrades --security --qf '%{name}.%{arch}\n' 2>/dev/null; echo @@now; rpm -qa --qf '%{NAME}.%{ARCH}\t%{EVR}\n'
 fi; echo @@reboot; [ -e /run/reboot-required ] && echo yes; true", x, 600, true));
             if (p.One("apt") == "" && p.One("dnf") == "") throw new UserError("รองรับเฉพาะ Linux ที่ใช้ apt หรือ dnf"); var note = string.Join("\n", p["err"].Take(6)); if (note != "") note = "เครื่องปลายทางแจ้งระหว่างตรวจ รายการอาจไม่ครบ:\n" + note; if (p.One("reboot") != "") note = (note + "\n\nเครื่องนี้มีอัปเดตเดิมที่รอรีสตาร์ตอยู่").Trim();
             return (p.One("apt") != "" ? AptList(p) : DnfList(p), note);

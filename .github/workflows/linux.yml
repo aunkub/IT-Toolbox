@@ -49,10 +49,6 @@ jobs:
         if: always() && env.IP != ''
         timeout-minutes: 18
         run: $env:WSL_UTF8 = 1; [Console]::OutputEncoding = [Text.Encoding]::UTF8; .\test\linux\ui.ps1 "$pwd\src\bin\Release\net472\ITToolbox.exe" $env:IP tester { wsl -d ${{ matrix.name }} -u root -- sh -c $args[0] }
-      - if: always() && matrix.name == 'ubuntu' # ภาพย่อใน log: ดูได้โดยไม่ต้องดาวน์โหลด artifact
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem out\*.png | ForEach-Object { $i = [Drawing.Image]::FromFile($_.FullName); $b = New-Object Drawing.Bitmap $i, 1200, ([int](1200 * $i.Height / $i.Width)); $m = New-Object IO.MemoryStream; $b.Save($m, 'Jpeg'); $t = [Convert]::ToBase64String($m.ToArray()); "IMG $($_.BaseName)"; for ($k = 0; $k -lt $t.Length; $k += 8000) { 'B64 ' + $t.Substring($k, [Math]::Min(8000, $t.Length - $k)) } }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "ui-${{ matrix.name }}", path: out }

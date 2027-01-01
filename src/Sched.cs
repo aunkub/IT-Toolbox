@@ -38,7 +38,12 @@ namespace ITToolbox
             if (p.Kind != 4) t.StartBoundary = p.Start.ToString("yyyy-MM-dd'T'HH:mm:ss");
             if (p.Kind == 1) t.DaysInterval = (short)1;
             if (p.Kind == 2) { t.WeeksInterval = (short)1; t.DaysOfWeek = (short)(1 << (int)p.Start.DayOfWeek); }
-            if (p.Kind == 3) { t.DaysOfMonth = 1 << (p.Start.Day - 1); t.MonthsOfYear = (short)0xFFF; }
+            if (p.Kind == 3)
+            {
+                int day = p.Start.Day, few = Enumerable.Range(1, 12).Where(m => DateTime.DaysInMonth(2027, m) < day).Sum(m => 1 << (m - 1)); // เดือนที่ไม่มีวันนี้ Windows จะข้ามไป จึงให้ทำวันสุดท้ายแทน
+                t.DaysOfMonth = 1 << (day - 1); t.MonthsOfYear = (short)(0xFFF & ~few);
+                if (few != 0) { dynamic end = d.Triggers.Create(4); end.StartBoundary = t.StartBoundary; end.DaysOfMonth = 0; end.RunOnLastDayOfMonth = true; end.MonthsOfYear = (short)few; }
+            }
             dynamic a = d.Actions.Create(0); a.Path = p.Exe; a.Arguments = p.Args ?? ""; if (Path.IsPathRooted(p.Exe)) a.WorkingDirectory = Path.GetDirectoryName(p.Exe);
             dynamic f = Dir(svc, true);
             if (p.AsSystem) f.RegisterTaskDefinition(p.Name, d, 6, "SYSTEM", null, 5); else f.RegisterTaskDefinition(p.Name, d, 6, null, null, 3);

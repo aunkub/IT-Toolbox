@@ -37,6 +37,7 @@ jobs:
           if ($new -ne "$(([xml](Get-Content src\ITToolbox.csproj)).Project.PropertyGroup.Version)".Trim() + '.0') { throw 'old exe still there' }
           Get-ScheduledTask keepme -TaskPath \ITToolbox\ | Out-Null; Get-Item "$env:ProgramData\ITToolbox\Reports\keepme.txt" | Out-Null
           if (@(Get-NetFirewallRule -DisplayName 'IT Toolbox remote').Count -ne 4) { throw 'firewall rules missing or doubled' }
+          Remove-NetFirewallRule -DisplayName 'IT Toolbox remote'; $null = Setup dist\*.exe; if (Get-NetFirewallRule -DisplayName 'IT Toolbox remote' -ErrorAction SilentlyContinue) { throw 'upgrade opened the firewall again' } # เครื่องที่เลือกไม่เปิดไว้
           if (@(Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'IT Toolbox').Count -ne 1) { throw 'listed twice' }
           Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ITToolbox | Format-List DisplayName, DisplayVersion, InstallLocation
       - name: self-test

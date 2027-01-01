@@ -41,6 +41,10 @@ T 'wrong password stops at the first machine' { # เครื่องนี้
   $l = New-Object 'Collections.Generic.List[ITToolbox.Target]'; $d = New-Object ITToolbox.Target; $d.Host = '192.0.2.1'; $d.User = $User; $d.Pass = $env:PW; $l.Add($d); 1..5 | ForEach-Object { $l.Add($t) }; if ($m = $t.Refused($l)) { throw "right password: $m" }
   $w = New-Object 'Collections.Generic.List[ITToolbox.Target]'; 1..5 | ForEach-Object { $o = New-Object ITToolbox.Target; $o.Host = $Computer; $o.User = $User -replace 'labadmin', 'labother'; $o.Pass = 'wrong'; $w.Add($o) }; $m = $w[0].Refused($w); if ($m -notlike '*รหัส 1326*หยุดที่เครื่องแรก*') { throw "wrong password: $m" }; $w[0].User = 'labother'; if ($w[0].Refused($w)) { throw 'local account must not be stopped' }; $t.ConnectShare(); $m
 }
+T 'scan with a wrong password stops at the first machine' {
+  $o = New-Object ITToolbox.Target; $o.User = $User -replace 'labadmin', 'labother'; $o.Pass = 'wrong'; $ip = [ITToolbox.Net]::ParseRange("$Computer, 192.0.2.1"); $m = ''; try { $null = [ITToolbox.Net]::Scan($ip, $true, $o, $x) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $m = $e.Message }; if ($m -notlike '*รหัส 1326*') { throw "wrong password: '$m'" }
+  $o.User = $User; $o.Pass = $env:PW; $r = [ITToolbox.Net]::Scan($ip, $true, $o, $x); if ($r.Rows.Count -ne 1 -or $r.Rows[0]['ที่มาของ OS'] -ne 'WMI (แม่นยำ)') { throw "right password: $($r.Rows.Count) $($r.Rows[0]['ที่มาของ OS'])" }; $t.ConnectShare(); "$m | $($r.Rows[0]['ระบบปฏิบัติการ'])"
+}
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.Message -notlike "*$part*") { throw "wrong message: $($e.Message)" }; return }; throw "should fail: $part" }
 T 'send a folder' {
   $null = New-Item -ItemType Directory -Force 'C:\src\งาน 1\ว่าง', 'C:\src\งาน 1\sub'; $b = New-Object byte[] 30000001; (New-Object Random 7).NextBytes($b); [IO.File]::WriteAllBytes('C:\src\งาน 1\sub\big.bin', $b); Set-Content 'C:\src\งาน 1\a.txt' 'new'
