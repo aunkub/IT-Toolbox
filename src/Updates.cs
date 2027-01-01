@@ -234,7 +234,7 @@ namespace ITToolbox
         const string Quiet = " --accept-source-agreements --disable-interactivity", Silent = " --silent --accept-package-agreements" + Quiet;
         static string Exe => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe");
         static string RecordFile => Path.Combine(Util.DataDir("Updates"), "apps.tsv");
-        static (int code, List<string> lines) Run(string args, Ctx x) { if (!File.Exists(Exe)) throw new UserError("ไม่พบ winget ในบัญชีผู้ใช้นี้ จึงตรวจแอปไม่ได้ (Windows Server 2022 ไม่มีมาให้ ส่วน Windows 10/11 ติดตั้ง App Installer จาก Microsoft Store)"); var r = Updates.Tool(Exe, args, x); return (r.code, r.lines.Select(l => l.Substring(l.LastIndexOf('\r') + 1)).ToList()); }
+        static (int code, List<string> lines) Run(string args, Ctx x) { if (!File.Exists(Exe)) throw new UserError("ไม่พบ winget ในบัญชีผู้ใช้นี้ จึงตรวจแอปไม่ได้ (Windows Server ก่อน 2025 ไม่มีมาให้ ส่วน Windows 10/11 ติดตั้ง App Installer จาก Microsoft Store)"); var r = Updates.Tool(Exe, args, x); return (r.code, r.lines.Select(l => l.Substring(l.LastIndexOf('\r') + 1)).ToList()); }
         static string Id(string id) => Regex.IsMatch(id, @"^[\w.+\-…]+$") ? id : throw new UserError("รหัสแอปไม่ถูกต้อง: " + id);
 
         /// <summary>อ่านตารางของ winget จากขวามาซ้าย: รหัสและเวอร์ชันไม่มีช่องว่าง จึงไม่ขึ้นกับภาษาและความกว้างของชื่อ</summary>
