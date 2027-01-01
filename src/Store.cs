@@ -155,7 +155,7 @@ namespace ITToolbox
         {
             var r = new List<Stock>(); foreach (var w in wins)
             {
-                x.Check(); x.Say("ค้นหาอัปเดตของ " + w); var k = Known.First(i => i.name == w); foreach (var q in new[] { "Cumulative Update " }.Concat(k.build == 14393 ? new[] { "Servicing Stack Update " } : new string[0])) r.AddRange(Read(Page(Home + "Search.aspx?q=" + Uri.EscapeDataString(q + k.words + " " + arch))).Where(s => s.Win == w && s.Arch == arch));
+                x.Check(); x.Say("ค้นหาอัปเดตของ " + w); var k = Known.First(i => i.name == w); foreach (var q in new[] { "Cumulative Update " }.Concat(k.build == 14393 ? new[] { "Servicing Stack Update " } : new string[0])) r.AddRange(Read(Page(Home + "Search.aspx?q=" + Uri.EscapeDataString(q + k.words + " " + arch))).Where(s => s.Win == w && s.Arch == arch && !(k.build == 14393 && s.Kind == Net)));
             }
             return r.GroupBy(s => s.Id).Select(g => g.First()).OrderBy(s => Array.IndexOf(Wins, s.Win)).ThenBy(s => s.Kind).ThenByDescending(Age).ToList();
         }
@@ -247,7 +247,7 @@ namespace ITToolbox
         public static Machine Look(Target t)
         {
             const string cv = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"; var g = new Reg(t); var m = new Machine { Rev = (int)(g.Dword(cv, "UBR") ?? 0), Net = (int)(g.Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) }; int.TryParse(g.Str(cv, "CurrentBuildNumber"), out m.Build);
-            m.Win = WinOf(m.Build, g.Str(cv, "InstallationType") != "Client"); m.Arch = g.Str(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE") == "ARM64" ? "arm64" : "x64"; if (m.Win == "") throw new UserError($"คลังยังไม่รองรับ Windows build {m.Build}");
+            m.Win = WinOf(m.Build, g.Str(cv, "InstallationType") != "Client"); m.Arch = g.Str(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE") == "ARM64" ? "arm64" : "x64"; if (m.Win == "") throw new Unsupported($"คลังยังไม่รองรับ Windows build {m.Build}");
             m.Pending = g.Keys(Cbs).Contains("RebootPending"); foreach (var k in g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_(DotNet|RollupFix)")))
             {
                 if (g.Dword(Cbs + @"\Packages\" + k, "CurrentState") >= 96) m.Packs.Add(k); else if (g.Dword(Cbs + @"\Packages\" + k, "LastError") is int bad && bad < 0) m.Undone[k] = bad;
@@ -264,21 +264,21 @@ namespace ITToolbox
         {
             var r = all.Where(s => s.Win == m.Win && s.Arch == m.Arch && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 ? !m.Kbs.Contains(s.Kb) : m.Rev < s.Rev : s.Kind == Stack ? !m.Kbs.Contains(s.Kb) : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
             if (!r.Any(s => s.Kind == Os)) r.RemoveAll(s => s.Kind == Stack); // Servicing Stack มีไว้ให้ลงรายเดือนได้เท่านั้น
-            else if (m.Build == 14393) r.RemoveAll(s => s.Kind == Net); // Server 2016: ถ้า .NET พลาดหลังรีสตาร์ต Windows ย้อนกลับรายเดือนที่ลงรอบเดียวกันไปด้วย (0x800f0922) จึงให้ .NET ลงรอบถัดไป
+            if (m.Build == 14393) r.RemoveAll(s => s.Kind == Net); // ดู Updates.Net2016
             return r;
         }
 
         /// <summary>เตือนก่อนลงซ้ำ: wusa ตอบว่าสำเร็จทุกครั้ง แต่ Windows ย้อนกลับหลังรีสตาร์ต</summary>
-        internal static string Failed(Machine m, List<Stock> need) => string.Join("\n", need.SelectMany(s => m.Undone.Where(u => u.Key.Split('~') is var i && i.Length == 5 && (s.Files.Any(f => f.Pack == i[0] && f.Version == i[4]) || s.Kind == Os && s.Rev > 0 && i[0] == "Package_for_RollupFix" && i[4].StartsWith($"{m.Build}.{s.Rev}."))).Select(u => $"{s.Label}: ครั้งก่อน Windows ย้อนกลับหลังรีสตาร์ต รหัส 0x{u.Value:X8}" + (m.Build == 14393 && s.Kind == Net && u.Value == unchecked((int)0x800f0922) ? " ถ้า CBS.log มีคำว่า Extended Security Updates แปลว่า Windows รุ่นย่อยนี้ไม่ผ่านการตรวจสิทธิ์ ESU ลงซ้ำก็จะไม่ผ่าน" : ""))));
+        internal static string Failed(Machine m, List<Stock> need) => string.Join("\n", need.SelectMany(s => m.Undone.Where(u => u.Key.Split('~') is var i && i.Length == 5 && (s.Files.Any(f => f.Pack == i[0] && f.Version == i[4]) || s.Kind == Os && s.Rev > 0 && i[0] == "Package_for_RollupFix" && i[4].StartsWith($"{m.Build}.{s.Rev}."))).Select(u => $"{s.Label}: ครั้งก่อน Windows ย้อนกลับหลังรีสตาร์ต รหัส 0x{u.Value:X8}")));
 
         /// <summary>สิ่งที่เครื่องนี้ขาดในคลัง ใช้กับขั้นตอนตรวจก่อนติดตั้งของหน้ากลุ่มเครื่อง; ready = ชุดไฟล์ที่อ่านแล้ว ใช้ร่วมกันทุกเครื่องที่ขาดเหมือนกัน</summary>
         public static Installer.Check Plan(Target t, List<Stock> all, Dictionary<string, Package> ready, Ctx x)
         {
             if (t.Linux) throw new UserError("คลังนี้ใช้กับ Windows เท่านั้น"); Remote.Ready(t); var m = Look(t); var now = $"{m.Win} ({m.Build}.{m.Rev})"; if (m.Pending) throw new UserError("รอรีสตาร์ตจากการติดตั้งก่อนหน้า รีสตาร์ตเครื่องนั้นก่อน แล้วตรวจใหม่");
-            if (!all.Any(s => s.Win == m.Win && s.Arch == m.Arch)) throw new UserError($"คลังยังไม่มีอัปเดตของ {m.Win} {m.Arch}"); var need = Need(m, all); if (need.Count == 0) return new Installer.Check { Skip = true, Now = now, After = "ไม่ขาดอัปเดตในคลัง" };
+            if (!all.Any(s => s.Win == m.Win && s.Arch == m.Arch)) throw new UserError($"คลังยังไม่มีอัปเดตของ {m.Win} {m.Arch}"); var need = Need(m, all); var old = m.Build == 14393 ? "คลังไม่รองรับอัปเดต .NET ของ Server 2016 เพราะ Windows อาจย้อนกลับหลังรีสตาร์ต (0x800F0922) อัปเดตรายเดือนใช้ได้ตามปกติ" : ""; if (need.Count == 0) return new Installer.Check { Skip = true, Now = now, After = "ไม่ขาดอัปเดตในคลัง", Note = old };
             long bytes = need.Sum(s => s.Bytes), free = Room(t); if (free < bytes * 3 + 8 * (long)Util.GB) throw new UserError($"ไดรฟ์ C: เหลือ {Util.Size(free)} ควรมีอย่างน้อย {Util.Size(bytes * 3 + 8 * Util.GB)} เพราะ Windows ต้องแตกไฟล์ก่อนติดตั้ง"); // shortcut: วัดจริง Server 2016 ใช้ 6.6 GB และ 2019 ใช้ 6.3 GB บวกไฟล์ที่ส่งไป, แยกตามรุ่นเมื่อมีตัวเลขครบทุกรุ่น
             Package p; lock (ready) { var key = string.Join("|", need.Select(s => s.Dir)); if (!ready.TryGetValue(key, out p)) ready[key] = p = Pack(need, x); }
-            return new Installer.Check { Pack = p, Note = Failed(m, need), Now = now, After = string.Join(", ", need.Select(s => s.Label)), Back = "ถอนได้ที่หน้าอัปเดต > ประวัติและย้อนกลับ ถ้า Windows อนุญาต" };
+            return new Installer.Check { Pack = p, Note = string.Join("\n", new[] { old, Failed(m, need) }.Where(n => n != "")), Now = now, After = string.Join(", ", need.Select(s => s.Label)), Back = "ถอนได้ที่หน้าอัปเดต > ประวัติและย้อนกลับ ถ้า Windows อนุญาต" };
         }
         static long Room(Target t) => (long)Wmi.D(Wmi.Q(t, "SELECT FreeSpace FROM Win32_LogicalDisk WHERE DeviceID='C:'")[0], "FreeSpace");
         /// <summary>รวมหลายรายการเป็นชุดเดียว และตรวจลายเซ็นใหม่ก่อนส่ง</summary>

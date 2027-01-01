@@ -28,7 +28,7 @@ namespace ITToolbox
         public static void Ready(Target t)
         {
             Groups.Reach(t, 135); Groups.Reach(t, 445); if (t.IsLocal) return;
-            if ((new Reg(t).Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) < 461808) throw new UserError($"{t.Host} ต้องมี .NET Framework 4.7.2 ขึ้นไป (Windows 10 รุ่น 1803 และ Server 2019 ขึ้นไปมีมาให้แล้ว)");
+            if ((new Reg(t).Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) < 461808) throw new Unsupported($"{t.Host} ต้องมี .NET Framework 4.7.2 ขึ้นไป (Windows 10 รุ่น 1803 และ Server 2019 ขึ้นไปมีมาให้แล้ว)\nฟังก์ชันที่ไม่ต้องรันโปรแกรมที่เครื่องนั้นยังใช้ได้ เช่น ตรวจสถานะ, Inventory, วิเคราะห์ Log และส่งไฟล์");
             Open(t);
         }
         /// <summary>Directory.Exists ตอบ false ทั้งเมื่อไม่มีจริงและเมื่อเข้าไม่ได้ จึงต้องแยกให้ออกก่อนสรุปว่างานหายไป</summary>

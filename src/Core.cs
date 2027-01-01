@@ -18,6 +18,8 @@ namespace ITToolbox
 {
     /// <summary>ข้อความที่แสดงให้ผู้ใช้อ่านได้ตรง ๆ</summary>
     public class UserError : Exception { public UserError(string m) : base(m) { } }
+    /// <summary>Windows รุ่นนั้นใช้ฟังก์ชันนี้ไม่ได้ แต่ฟังก์ชันอื่นใช้ได้ตามปกติ: แสดงเป็นคำเตือน ไม่ใช่ข้อผิดพลาด</summary>
+    public class Unsupported : UserError { public Unsupported(string m) : base(m) { } }
 
     /// <summary>ต่อเครื่องไม่ได้ในตอนนี้ (ปิดอยู่ กำลังเปิด หรือเครือข่าย) ลองใหม่เองได้โดยบัญชีไม่ถูกล็อก</summary>
     public class Offline : UserError

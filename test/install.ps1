@@ -73,6 +73,10 @@ T 'update store: this container downloads, the other machine only receives' {
   $f = New-Object 'ITToolbox.Installer+Check'; $f.Pack = $St::Pack($all, $x); $r = $Ins::Put($t, (New-Object ITToolbox.Package), $f, $x, $null) # ส่งแม้เครื่องอาจมีแล้ว เพื่อทดสอบการส่งและรันจริง
   $w = New-Object ITToolbox.When; $w.From = [DateTime]::UtcNow.AddSeconds(20); $w.Until = $w.From.AddMinutes(30); $was = @([ITToolbox.Later]::All() | ForEach-Object Id); $null = [ITToolbox.Later]::Install($t, (New-Object ITToolbox.Package), $f, $w, $x); $l = New1 $was; Eq (Done $l 600) 'สำเร็จ' $l.Text; "$($m.Build).$($m.Rev) needs: $($k.After) / now: $r / planned: $($l.Text)"
 }
+T 'old Windows: reported as not supported, not as a failure' {
+  $k = 'HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full'; $g = New-Object ITToolbox.Reg $t; $now = $g.Dword($k.Substring(5), 'Release'); function Rel($v) { $null = [ITToolbox.Wmi]::Start($t, "reg add `"$k`" /v Release /t REG_DWORD /d $v /f"); Start-Sleep 3; Eq $g.Dword($k.Substring(5), 'Release') $v 'release' }
+  try { Rel 394802; try { $null = Look (Pkg 'app1.msi'); throw 'accepted' } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; Eq $e.GetType().Name 'Unsupported' $e.Message }; $null = [ITToolbox.Sys]::GetHealth($t) } finally { Rel $now }; $null = Look (Pkg 'app1.msi'); $e.Message
+}
 T 'windows update: a refused rollback says why' { Fails 'DISM' { [ITToolbox.Updates]::Undo($t, "kb`tPackage_for_ittb~0~amd64~~1.0", $x) } }
 T 'nothing left on the other machine' { $d = "$($t.Root)\ProgramData\ITToolbox\Deploy"; if ($l = Get-ChildItem $d, "$($t.Root)\ProgramData\ITToolbox\Planned") { throw "left: $l" }; $a = (Get-Acl (Split-Path $d)).Access | ForEach-Object { $_.IdentityReference.Value }; if (@($a | Where-Object { $_ -notmatch 'SYSTEM|Administrators' }).Count) { throw "$a" }; "$a" }
 T 'no file share: checked before install, and a planned job is not taken for gone' { # ท้ายสุด เพราะปิดแชร์ C$ ชั่วคราว

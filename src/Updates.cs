@@ -15,7 +15,7 @@ namespace ITToolbox
     /// <summary>อัปเดตหนึ่งรายการ: ไดรเวอร์ ระบบ หรือแอป</summary>
     public class Upd
     {
-        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Log = "", Via, Uid = ""; public double SizeMb; public bool Feature; [System.Runtime.Serialization.IgnoreDataMember] public object Tag;
+        public string Kind, Name, Id = "", From = "", To = "", Need, What = "", About = "", Why = "", Reboot = "", Undo = "", Url = "", Log = "", Via, Uid = "", Warn = ""; public double SizeMb; public bool Feature; [System.Runtime.Serialization.IgnoreDataMember] public object Tag;
         public const string Must = "จำเป็น", Should = "แนะนำ", IfNeeded = "เลือกได้";
     }
 
@@ -39,8 +39,11 @@ namespace ITToolbox
             try { list.AddRange(WindowsUpdate(x)); } catch (UserError e) { notes.Add(e.Message); }
             if (System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem) notes.Add("แอป (winget) ตรวจได้เฉพาะเมื่อเปิด IT Toolbox ที่เครื่องนั้น"); // winget ติดตั้งรายผู้ใช้
             else try { list.AddRange(Winget.Upgrades(x)); } catch (UserError e) { notes.Add(e.Message); }
-            return (list, string.Join("\n\n", notes));
+            notes.AddRange(list.Select(u => u.Warn).Where(w => w != "").Distinct()); return (list, string.Join("\n\n", notes));
         }
+        /// <summary>พบกับ KB5137295 (ธ.ค. 2026): .NET ไม่ผ่านการตรวจสิทธิ์ ESU ตอนรีสตาร์ต และ Windows ย้อนกลับรายเดือนที่ลงรอบเดียวกันไปด้วย; เตือนแต่ไม่ห้าม เพราะรุ่นที่ไม่ใช่ Evaluation อาจลงได้</summary>
+        internal const string Net2016 = "Server 2016: อัปเดต .NET อาจถูก Windows ย้อนกลับหลังรีสตาร์ต (0x800F0922) อย่าลงพร้อมอัปเดตรายเดือน ให้ลงรายเดือนและรีสตาร์ตก่อน";
+        internal static string Warn(int build, string title) => build == 14393 && title.Contains(".NET Framework") ? Net2016 : "";
         static readonly string[] Order = { Upd.Must, Upd.Should, Upd.IfNeeded };
         public static DataTable Table(List<Upd> list)
         {
@@ -82,7 +85,7 @@ namespace ITToolbox
         static string WuError(COMException e) => ((uint)e.ErrorCode == 0x80070422 ? "บริการ Windows Update ถูกปิดไว้ (เปิดที่ services.msc > Windows Update)" : (uint)e.ErrorCode == 0x80240016 ? "Windows กำลังติดตั้งอัปเดตอื่นหรือรอรีสตาร์ต ลองใหม่หลังรีสตาร์ต" : e.Message.Trim()) + $" (0x{e.ErrorCode:X8})";
         static List<Upd> WindowsUpdate(Ctx x)
         {
-            var list = new List<Upd>(); x.Say("ถาม Windows Update (อาจใช้เวลา 1 ถึง 3 นาที)");
+            var list = new List<Upd>(); int.TryParse(new Reg(new Target()).Str(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber"), out int build); x.Say("ถาม Windows Update (อาจใช้เวลา 1 ถึง 3 นาที)");
             try
             {
                 dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; const string all = "IsInstalled=0 and IsHidden=0 and DeploymentAction="; // ไดรเวอร์และอัปเดตเสริมเป็น OptionalInstallation ซึ่งปกติไม่ถูกค้น
@@ -98,7 +101,7 @@ namespace ITToolbox
                         Reboot = boot == 0 ? "ไม่ต้อง" : boot == 1 ? "ต้องรีสตาร์ต" : "อาจต้องรีสตาร์ต", Undo = drv ? "ได้ ที่หัวข้อ \"ไดรเวอร์ในเครื่อง\"" : def ? "ไม่ได้" : "ถอนออกได้ที่หัวข้อ \"ประวัติและย้อนกลับ\" ถ้า Windows อนุญาต",
                         Url = urls.Concat(new[] { (string)(u.SupportUrl ?? "") }).FirstOrDefault(l => l.StartsWith("http")) ?? ""
                     };
-                    if (kbs.Count > 0 && !def && !drv) o.Url = "https://support.microsoft.com/help/" + kbs[0];
+                    o.Warn = Warn(build, title); if (o.Warn != "") o.Why += " · " + o.Warn; if (kbs.Count > 0 && !def && !drv) o.Url = "https://support.microsoft.com/help/" + kbs[0];
                     if (IsFeature(title)) { o.Feature = true; o.Kind = "รุ่นใหม่"; o.To = Regex.Match(title, @"\d\dH\d").Value; o.From = Sys.Release(new Target()); o.Need = Upd.Should; o.What = "เปลี่ยน Windows เป็นรุ่นใหม่"; o.Why = "รุ่นเก่าจะหยุดได้รับอัปเดตความปลอดภัยเมื่อหมดอายุ สำรองข้อมูลก่อน"; o.Reboot = "ต้องรีสตาร์ต"; o.Undo = "ใช้ Settings > System > Recovery > Go back ของ Windows ถ้ายังมีให้"; }
                     if (drv)
                     {
