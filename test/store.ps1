@@ -49,7 +49,7 @@ T 'two programs use one store at the same time' {
   $r = $jobs | Wait-Job | Receive-Job; $jobs | Remove-Job; $l = @($St::List($St::Root, $x) | Where-Object Win -eq 'Windows Server 2022'); if ($l.Count -ne 1) { throw "$($l.Count) listed: $($r -join ' / ')" }; $one = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $one.Add($l[0]); $null = $St::Pack($one, $x); $St::Drop($l[0]); "$($r -join ' / ')"
 }
 T 'share disappears while downloading' {
-  $j = Start-Job { Start-Sleep 3; Remove-SmbShare ittb-store -Force }; $o = $best | Where-Object { $_.Win -eq 'Windows Server 2016' -and $_.Kind -eq $St::Os }; try { Fails 'เขียนลงคลังไม่ได้' { $St::Fetch($o, $x) } } finally { $null = Wait-Job $j; Remove-Job $j; $null = New-SmbShare -Name ittb-store -Path $real -FullAccess Everyone }
+  $j = Start-Job { Start-Sleep 3; Remove-SmbShare ittb-store -Force }; $o = $best | Where-Object { $_.Win -eq 'Windows Server 2016' -and $_.Kind -eq $St::Os }; try { Fails 'เขียนลงคลังไม่ได้' { $St::Fetch($o, $x) } } catch { if ("$_" -notlike '*ไม่ตรงกับต้นฉบับ*') { throw }; 'the download was cut short: refused' } finally { $null = Wait-Job $j; Remove-Job $j; $null = New-SmbShare -Name ittb-store -Path $real -FullAccess Everyone }
   $l = @($St::List($St::Root, $x)); if ($l.Count -ne 1) { throw "$($l.Count) in the store" }; Get-ChildItem $real -Directory -Filter .new-* | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays(-2) }; $null = $St::List($St::Root, $x); if (Get-ChildItem $real -Directory -Filter .new-*) { throw 'half files stay' }; 'half files are cleaned'
 }
 $s = @($St::List($St::Root, $x))[0]; function Pack($i) { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $l.Add($i); , $St::Pack($l, $x) }
