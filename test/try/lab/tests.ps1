@@ -9,7 +9,7 @@ function At($h, $u = '', $p = '') { $o = New-Object ITToolbox.Target; $o.Host = 
 Say "tests as $(whoami) on $env:COMPUTERNAME"; $t = At 'LAB-PC'
 try {
 T 'the pc answers by name' { for ($i = 0; $i -lt 40; $i++) { try { [ITToolbox.Groups]::Reach($t, 445); break } catch { Start-Sleep 10 } }; [ITToolbox.Groups]::Reach($t, 445); [ITToolbox.Groups]::Reach($t, 135); ([Net.Dns]::GetHostAddresses('LAB-PC') | ForEach-Object IPAddressToString) -join ' ' }
-$b = $St::Look($t).Build; Say "build $b"; if ($b -ne 26300) { throw 'not 26H2, stop here' }
+for ($i = 0; $i -lt 30; $i++) { try { $b = $St::Look($t).Build; break } catch { Start-Sleep 10 } }; Say "build $b"; if ($b -ne 26300) { throw 'not 26H2, stop here' }
 T 'scan the network' { $r = [ITToolbox.Net]::Scan([ITToolbox.Net]::ParseRange('10.77.0.0/24'), $true, (New-Object ITToolbox.Target), $x); if ($r.Rows.Count -ne 2) { throw "$($r.Rows.Count) machines" }; ($r.Rows | ForEach-Object { "`n      $($_['IP']) $($_['ชื่อเครื่อง']) | $($_['ระบบปฏิบัติการ']) | $($_['ที่มาของ OS']) | $($_['พอร์ตที่เปิด'])" }) -join '' }
 foreach ($w in @('signed-in account'), @('LAB\labadmin'), @('labadmin@lab.test')) { T "read with $w" { $o = if ($w -like 'signed*') { $t } else { At 'LAB-PC' "$w" $pw }; $h = [ITToolbox.Sys]::GetHealth($o); $o.ConnectShare(); if (![IO.Directory]::Exists($o.Root)) { throw 'no share' }; "$($h.Name) $($h.Os)" } }
 foreach ($i in [ITToolbox.Sys]::Inventory) { T "inventory $($i.Item1)" { "$($i.Item2.Invoke($t).Rows.Count) rows" } }

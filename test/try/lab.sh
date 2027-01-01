@@ -16,4 +16,5 @@ declare -A seen; for i in $(seq 800); do sleep 15
   [ -e $w/sh/done ] && break
   [ $((i % 20)) = 0 ] && for r in $all; do echo "host $(date +%T) $r $(sudo docker logs --tail 1 $r 2>&1 | tr '\r' '\n' | tail -1 | cut -c1-120) | $(df -h $w | tail -1)"; [ "$(sudo docker inspect -f '{{.State.Running}}' $r)" = true ] || { sudo docker logs $r 2>&1 | tail -30; break 2; }; sudo docker exec $r sh -c 'echo "screendump /lab/shot.ppm" | nc -q 1 -w 2 -U "$(find / -name monitor.sock -type s 2>/dev/null | head -1)"' >/dev/null 2>&1; sudo mv $w/lab/shot.ppm out/$r-$(date +%H%M).ppm 2>/dev/null; done
 done
+sudo docker logs pc 2>&1 | tr '\r' '\n' | grep -v '%' | head -40 | sed 's/^/pclog /'
 ls -la $w/sh; mkdir -p out; cp -r $w/sh/out-* out/ 2>/dev/null; [ -e $w/sh/done ] && ! grep -q ' FAIL' $w/sh/log-*.txt
