@@ -213,9 +213,10 @@ namespace ITToolbox
         /// <summary>ลบสิ่งตกค้าง 1 รายการ: registry ถูก export เป็น .reg ก่อน, ไฟล์เข้าถังรีไซเคิล</summary>
         public static void Remove(Leftover l, string backupDir)
         {
+            string Fresh(string name, string ext) { var f = Path.Combine(backupDir, name + ext); for (int n = 2; File.Exists(f); n++) f = Path.Combine(backupDir, $"{name}-{n}{ext}"); return f; } // กฎ Firewall ทุกข้ออยู่ key เดียวกัน: ห้ามทับสำเนาที่ยังมีข้อที่ลบไปก่อน
             void Export(string key)
             {
-                var file = Path.Combine(backupDir, Regex.Replace(key, @"[^\w\-]+", "_") + ".reg");
+                var file = Fresh(Regex.Replace(key, @"[^\w\-]+", "_"), ".reg");
                 if (Exec("reg.exe", $"export \"{key}\" \"{file}\" /y /reg:64") != 0 || !File.Exists(file)) throw new UserError("สำรอง registry ไม่สำเร็จ จึงไม่ลบ: " + key);
             }
             switch (l.Kind)
@@ -244,7 +245,7 @@ namespace ITToolbox
                     c = Exec("sc.exe", $"delete \"{l.Path}\""); if (c != 0) throw new UserError($"ลบ service {l.Path} ไม่ได้ (รหัส {c})");
                     break;
                 case "งานตามเวลา":
-                    File.Copy(Path.Combine(Environment.SystemDirectory, "Tasks") + l.Path, Path.Combine(backupDir, Path.GetFileName(l.Path) + ".xml"), true);
+                    File.Copy(Path.Combine(Environment.SystemDirectory, "Tasks") + l.Path, Fresh(Path.GetFileName(l.Path), ".xml"));
                     c = Exec("schtasks.exe", $"/Delete /TN \"{l.Path}\" /F"); if (c != 0) throw new UserError($"ลบงาน {l.Path} ไม่ได้ (รหัส {c})");
                     break;
             }
