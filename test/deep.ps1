@@ -1,6 +1,6 @@
 ﻿# ตรวจกับ Windows จริง: จำนวนกฎ Firewall ตรงกับที่ Windows รายงาน และเก็บกวาดสิ่งตกค้างได้ครบทุกชนิด (ใช้ใน CI เท่านั้น)
 $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
-if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { cmd /c start /b /wait /machine amd64 powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath; exit $LASTEXITCODE } # โปรแกรมเป็น x64
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { cmd /v /c "start /b /wait /machine amd64 powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" & exit !errorlevel!"; exit $LASTEXITCODE } # โปรแกรมเป็น x64
 $null = [Reflection.Assembly]::LoadFrom("$env:ProgramFiles\ITToolbox\ITToolbox.exe")
 $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $bad = 0
 function T($n, [scriptblock]$do) { try { "ok    $n  $(& $do)" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)" } }
@@ -36,7 +36,7 @@ T 'monthly task runs in every month' {
 }
 
 T 'a cancelled tool lets go of its file' { $f = "$env:TEMP\ittb-held.bin"; Set-Content $f 1; $c = New-Object Threading.CancellationTokenSource; $y = New-Object ITToolbox.Ctx; $y.Ct = $c.Token; $c.CancelAfter(15000); $said = ''
-  try { $null = [ITToolbox.Updates].GetMethod('Tool', [Reflection.BindingFlags]'NonPublic,Static').Invoke($null, [object[]]@('WindowsPowerShell\v1.0\powershell.exe', "-NoProfile -Command `"`$h=[IO.File]::Open('$f','Open','Read','None'); Set-Content '$f.on' 1; Start-Sleep 60`"", $y)) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $said = $e.GetType().Name }; [IO.File]::Delete($f); if (!(Test-Path "$f.on")) { throw 'the tool never held the file' }; Remove-Item "$f.on"; if ($said -ne 'OperationCanceledException') { throw "said $said" } }
+  try { $null = [ITToolbox.Updates].GetMethod('Tool', [Reflection.BindingFlags]'NonPublic,Static').Invoke($null, [object[]]@('WindowsPowerShell\v1.0\powershell.exe', "-NoProfile -Command `"`$h=[IO.File]::Open('$f','Open','Read','None'); Set-Content '$f.on' 1; Start-Sleep 60`"", $y.PSObject.BaseObject)) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $said = $e.GetType().Name }; [IO.File]::Delete($f); if (!(Test-Path "$f.on")) { throw 'the tool never held the file' }; Remove-Item "$f.on"; if ($said -ne 'OperationCanceledException') { throw "said $said" } }
 T 'this machine does not sleep while a job runs' { $in = [ITToolbox.Util]::Awake([Func[string]]{ (powercfg /requests | Out-String) }); $out = powercfg /requests | Out-String; $me = [Diagnostics.Process]::GetCurrentProcess().MainModule.ModuleName; if ($in -notlike "*$me*") { throw "not asked: $in" }; if ($out -like "*$me*") { throw "still asked: $out" } }
 T 'events that cannot be read are skipped and counted' {
   $f = "$env:TEMP\ittb.evtx"; 1..3 | ForEach-Object { eventcreate /L Application /T ERROR /SO ittbtest /ID $_ /D "test $_" | Out-Null }; wevtutil epl Application $f "/q:*[System[Provider[@Name='ittbtest']]]" /ow:true; $more = $false
