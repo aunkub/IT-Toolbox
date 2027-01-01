@@ -262,6 +262,9 @@ namespace ITToolbox
     public static class Util
     {
         public const double MB = 1024 * 1024, GB = 1024 * 1024 * 1024;
+        [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint s);
+        /// <summary>ไม่ให้เครื่องนี้ sleep เองระหว่างทำงาน เช่น ดาวน์โหลดทิ้งไว้ข้ามคืน; จอยังดับได้ตามปกติ</summary>
+        public static T Awake<T>(Func<T> work) { SetThreadExecutionState(0x80000001); try { return work(); } finally { SetThreadExecutionState(0x80000000); } } // ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 
         /// <summary>สร้างตาราง: ต่อท้ายชื่อคอลัมน์ด้วย :n ทศนิยม :i จำนวนเต็ม :b เลือก :d วันเวลา</summary>
         public static DataTable Tab(params string[] cols)

@@ -35,6 +35,7 @@ T 'monthly task runs in every month' {
   }; 'days 15, 28, 29, 30, 31'
 }
 
+T 'this machine does not sleep while a job runs' { $in = [ITToolbox.Util]::Awake([Func[string]]{ (powercfg /requests | Out-String) }); $out = powercfg /requests | Out-String; $me = [Diagnostics.Process]::GetCurrentProcess().MainModule.ModuleName; if ($in -notlike "*$me*") { throw "not asked: $in" }; if ($out -like "*$me*") { throw "still asked: $out" } }
 T 'events that cannot be read are skipped and counted' {
   $f = "$env:TEMP\ittb.evtx"; 1..3 | ForEach-Object { eventcreate /L Application /T ERROR /SO ittbtest /ID $_ /D "test $_" | Out-Null }; wevtutil epl Application $f "/q:*[System[Provider[@Name='ittbtest']]]" /ow:true; $more = $false
   $h = [ITToolbox.EventReader].GetField('TestBad', 'NonPublic,Static'); $script:n = 0; $h.SetValue($null, [Func[bool]] { $script:n++; $script:n -in 1, 3, 4, 5 }) # รายการแรกพลาดครั้งเดียวแล้วอ่านได้ รายการที่สองอ่านไม่ได้เลย
@@ -62,10 +63,10 @@ New-Item -ItemType Directory -Force $dir, $other, "$env:ProgramData\$demo" | Out
 New-Item $u -Force | Out-Null; Set-ItemProperty $u DisplayName "$demo 2.0"; Set-ItemProperty $u DisplayIcon "$dir\app.exe,0"; Set-ItemProperty $u UninstallString 'cmd.exe /c exit' # ไม่ลงทะเบียน InstallLocation เหมือนโปรแกรมจำนวนมาก
 New-Service ittbdemo -BinaryPathName "`"$dir\app.exe`"" | Out-Null
 Register-ScheduledTask ittbdemo -Action (New-ScheduledTaskAction "$dir\app.exe") | Out-Null
-New-NetFirewallRule -DisplayName ittbdemo -Program "$dir\app.exe" -Direction Inbound -Action Allow | Out-Null
+foreach ($d in 'Inbound', 'Outbound') { New-NetFirewallRule -DisplayName ittbdemo -Program "$dir\app.exe" -Direction $d -Action Allow | Out-Null }
 $keys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\ittbdemo.exe", "HKLM:\SOFTWARE\Classes\CLSID\$com\InprocServer32", "HKLM:\SOFTWARE\Classes\WOW6432Node\CLSID\$com\InprocServer32"
 foreach ($k in $keys) { New-Item $k -Force -Value "$dir\app.exe" | Out-Null }
-Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce ittbdemo "`"$dir\app.exe`""
+Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce ittbdemo "`"$dir\app.exe`""; Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce ittbdemo2 "`"$dir\app.exe`""
 $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\$demo"; New-Item -ItemType Directory -Force $menu | Out-Null; $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$menu\zz ittb.lnk"); $s.TargetPath = "$dir\app.exe"; $s.Save()
 
 T 'uninstall leftovers' {
@@ -78,6 +79,8 @@ T 'uninstall leftovers' {
   if (!($left | Where-Object Path -eq $other)) { throw 'missed the other user profile' }
   $bak = "$env:TEMP\ittbbak"; New-Item -ItemType Directory -Force $bak | Out-Null
   foreach ($l in $left) { try { [ITToolbox.Apps]::Remove($l, $bak) } catch { throw "$($l.Kind) $($l.Path): $($_.Exception.InnerException.Message)" } }
+  $saved = (Get-ChildItem $bak -Filter *.reg | Get-Content -Raw) -join ''; $rules = @($left | Where-Object Kind -eq 'กฎ Firewall'); if ($rules.Count -lt 2) { throw "$($rules.Count) firewall rules" }
+  foreach ($n in @($rules.Path) + 'ittbdemo', 'ittbdemo2') { if (!$saved.Contains("`"$n`"=")) { throw "no backup of $n" } }
   $still = @($dir, $other, "$env:ProgramData\$demo", $menu) + $keys | Where-Object { Test-Path -LiteralPath $_ }
   if (Get-NetFirewallRule -DisplayName ittbdemo -ErrorAction SilentlyContinue) { $still += 'firewall rule' }; if (Get-ScheduledTask ittbdemo -ErrorAction SilentlyContinue) { $still += 'task' }; if (Get-Service ittbdemo -ErrorAction SilentlyContinue) { $still += 'service' }
   if ($still) { throw "still there: $still" }

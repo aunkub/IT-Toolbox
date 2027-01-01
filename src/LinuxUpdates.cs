@@ -174,7 +174,7 @@ echo @@info; cat $D/info; echo @@add; cat $D/added 2>/dev/null; true"; var p = n
             var off = Math.Abs(Unix(DateTime.UtcNow) - Lin.N(Ssh.Run(t, "date -u +%s", x))) / 60; if (off > 5) throw new UserError($"นาฬิกาของเครื่องนั้นต่างจากเครื่องนี้ {off:N0} นาที งานจะเริ่มผิดเวลา ตั้งนาฬิกาให้ตรงก่อน");
             var run = Apt + @"D=@D@; cd $D || exit 0; [ -e done ] || [ -e cancel ] && exit 0
 open() { n=$(($(date -u +%s) - @FROM@)); [ $n -ge 0 ] && [ $((n / 86400)) -lt @DAYS@ ] && [ $((n % 86400)) -lt @LEN@ ]; }
-end() { echo ""$1"" > state; date -u +%s > at; touch done; rm -f wait; systemctl disable -q @U@.timer; rm -f /etc/systemd/system/@U@.timer /etc/systemd/system/@U@.service; systemctl daemon-reload; }
+end() { echo ""$1"" > state; date -u +%s > at; touch done; systemctl disable -q @U@.timer; rm -f /etc/systemd/system/@U@.timer /etc/systemd/system/@U@.service; systemctl daemon-reload; }
 open || exit 0
 if [ -e begun ]; then echo 'งานหยุดกลางคัน เครื่องอาจดับหรือรีสตาร์ตระหว่างทำ ตรวจที่เครื่องนั้นแล้วตั้งเวลาใหม่' > why; end fail; exit 0; fi
 touch begun; rm -rf old added info; find new -type f ! -name 'p.*' -delete
@@ -196,8 +196,8 @@ end ok; [ -z ""$go"" ] || shutdown -r +1 'IT Toolbox'"
                 + Put($"/etc/systemd/system/{u}.service", $"[Unit]\nDescription=IT Toolbox {s}\n[Service]\nType=oneshot\nEnvironment=HOME=/root LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nExecStart=/bin/sh {d}/later.sh")
                 + Put($"/etc/systemd/system/{u}.timer", $"[Unit]\nDescription=IT Toolbox\n[Timer]\nOnCalendar=*:{w.From.Minute % 5}/5\nAccuracySec=5s\n[Install]\nWantedBy=timers.target") + $"chmod 644 /etc/systemd/system/{u}.*; touch wait; systemctl daemon-reload; systemctl enable -q --now {u}.timer", x, 60, true);
         }
-        /// <summary>state: wait, begun, ok, fail หรือว่างเมื่อไม่มีงานนี้แล้ว</summary>
-        public static Lin.Parts LaterState(Target t, string stamp, Ctx x) => new Lin.Parts(Ssh.Run(t, $"cd {Root}/{Stamp(stamp)} 2>/dev/null && [ -e later.sh ] || exit 0; echo @@state; if [ -e done ]; then cat state; elif [ -e begun ]; then echo begun; else echo wait; fi; echo @@at; cat at 2>/dev/null; echo @@why; cat why 2>/dev/null; echo @@info; cat info 2>/dev/null; echo @@add; cat added 2>/dev/null; echo @@miss; awk '/^@@/{{s=($0==\"@@miss\");next}} s' plan.txt 2>/dev/null; true", x, 60, true));
+        /// <summary>state: wait, begun, ok, fail หรือว่างเมื่อไม่มีงานนี้แล้ว; ไฟล์ wait = ยังไม่มีใครอ่านผล จึงห้ามลบโฟลเดอร์เมื่อเตรียมงานอื่น</summary>
+        public static Lin.Parts LaterState(Target t, string stamp, Ctx x) => new Lin.Parts(Ssh.Run(t, $"cd {Root}/{Stamp(stamp)} 2>/dev/null && [ -e later.sh ] || exit 0; echo @@state; if [ -e done ]; then cat state; rm -f wait; elif [ -e begun ]; then echo begun; else echo wait; fi; echo @@at; cat at 2>/dev/null; echo @@why; cat why 2>/dev/null; echo @@info; cat info 2>/dev/null; echo @@add; cat added 2>/dev/null; echo @@miss; awk '/^@@/{{s=($0==\"@@miss\");next}} s' plan.txt 2>/dev/null; true", x, 60, true));
         public static void LaterStop(Target t, string stamp, Ctx x)
         {
             string d = $"{Root}/{Stamp(stamp)}", u = "ittb-later-" + stamp; if (Ssh.Run(t, $"cd {d} 2>/dev/null || exit 0; touch cancel; sleep 1; if [ -e begun ]; then rm -f cancel; echo busy; exit 0; fi; systemctl disable -q --now {u}.timer; rm -f /etc/systemd/system/{u}.timer /etc/systemd/system/{u}.service; systemctl daemon-reload; cd /; rm -rf {d}", x, 60, true).Contains("busy")) throw new UserError("งานนี้เริ่มทำไปแล้ว ยกเลิกไม่ได้ กดตรวจสอบผลเพื่อดูผล");

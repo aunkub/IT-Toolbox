@@ -24,7 +24,12 @@ static class Check
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true }); var x = new Ctx(); if (a.Length > 2) _want = a[2];
         var t = new Target { Host = a[0], User = a[1], Pass = Environment.GetEnvironmentVariable("PW"), Linux = true }; string Sh(string c) => Ssh.Run(t, c, x).Trim(); double Num(string c) => Lin.N(Sh(c)); DataTable Inv(string n) => Sys.Inventory.First(i => i.name == n).get(t);
 
-        T("refuse unknown host key", () => { Ssh.Confirm = null; try { Ssh.Run(t, "true"); } catch (OperationCanceledException) { return "stopped"; } throw new Exception("connected without asking"); });
+        T("refuse unknown host key", () => { Ssh.Confirm = null; try { Ssh.Run(t, "true"); } catch (OperationCanceledException)
+            {
+                var r = typeof(Pages).GetMethod("Collect", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, new object[] { new System.Collections.Generic.List<string> { t.Host }, t, false, false, 0, x }); var e = (System.Collections.Generic.Dictionary<string, string>)r.GetType().GetField("Item3").GetValue(r);
+                if (e.Count != 1 || !e.Values.First().Contains("ลายนิ้วมือ")) throw new Exception("map: " + string.Join(", ", e.Values)); return "stopped, and the map goes on without it";
+            }
+            throw new Exception("connected without asking"); });
         string print = ""; Ssh.Confirm = (h, f) => { print = f; return true; };
         T("connect with sudo", () => { Eq(Sh("id -u"), "0", "uid"); Eq(print, Sh("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2; true").Split('\n')[0] is var ed && ed == print ? ed : Sh("for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f | cut -d' ' -f2; done").Split('\n').FirstOrDefault(k => k == print), "fingerprint"); return print; });
         T("password never reaches a command", () => { Eq(Sh("timeout 1 cat; echo end"), "end", "stdin"); return "stdin is empty"; });
@@ -150,7 +155,7 @@ static class Check
         T("schedule: update of a package, and one that fails", () =>
         {
             var plan = LinUpdates.Prepare(t, new[] { "ittb-demo" }, x); Later.Update(t, null, plan, In(-1, 1, true), x); Sh("touch /run/reboot-required"); var l = Later.All().First(i => i.Host == t.Host && !i.Over); Sh($"systemctl start ittb-later-{l.Stamp}.service"); l.Fetch(t, x); Eq(Sh("ls /run/systemd/shutdown/scheduled; shutdown -c; rm /run/reboot-required; true"), "/run/systemd/shutdown/scheduled", "restart is waiting"); Eq(l.State, Audit.Ok, l.Text); if (!l.Text.Contains("รีสตาร์ตเครื่องให้แล้ว")) throw new Exception(l.Text); Eq(Has("ittb-demo"), "2.0", "updated"); LinUpdates.Rollback(t, l.Stamp, x); Eq(Has("ittb-demo"), "1.0", "back");
-            plan = LinUpdates.Prepare(t, new[] { "ittb-demo" }, x); Later.Update(t, null, plan, In(-1, 1), x); l = Later.All().First(i => i.Host == t.Host && !i.Over); Sh($"sed -i 's/^sh prep.sh.*/&; echo false > cmd/' /var/lib/ittoolbox/{l.Stamp}/later.sh; systemctl start ittb-later-{l.Stamp}.service"); l.Fetch(t, x); Eq(l.State, Audit.Fail, "state"); return l.Text.Replace("\n", " / ");
+            plan = LinUpdates.Prepare(t, new[] { "ittb-demo" }, x); Later.Update(t, null, plan, In(-1, 1), x); l = Later.All().First(i => i.Host == t.Host && !i.Over); Sh($"sed -i 's/^sh prep.sh.*/&; echo false > cmd/' /var/lib/ittoolbox/{l.Stamp}/later.sh; systemctl start ittb-later-{l.Stamp}.service; for i in 1 2 3 4 5 6; do mkdir -p /var/lib/ittoolbox/2099010$i-000000; done"); LinUpdates.Prepare(t, new[] { "ittb-demo" }, x); l.Fetch(t, x); Eq(Sh($"ls /var/lib/ittoolbox/{l.Stamp}/wait 2>/dev/null; rm -rf /var/lib/ittoolbox/2099*"), "", "read once, may be pruned"); Eq(l.State, Audit.Fail, "state"); return l.Text.Replace("\n", " / ");
         });
         _part = "manage"; if (_want == "manage") Ssh.Confirm = (h, f) => true;
         void No(string p, string why) => Fails(() => LinManage.Delete(t, p, x), why); bool There(string p) => Sh($"[ -e {Ssh.Arg(p)} ] || [ -L {Ssh.Arg(p)} ] && echo y || echo n") == "y";
