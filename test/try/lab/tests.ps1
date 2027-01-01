@@ -21,7 +21,8 @@ T 'machine lost while reading' {
 }
 T 'event log' { $more = $false; $ev = [ITToolbox.EventReader]::Read($t, 'System', [NullString]::Value, 24, $true, $x, [ref]$more); "$($ev.Count) events, $([ITToolbox.Logs]::Analyze($ev).Rows.Count) groups" }
 T 'connections' { "$([ITToolbox.Net]::TcpRows($t).Count) rows; drivers $(@([ITToolbox.Updates]::Drivers($t)).Count)" }
-T 'account without admin rights is told so' { $a = Fails 'สิทธิ์' { [ITToolbox.Sys]::GetHealth((At 'LAB-PC' 'LAB\labuser' $pw)) }; $o = At 'LAB-PC' 'LAB\labuser' $pw; $b = try { $o.ConnectShare(); "share open: $([IO.Directory]::Exists($o.Root))" } catch { Why $_ }; $t.ConnectShare(); "$a / $b" }
+T 'account without admin rights is told so' { $a = Fails 'สิทธิ์' { [ITToolbox.Sys]::GetHealth((At 'LAB-PC' 'LAB\labuser' $pw)) }; $o = At 'LAB-PC' 'LAB\labuser' $pw; $b = try { $o.ConnectShare(); "share open: $([IO.Directory]::Exists($o.Root))" } catch { Why $_ }; "$a / $b" }
+$t = At 'LAB-PC' 'LAB\labadmin' $pw # หลังใช้บัญชีอื่น โปรแกรมให้ใส่บัญชีให้ชัดเจน
 T 'a wrong password counts once in the domain for 6 machines' {
   $on = [ITToolbox.Target[]]@('LAB-PC', '10.77.0.2', '10.77.0.91', '10.77.0.92', '10.77.0.93', '10.77.0.94' | ForEach-Object { At $_ 'LAB\labwrong' 'nope' }); $r = [ITToolbox.Installer]::All($on, $(1..6 | ForEach-Object -Begin { $c = New-Object 'Collections.Generic.List[ITToolbox.Installer+Check]' } -Process { $c.Add((New-Object 'ITToolbox.Installer+Check')) } -End { , $c }), (New-Object ITToolbox.Package), 0, $x)
   $n = (Get-ADUser labwrong -Properties badPwdCount).badPwdCount; if ($n -ne 1) { throw "$n attempts; $($r[0].Item2.Message)" }; if (@($r | Where-Object { $_.Item2.Message -like '*1326*' }).Count -ne 6) { throw "$($r | ForEach-Object { $_.Item2.Message })" }; $r[0].Item2.Message
