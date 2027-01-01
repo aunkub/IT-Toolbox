@@ -35,6 +35,8 @@ T 'monthly task runs in every month' {
   }; 'days 15, 28, 29, 30, 31'
 }
 
+T 'a cancelled tool lets go of its file' { $f = "$env:TEMP\ittb-held.bin"; Set-Content $f 1; $c = New-Object Threading.CancellationTokenSource; $y = New-Object ITToolbox.Ctx; $y.Ct = $c.Token; $c.CancelAfter(15000); $said = ''
+  try { $null = [ITToolbox.Updates].GetMethod('Tool', [Reflection.BindingFlags]'NonPublic,Static').Invoke($null, [object[]]@('WindowsPowerShell\v1.0\powershell.exe', "-NoProfile -Command `"`$h=[IO.File]::Open('$f','Open','Read','None'); Set-Content '$f.on' 1; Start-Sleep 60`"", $y)) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $said = $e.GetType().Name }; [IO.File]::Delete($f); if (!(Test-Path "$f.on")) { throw 'the tool never held the file' }; Remove-Item "$f.on"; if ($said -ne 'OperationCanceledException') { throw "said $said" } }
 T 'this machine does not sleep while a job runs' { $in = [ITToolbox.Util]::Awake([Func[string]]{ (powercfg /requests | Out-String) }); $out = powercfg /requests | Out-String; $me = [Diagnostics.Process]::GetCurrentProcess().MainModule.ModuleName; if ($in -notlike "*$me*") { throw "not asked: $in" }; if ($out -like "*$me*") { throw "still asked: $out" } }
 T 'events that cannot be read are skipped and counted' {
   $f = "$env:TEMP\ittb.evtx"; 1..3 | ForEach-Object { eventcreate /L Application /T ERROR /SO ittbtest /ID $_ /D "test $_" | Out-Null }; wevtutil epl Application $f "/q:*[System[Provider[@Name='ittbtest']]]" /ow:true; $more = $false

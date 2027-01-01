@@ -177,11 +177,11 @@ namespace ITToolbox
         /// <summary>รันโปรแกรมของระบบแบบไม่มีหน้าต่าง คืนรหัสผลและข้อความ (UTF-8)</summary>
         internal static (int code, List<string> lines) Tool(string exe, string args, Ctx x)
         {
-            var lines = new List<string>(); using (var p = new Process { StartInfo = new ProcessStartInfo(exe.Contains("\\") ? exe : Path.Combine(Environment.SystemDirectory, exe), args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 } })
+            var lines = new List<string>(); using (var p = new Process { StartInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 } })
             {
                 DataReceivedEventHandler add = (o, e) => { if (e.Data != null) lock (lines) lines.Add(e.Data); }; p.OutputDataReceived += add; p.ErrorDataReceived += add;
                 try { p.Start(); } catch (System.ComponentModel.Win32Exception e) { throw new UserError($"เปิด {Path.GetFileName(exe)} ไม่ได้: {e.Message}"); }
-                p.BeginOutputReadLine(); p.BeginErrorReadLine(); while (!p.WaitForExit(200)) if (x.Ct.IsCancellationRequested) { try { p.Kill(); } catch (InvalidOperationException) { } x.Check(); }
+                p.BeginOutputReadLine(); p.BeginErrorReadLine(); while (!p.WaitForExit(200)) if (x.Ct.IsCancellationRequested) { try { p.Kill(); } catch (Exception e) when (e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { } p.WaitForExit(5000); x.Check(); } // รอให้ปล่อยไฟล์ก่อน ผู้เรียกจึงลบไฟล์ชั่วคราวได้
                 p.WaitForExit(); return (p.ExitCode, lines);
             }
         }
