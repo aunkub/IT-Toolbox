@@ -3,11 +3,24 @@ function Say($s) { Add-Content C:\OEM\log.txt "TRY $((Get-Date).ToString('HH:mm:
 function Ver { $v = Get-ItemProperty $k; "$($v.ProductName) $($v.CurrentBuildNumber).$($v.UBR) $($v.InstallationType) NET=$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Release) free=$([math]::Round((Get-PSDrive C).Free/1GB,1))GB pending=$(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')" }
 function Why($e) { $e = $e.Exception; while ($e.InnerException) { $e = $e.InnerException }; "$($e.GetType().Name): $($e.Message -replace '\s+', ' ')" }
 function Next($n) { Set-Content C:\OEM\phase.txt $n; Say "restarting for phase $n"; Restart-Computer -Force; exit }
-$ph = if (Test-Path C:\OEM\phase.txt) { [int](Get-Content C:\OEM\phase.txt) } else { 0 }; if ($ph) { Start-Sleep 60 }; Say "phase $ph $(Ver) $((Get-ItemProperty $k).DisplayVersion) $((Get-ItemProperty $k).EditionID)"
+$way = (Get-Content C:\OEM\way.txt).Trim()
+$ph = if (Test-Path C:\OEM\phase.txt) { [int](Get-Content C:\OEM\phase.txt) } else { 0 }; if ($ph) { Start-Sleep 60 }; Say "way $way phase $ph $(Ver) $((Get-ItemProperty $k).DisplayVersion) $((Get-ItemProperty $k).EditionID)"
 try {
-  $null = [Reflection.Assembly]::LoadFrom('C:\OEM\ITToolbox.exe'); $U = [ITToolbox.Updates]; $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $b = (Get-ItemProperty $k).CurrentBuildNumber
+  $null = [Reflection.Assembly]::LoadFrom('C:\OEM\ITToolbox.exe'); $U = [ITToolbox.Updates]; $St = [ITToolbox.Store]; $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $b = (Get-ItemProperty $k).CurrentBuildNumber
   function Hist { $U::History($me, $x).Rows | ForEach-Object { Say "  history $($_['ช่องทาง']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง']) | $($_['ผล']) | undo $($_['ย้อนกลับได้']) | $($_['_undo'])" } }
   function Put($l) { $t = Get-Date; $r = $U::Install($me, $l, $x); $r.Rows | ForEach-Object { Say "install: $($_['ผล']) | $($_['รายการ']) | $($_['รายละเอียดผล'] -replace '\s+', ' ')" }; Say "took $([math]::Round(((Get-Date)-$t).TotalMinutes,1)) min $(Ver)" }
+  function Diag {
+    'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings', 'HKLM:\SYSTEM\Setup\LabConfig', 'HKLM:\SYSTEM\Setup\MoSetup' | Where-Object { Test-Path $_ } | ForEach-Object { $v = Get-ItemProperty $_; Say "  reg $_ $(($v.PSObject.Properties | Where-Object Name -notlike 'PS*' | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')" }
+    Say "  secure boot $(try { Confirm-SecureBootUEFI } catch { 'no' }) tpm $((Get-Tpm).TpmReady)"; Get-Service wuauserv, UsoSvc, BITS, WaaSMedicSvc | ForEach-Object { Say "  service $($_.Name) $($_.Status) $($_.StartType)" }
+    try { $q = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); foreach ($c in 'IsInstalled=0', "IsInstalled=0 and DeploymentAction='OptionalInstallation'") { Say "  ask [$c] $((@($q.Search($c).Updates) | ForEach-Object { $_.Title }) -join ' ; ')" } } catch { Say "  ask: $(Why $_)" }
+  }
+  if ($ph -eq 0) { # รายเดือนก่อน: 26H2 ต้องมี KB5124010 ขึ้นไป
+    Diag; $m = $St::Look($me); $St::Spare = 1; Say $St::Use('C:\store', $true, $x); $all = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)) | Where-Object Kind -eq $St::Os; foreach ($s in $all) { Say "$($s.Label): $($St::Fetch($s, $x))" }; $t = Get-Date
+    if ($way -eq 'dism') { Get-ChildItem C:\store -Recurse -Filter *.msu | Group-Object DirectoryName | ForEach-Object { $null = New-Item C:\p -ItemType Directory -Force; $_.Group | Move-Item -Destination C:\p; $f = Get-ChildItem C:\p | Sort-Object Length -Descending | Select-Object -First 1; Say "dism $($f.Name) of $((Get-ChildItem C:\p).Name -join ' ')"; $o = dism.exe /online /add-package "/packagepath:$($f.FullName)" /norestart /quiet; Say "dism $LASTEXITCODE $($o -join ' ')" } }
+    else { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $St::List($St::Root, $x) | ForEach-Object { $l.Add($_) }; $c = $St::Plan($me, $l, (New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'), $x); Say "plan: now $($c.Now) | needs $($c.After)"; Say "install: $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", ' ; ')" }
+    Say "took $([math]::Round(((Get-Date)-$t).TotalMinutes,1)) min $(Ver)"; Next 1
+  }
+  if ($way -ne 'up') { Say "$(if ($b -ge 26100 -and (Get-ItemProperty $k).UBR -gt 9000) { 'ok    started with the new build' } else { 'FAIL old build' })"; throw 'end' }
   if (Test-Path C:\OEM\asked) { # รีสตาร์ตหลังข้ามรุ่น
     $e = [Environment]::GetEnvironmentVariable('undone', 'Machine')
     if ($e) { Say "$(if ($b -eq 26200) { 'ok    back to 25H2' } else { 'FAIL still' }) $(Ver)"; Hist; throw 'end' }
@@ -20,7 +33,7 @@ try {
   $f = $U::Find($me, $x); $f.Item1 | ForEach-Object { Say "offer: $($_.Kind) | $($_.Need) | $($_.Name) | $($_.From) -> $($_.To) | $($_.SizeMb) MB | restart $($_.Reboot)" }; Say "note: $($f.Item2 -replace '\s+', ' ')"
   $new = [Collections.Generic.List[ITToolbox.Upd]]@($f.Item1 | Where-Object { $_.Feature }); $rest = [Collections.Generic.List[ITToolbox.Upd]]@($f.Item1 | Where-Object { !$_.Feature -and $_.Via -eq 'wu' -and $_.Name -match 'Cumulative Update for Windows|Security Update|\(2[56]\d\d\d\.' })
   if ($new.Count) { Put $new; Set-Content C:\OEM\asked 1; Next ($ph + 1) }
-  if ($ph -ge 5) { throw 'FAIL 26H2 was never offered' }
+  if ($ph -ge 3) { Diag }; if ($ph -ge 5) { throw 'FAIL 26H2 was never offered' }
   if ($rest.Count) { Put $rest; Next ($ph + 1) }
   $w = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; $null = New-Item $w -Force; Set-ItemProperty $w TargetReleaseVersion 1 -Type DWord; Set-ItemProperty $w ProductVersion 'Windows 11'; Set-ItemProperty $w TargetReleaseVersionInfo '26H2'; Say 'not offered: policy set to target 26H2'; Next ($ph + 1)
 } catch { Say "$(if ("$_" -eq 'end') { 'done' } else { "STOP $(Why $_) $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')" })" }

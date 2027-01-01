@@ -3,10 +3,13 @@ on: { push: { branches: [try-160] } }
 permissions: { contents: read }
 jobs:
   up:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    strategy: { fail-fast: false, matrix: { include: [{ v: "11", way: up }, { v: "11", way: up }, { v: 11l, way: store }, { v: 11l, way: dism }] } }
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
       - run: dotnet build src -c Release -v q && cp src/bin/Release/net472/ITToolbox.exe test/try/oem/ && ls test/try/oem
-      - run: bash test/try/vm.sh 11
+      - run: bash test/try/vm.sh ${{ matrix.v }} ${{ matrix.way }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ strategy.job-index }}", path: out }
