@@ -65,12 +65,18 @@ namespace ITToolbox
         /// <summary>เปลี่ยนที่เก็บ; move = ย้ายไฟล์เดิมตามไป ทีละรายการ: คัดลอก ตรวจ แล้วจึงลบต้นทาง</summary>
         public static string Use(string path, bool move, Ctx x)
         {
-            path = Check(path); int n = 0; if (move) foreach (var s in List(Root, x))
+            path = Check(path); int n = 0; if (move && !Same(Root, path)) foreach (var s in List(Root, x))
                 {
                     var to = Path.Combine(path, s.Dir.Substring(Root.TrimEnd('\\').Length + 1)); if (!File.Exists(Path.Combine(to, Info))) { Room(path, s.Files.Sum(f => f.Size)); Fresh(path, to, tmp => { foreach (var f in s.Files) using (var i = new Watched(Path.Combine(s.Dir, f.Name), x)) Save(i, Path.Combine(tmp, f.Name), f.Sha, $"ย้าย {s.Kb}", f.Size, x); Write(tmp, s); }); }
                     Drop(s); n++;
                 }
             Set(0, path); return n == 0 ? "ใช้ที่เก็บนี้แล้ว" : $"ใช้ที่เก็บนี้แล้ว และย้ายไฟล์เดิมมา {n} รายการ";
+        }
+        /// <summary>D:\คลัง กับ \\เครื่อง\คลัง อาจเป็นโฟลเดอร์เดียวกัน: ถ้าย้ายจะเห็นว่าปลายทางมีแล้ว และลบไฟล์ชุดเดียวที่มีอยู่</summary>
+        public static bool Same(string a, string b)
+        {
+            if (a == "" || a.Equals(b, StringComparison.OrdinalIgnoreCase)) return true; var f = ".ittb-" + Guid.NewGuid().ToString("N");
+            try { try { File.WriteAllText(Path.Combine(a, f), "x"); return File.Exists(Path.Combine(b, f)); } finally { File.Delete(Path.Combine(a, f)); } } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new UserError($"ย้ายจาก {a} ไม่ได้: {e.Message.Trim()}\nเปลี่ยนที่เก็บโดยเลือก \"ไม่ย้าย\" ได้"); }
         }
         static void Room(string root, long need) { long free = Util.Free(root); if (free - need < Spare * Util.GB) throw new UserError($"พื้นที่ของคลังไม่พอ: ต้องใช้ {Util.Size(need)} และเว้นไว้ {Spare} GB แต่เหลือ {Util.Size(free)}\nลบอัปเดตที่มีตัวใหม่กว่า หรือเปลี่ยนที่เก็บ"); }
 
@@ -104,8 +110,10 @@ namespace ITToolbox
             return r.OrderBy(s => Array.IndexOf(Wins, s.Win)).ThenBy(s => s.Arch).ThenBy(s => s.Kind).ThenByDescending(Age).ToList();
         }
         static (string, int, DateTime) Age(Stock s) => (s.Month, s.Rev, s.Date);
+        /// <summary>ไฟล์ที่นำเข้าเองไม่รู้เดือนที่ออก จึงเทียบ build ถ้ารู้ทั้งคู่ ไม่อย่างนั้นใช้เลข KB ซึ่ง Microsoft ออกเพิ่มขึ้นเรื่อย ๆ</summary>
+        static int Order(Stock a, Stock b) => a.Rev > 0 && b.Rev > 0 ? a.Rev.CompareTo(b.Rev) : a.Month != "" && b.Month != "" ? Age(a).CompareTo(Age(b)) : long.Parse(a.Kb.Substring(2)).CompareTo(long.Parse(b.Kb.Substring(2)));
         /// <summary>ตัวล่าสุดของรุ่น สถาปัตยกรรม และชนิดเดียวกัน</summary>
-        public static bool Latest(Stock s, List<Stock> all) => !all.Any(o => o != s && o.Win == s.Win && o.Arch == s.Arch && o.Kind == s.Kind && Age(o).CompareTo(Age(s)) > 0);
+        public static bool Latest(Stock s, List<Stock> all) => !all.Any(o => o != s && o.Win == s.Win && o.Arch == s.Arch && o.Kind == s.Kind && Order(o, s) > 0);
         public static DataTable Table(List<Stock> all)
         {
             var t = Util.Tab("เลือก:b", "รุ่น Windows", "ชนิด", "KB", "build", "ขนาด (MB):n", "ออกเมื่อ", "สถานะ", "รายการ", "_i:i");

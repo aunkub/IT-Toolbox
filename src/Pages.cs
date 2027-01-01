@@ -447,13 +447,14 @@ namespace ITToolbox
             void Keep() => Shell.Try(() =>
             {
                 if (!int.TryParse(spare.Text.Trim(), out var gb) || gb < 1 || gb > 10000) throw new UserError("พื้นที่ที่เว้นไว้ต้องเป็นตัวเลข 1 ถึง 10000 GB"); string to = at.Text, was = Store.Root;
-                s.Run("ตรวจที่เก็บ", x => (path: Store.Check(to), old: was == "" ? 0 : Count(was, x)), r =>
+                s.Run("ตรวจที่เก็บ", x => { var p = Store.Check(to); int old = was == "" ? 0 : Count(was, x); return (path: p, old, twin: old > 0 && Twin(was, p)); }, r =>
                 {
-                    Store.Spare = gb; bool same = r.path.Equals(was, StringComparison.OrdinalIgnoreCase), move = !same && r.old > 0 && Dlg.Ask($"ย้ายไฟล์เดิม {r.old} รายการตามไปด้วยไหม?", $"จาก {was}\nไป {r.path}\n\nคัดลอกและตรวจทีละรายการ แล้วจึงลบของเดิม ถ้าไม่ย้าย ไฟล์เดิมจะยังอยู่ที่เดิม", "ย้ายไปด้วย", "store", false, "ไม่ย้าย");
+                    Store.Spare = gb; bool same = r.path.Equals(was, StringComparison.OrdinalIgnoreCase), move = !same && r.old > 0 && !r.twin && Dlg.Ask($"ย้ายไฟล์เดิม {r.old} รายการตามไปด้วยไหม?", $"จาก {was}\nไป {r.path}\n\nคัดลอกและตรวจทีละรายการ แล้วจึงลบของเดิม ถ้าไม่ย้าย ไฟล์เดิมจะยังอยู่ที่เดิม", "ย้ายไปด้วย", "store", false, "ไม่ย้าย");
                     s.Run("เปลี่ยนที่เก็บ", x => Store.Use(r.path, move, x), m => { at.Text = Store.Root; Audit.Add("ตั้งที่เก็บอัปเดต", new Target(), $"{Store.Root} · เว้นว่าง {gb} GB", Audit.Ok, m); Dlg.Info("บันทึกแล้ว", $"{m}\n{Store.Root}", "store"); Load(); });
                 });
             });
             int Count(string root, Ctx x) { try { return Store.List(root, x).Count; } catch (UserError) { return 0; } } // ที่เก็บเดิมเข้าไม่ได้แล้ว ต้องยังเปลี่ยนไปที่ใหม่ได้
+            bool Twin(string a, string b) { try { return Store.Same(a, b); } catch (UserError) { return false; } } // ที่เก็บเดิมเขียนไม่ได้: ให้ Use แจ้งเมื่อเลือกย้าย
             void Need() { if (Store.Root == "") throw new UserError("เลือกที่เก็บไฟล์อัปเดตแล้วกด \"ใช้ที่เก็บนี้\" ก่อน"); }
             void Add() => Shell.Try(() =>
             {
