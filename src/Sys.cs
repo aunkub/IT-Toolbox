@@ -160,7 +160,7 @@ namespace ITToolbox
         /// <summary>กฎที่เปิดใช้อยู่ทั้งหมด ทั้งที่ตั้งในเครื่องและมาจาก Group Policy/MDM</summary>
         public static DataTable FirewallRules(Target t, List<Profile> profiles, Ctx x)
         {
-            if (t.Linux) return Lin.Firewall(t).rules;
+            if (t.Linux) return Lin.Firewall(t).rules; if (Wmi.Far(t)) return Wmi.Watch(t, () => FirewallRules(t, profiles, x));
             var r = Util.Tab("ชื่อกฎ", "ทิศทาง", "การทำงาน", "มีผลตอนนี้", "โปรโตคอล", "พอร์ต", "IP อีกฝั่ง", "โปรไฟล์", "โปรแกรม / Service", "ที่มา"); var reg = new Reg(t);
             var live = new HashSet<string>(profiles.Where(p => p.Active && p.State == "เปิด").Select(p => p.Name));
             var names = new Dictionary<string, string>(); // ชื่อกฎหลายกฎเก็บเป็นตำแหน่งในไฟล์ของเครื่องนั้น ซึ่งเครื่องนี้อาจไม่มี จึงถามชื่อจากเครื่องนั้น

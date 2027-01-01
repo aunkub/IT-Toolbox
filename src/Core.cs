@@ -153,11 +153,14 @@ namespace ITToolbox
             return new ManagementScope($@"\\{(t.IsLocal ? "." : t.Host)}\root\{ns}", o);
         }
 
+        [ThreadStatic] static bool _in;
+        /// <summary>เครื่องอื่นที่ยังไม่มีใครเฝ้า: งานที่อ่าน registry หลายร้อยค่าต้องเฝ้าทั้งงานครั้งเดียว ถ้าเฝ้าทีละค่าจะช้าลงหลายเท่า</summary>
+        public static bool Far(Target t) => !t.IsLocal && !_in;
         /// <summary>เครื่องที่หลุดกลางการอ่านทำให้ RPC รอนิ่งได้ราว 15 นาทีและยกเลิกไม่ได้ จึงถามพอร์ตเป็นระยะ ไม่ตอบ 3 ครั้งติดกันคือหลุด</summary>
         public static T Watch<T>(Target t, Func<T> read, int every = 15000)
         {
-            if (t.IsLocal) return read();
-            var k = Task.Run(read);
+            if (!Far(t)) return read();
+            var k = Task.Run(() => { _in = true; try { return read(); } finally { _in = false; } });
             for (int lost = 0; Task.WaitAny(new Task[] { k }, every) < 0;)
                 try { Groups.Reach(t, 135); lost = 0; } catch (Offline) { if (++lost == 3) throw new Offline($"{t.Label} ขาดการติดต่อระหว่างอ่านข้อมูล: เครื่องปิดไปหรือเครือข่ายหลุด ลองใหม่อีกครั้งเมื่อเครื่องกลับมา"); }
             return k.GetAwaiter().GetResult();

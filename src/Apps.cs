@@ -18,6 +18,7 @@ namespace ITToolbox
 
         public static List<App> List(Target t)
         {
+            if (Wmi.Far(t)) return Wmi.Watch(t, () => List(t));
             var list = new List<App>(); var reg = new Reg(t);
             foreach (var root in new[] { Unin, Unin32 })
                 foreach (var k in reg.Keys(root)) Add(list, root + "\\" + k, false, (key, n) => reg.Str(key, n), (key, n) => reg.Dword(key, n));

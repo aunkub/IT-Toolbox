@@ -191,6 +191,7 @@ namespace ITToolbox
         static string ClassName(string c) { switch ((c ?? "").ToUpperInvariant()) { case "DISPLAY": return "การ์ดจอ"; case "NET": return "เครือข่าย"; case "MEDIA": case "AUDIOENDPOINT": return "เสียง"; case "BLUETOOTH": return "Bluetooth"; case "HDC": case "SCSIADAPTER": return "ตัวควบคุมดิสก์"; case "DISKDRIVE": return "ดิสก์"; case "USB": case "USBDEVICE": return "USB"; case "PRINTER": return "เครื่องพิมพ์"; case "FIRMWARE": return "Firmware"; case "PROCESSOR": return "CPU"; case "MONITOR": return "จอภาพ"; case "HIDCLASS": case "KEYBOARD": case "MOUSE": return "คีย์บอร์ด/เมาส์"; case "CAMERA": case "IMAGE": return "กล้อง/สแกนเนอร์"; case "SYSTEM": return "เมนบอร์ด/ระบบ"; default: return c ?? ""; } }
         public static List<Drv> Drivers(Target t)
         {
+            if (Wmi.Far(t)) return Wmi.Watch(t, () => Drivers(t));
             // ไม่ใช้ Win32_PnPSignedDriver: WMI จำรายการเก่าไว้ หลังอัปเดตหรือย้อนไดรเวอร์จะยังเห็นเวอร์ชันเดิม
             var reg = new Reg(t); string Problem(int c) => c == 0 ? "" : c == 28 ? "ไม่มีไดรเวอร์" : c == 22 ? "ปิดใช้งาน" : c == 45 ? "ไม่ได้เชื่อมต่อ" : $"มีปัญหา (รหัส {c})";
             return Wmi.Q(t, "SELECT DeviceID,Name,PNPClass,ConfigManagerErrorCode,HardwareID FROM Win32_PnPEntity").Select(o =>

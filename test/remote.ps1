@@ -5,7 +5,7 @@ $null = [Reflection.Assembly]::LoadFrom('C:\w\ITToolbox.exe')
 $t = New-Object ITToolbox.Target; $t.Host = $Computer; $t.User = $User; $t.Pass = $env:PW; $x = New-Object ITToolbox.Ctx
 function T($n, [scriptblock]$do) { try { "ok    $n  $(& $do)" } catch { $script:bad++; $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "FAIL  $n  $($e.Message)" } }
 "local=$env:COMPUTERNAME remote=$Computer $([Threading.Thread]::CurrentThread.GetApartmentState())" # รันแบบ MTA เหมือนงานเบื้องหลังของโปรแกรม: WMI ที่ข้าม STA ช้ากว่าหลายเท่า
-foreach ($i in [ITToolbox.Sys]::Inventory) { T "inventory $($i.Item1)" { $c = [Diagnostics.Stopwatch]::StartNew(); "$($i.Item2.Invoke($t).Rows.Count) rows, $($c.ElapsedMilliseconds) ms" } }
+foreach ($i in [ITToolbox.Sys]::Inventory) { T "inventory $($i.Item1)" { $c = [Diagnostics.Stopwatch]::StartNew(); "$($i.Item2.Invoke($t).Rows.Count) rows, $($c.ElapsedMilliseconds) ms"; if ($c.Elapsed.TotalSeconds -gt 15) { throw "slow: $($c.ElapsedMilliseconds) ms" } } }
 T 'name differs from this machine' { $n = [ITToolbox.Sys]::Inventory[0].Item2.Invoke($t).Rows[0][1]; if ($n -eq $env:COMPUTERNAME) { throw 'read the wrong machine' }; $n }
 T 'connections' { "$([ITToolbox.Net]::TcpRows($t).Count) rows" }
 T 'used ports' { "$([ITToolbox.Net]::UsedPorts($t, $x).Rows.Count) rows" }
