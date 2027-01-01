@@ -32,9 +32,9 @@ T 'machine lost while reading: told soon, not after 15 minutes' {
   $o = New-Object ITToolbox.Target; $o.Host = '192.0.2.1'; $c = [Diagnostics.Stopwatch]::StartNew(); $s = & $try $o (New-Object Threading.ManualResetEvent $false); $n = [int]$c.Elapsed.TotalSeconds; if ($s -notlike 'Offline:*ขาดการติดต่อ*' -or $n -gt 30) { throw "$s $n s" }
   $c.Restart(); $a = & $try $t (New-Object Threading.CancellationTokenSource 3000).Token.WaitHandle; if ($a -ne $true -or $c.ElapsedMilliseconds -lt 2500) { throw "slow but alive: $a $($c.ElapsedMilliseconds) ms" }; "$s ($n s)" # เครื่องที่ช้าแต่ยังตอบต้องรอจนได้ผล
 }
-T 'watching for a lost machine does not slow the read' { # อ่านแบบเฝ้ากับไม่เฝ้าสลับกันในเครื่องเดียวกัน เพราะเครื่องทดสอบแต่ละรอบเร็วไม่เท่ากัน
+T 'registry is read on the fast kind of thread' { # แบบเฝ้า (STA) กับอ่านตรงใน thread นี้ (MTA) สลับกันในเครื่องเดียวกัน เพราะเครื่องทดสอบแต่ละรอบเร็วไม่เท่ากัน
   $f = [ITToolbox.Wmi].GetField('_in', 'NonPublic,Static'); $ms = @{ $true = 0; $false = 0 }; foreach ($in in $true, $false, $false, $true) { $f.SetValue($null, $in); $c = [Diagnostics.Stopwatch]::StartNew(); $null = [ITToolbox.Apps]::List($t); $ms[$in] += $c.ElapsedMilliseconds }; $f.SetValue($null, $false)
-  if ($ms[$false] -gt 1.5 * $ms[$true] + 2000) { throw "watched $($ms[$false]) ms, plain $($ms[$true]) ms" }; "watched $($ms[$false]) ms, plain $($ms[$true]) ms"
+  if ($ms[$false] -gt 0.6 * $ms[$true]) { throw "watched $($ms[$false]) ms, plain $($ms[$true]) ms" }; "watched $($ms[$false]) ms, plain $($ms[$true]) ms"
 }
 T 'wrong password stops at the first machine' { # เครื่องนี้อยู่นอกโดเมน จึงถามโดเมนไม่ได้: ต้องลองเครื่องเดียว ไม่ใช่ทุกเครื่อง
   $l = New-Object 'Collections.Generic.List[ITToolbox.Target]'; $d = New-Object ITToolbox.Target; $d.Host = '192.0.2.1'; $d.User = $User; $d.Pass = $env:PW; $l.Add($d); 1..5 | ForEach-Object { $l.Add($t) }; if ($m = $t.Refused($l)) { throw "right password: $m" }

@@ -141,7 +141,6 @@ namespace ITToolbox
 
     public static class Wmi
     {
-        static Wmi() { ThreadPool.GetMinThreads(out _, out int io); ThreadPool.SetMinThreads(256, Math.Max(io, 64)); } // Watch ใช้ 2 thread ต่อเครื่อง ตรวจหลายเครื่องพร้อมกันต้องไม่รอ thread
         public static ManagementScope Scope(Target t, string ns)
         {
             var o = new ConnectionOptions { Impersonation = ImpersonationLevel.Impersonate, Timeout = TimeSpan.FromSeconds(20) };
@@ -154,16 +153,19 @@ namespace ITToolbox
         }
 
         [ThreadStatic] static bool _in;
-        /// <summary>เครื่องอื่นที่ยังไม่มีใครเฝ้า: งานที่อ่าน registry หลายร้อยค่าต้องเฝ้าทั้งงานครั้งเดียว ถ้าเฝ้าทีละค่าจะช้าลงหลายเท่า</summary>
+        /// <summary>เครื่องอื่นที่ยังไม่มีใครเฝ้า: งานที่อ่าน registry หลายร้อยค่าต้องเฝ้าทั้งงานครั้งเดียว ทุกค่าจึงอยู่ใน thread เดียว</summary>
         public static bool Far(Target t) => !t.IsLocal && !_in;
-        /// <summary>เครื่องที่หลุดกลางการอ่านทำให้ RPC รอนิ่งได้ราว 15 นาทีและยกเลิกไม่ได้ จึงถามพอร์ตเป็นระยะ ไม่ตอบ 3 ครั้งติดกันคือหลุด</summary>
+        /// <summary>เครื่องที่หลุดกลางการอ่านทำให้ RPC รอนิ่งได้ราว 15 นาทีและยกเลิกไม่ได้ จึงถามพอร์ตเป็นระยะ ไม่ตอบ 3 ครั้งติดกันคือหลุด
+        /// ใช้ thread แบบ STA เพราะวัดแล้วอ่าน registry ผ่าน WMI เร็วกว่า MTA (thread ของ Task) ราว 6 เท่า: 76 โปรแกรม 4.7 กับ 27 วินาที</summary>
         public static T Watch<T>(Target t, Func<T> read, int every = 15000)
         {
             if (!Far(t)) return read();
-            var k = Task.Run(() => { _in = true; try { return read(); } finally { _in = false; } });
-            for (int lost = 0; Task.WaitAny(new Task[] { k }, every) < 0;)
+            var k = new TaskCompletionSource<T>();
+            var h = new Thread(() => { _in = true; try { k.SetResult(read()); } catch (Exception e) { k.SetException(e); } }) { IsBackground = true };
+            h.SetApartmentState(ApartmentState.STA); h.Start();
+            for (int lost = 0; Task.WaitAny(new Task[] { k.Task }, every) < 0;)
                 try { Groups.Reach(t, 135); lost = 0; } catch (Offline) { if (++lost == 3) throw new Offline($"{t.Label} ขาดการติดต่อระหว่างอ่านข้อมูล: เครื่องปิดไปหรือเครือข่ายหลุด ลองใหม่อีกครั้งเมื่อเครื่องกลับมา"); }
-            return k.GetAwaiter().GetResult();
+            return k.Task.GetAwaiter().GetResult();
         }
 
         public static List<ManagementObject> Q(Target t, string wql, string ns = "cimv2")
