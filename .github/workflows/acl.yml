@@ -1,12 +1,12 @@
-name: acl
-on: push
+name: try-acl
+on: { push: { branches: [try-acl] } }
 permissions: { contents: read }
 jobs:
-  acl:
-    runs-on: windows-2022
+  arm:
+    runs-on: windows-11-arm
     defaults: { run: { shell: powershell } }
     steps:
-      - uses: actions/checkout@v4
       - run: |
-          $k = 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full'; (Get-Acl $k).Access | Format-Table IdentityReference, RegistryRights; .\rel.ps1; $was = (Get-ItemProperty $k).Release
-          reg add 'HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release /t REG_DWORD /d 394802 /f; (Get-ItemProperty $k).Release; Set-ItemProperty $k Release $was; (Get-ItemProperty $k).Release
+          Set-Content $env:TEMP\x.ps1 'exit 3'; $f = "$env:TEMP\x.ps1"
+          cmd /c start /b /wait /machine amd64 powershell -NoProfile -ExecutionPolicy Bypass -File $f; "old way: $LASTEXITCODE"
+          cmd /v /c "start /b /wait /machine amd64 powershell -NoProfile -ExecutionPolicy Bypass -File `"$f`" & exit !errorlevel!"; "new way: $LASTEXITCODE"; exit 0
