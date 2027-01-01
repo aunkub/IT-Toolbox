@@ -3,10 +3,10 @@ on: { push: { branches: [try-160] } }
 permissions: { contents: read }
 jobs:
   lab:
-    strategy: { fail-fast: false, matrix: { pc: ["11", "11l"] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
     runs-on: ubuntu-latest
     timeout-minutes: 300
-    env: { PC: "${{ matrix.pc }}" }
+    env: { PC: "11" }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q >/dev/null; sudo apt-get install -yq nsis >/dev/null; dotnet build src -c Release -v q && mkdir -p dist && makensis -V2 installer/setup.nsi
