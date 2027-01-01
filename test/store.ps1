@@ -59,7 +59,7 @@ T 'bring in files' {
   $l = @($s.Files | ForEach-Object { Copy-Item "$($s.Dir)\$($_.Name)" C:\; "C:\$($_.Name)" }); $St::Drop($s); Fails 'เลือกรุ่น Windows เอง' { $St::Import($l, '', $x) }; $m = $St::Import($l, 'Windows Server 2019', $x); $n = @($St::List($St::Root, $x)); if ($n[0].Kind -ne $St::Net -or $n[0].Files.Count -ne 2) { throw "$($n[0].Kind) $($n[0].Files.Count)" }
   Set-Content C:\windows10.0-kb9999999-x64_a.msu 'not an update'; Fails 'ลายเซ็น' { $St::Import(@('C:\windows10.0-kb9999999-x64_a.msu'), 'Windows Server 2019', $x) }; Fails 'ใช้ได้เฉพาะไฟล์' { $St::Import(@('C:\keep.msu'), '', $x) }; $m
 }
-T 'other Windows versions are left alone' { $all = $St::List($St::Root, $x); $d = New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'; Fails 'คลังยังไม่มีอัปเดตของ' { $St::Plan($me, $all, $d, $x) } }
+T 'other Windows versions are left alone' { if ([Environment]::OSVersion.Version.Build -eq 17763) { return 'the stored update is for this machine: not asked' }; $all = $St::List($St::Root, $x); $d = New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'; Fails 'คลังยังไม่มีอัปเดตของ' { $St::Plan($me, $all, $d, $x) } }
 $m = $St::Look($me); "this machine: $($m.Win) $($m.Arch) $($m.Build).$($m.Rev) .NET $($m.Net) pending $($m.Pending) $($m.Packs -join ' ')"
 T 'install on this machine' {
   $r = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)); $r | Where-Object { $big -or $_.Kind -ne $St::Os } | ForEach-Object { "`n      $($_.Label): $($St::Fetch($_, $x))" }
