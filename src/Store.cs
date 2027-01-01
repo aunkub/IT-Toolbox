@@ -177,13 +177,30 @@ namespace ITToolbox
             string Of(string n, string what) => Regex.Match(html, $@"downloadInformation\[0\]\.files\[{n}\]\.{what} = '([^']*)'").Groups[1].Value;
             return Regex.Matches(html, @"downloadInformation\[0\]\.files\[(\d+)\]\.url = '([^']*)'").Cast<Match>().Select(m => (m.Groups[2].Value, Of(m.Groups[1].Value, "sha256") is var h && h != "" ? h : Of(m.Groups[1].Value, "digest"))).Where(f => IsName(f.Item1.Split('/').Last())).ToList();
         }
-        /// <summary>คัดลอกพร้อมคำนวณ SHA-256 (base64 แบบที่ Microsoft ใช้) แล้วเทียบ; คืน SHA-256; sha ที่ยาว 28 ตัวคือ SHA-1</summary>
-        static string Save(Stream from, string to, string sha, string what, long size, Ctx x)
+        /// <summary>เนื้อไฟล์ตั้งแต่ไบต์ที่ at; ต่อไม่ติดจะผิดพลาดตอนอ่าน ผู้เรียกจึงนับและลองใหม่ที่เดียว</summary>
+        static Stream More(string url, long at)
+        {
+            var q = Ask(url); q.AddRange(at); try { var a = q.GetResponse(); if (a.Headers["Content-Range"]?.StartsWith($"bytes {at}-") == true) return a.GetResponseStream(); a.Dispose(); return new Cut("เซิร์ฟเวอร์ไม่ให้ต่อจากเดิม"); } catch (WebException e) { e.Response?.Dispose(); return new Cut(e.Message); }
+        }
+        class Cut : MemoryStream { readonly string _why; public Cut(string why) { _why = why; } public override int Read(byte[] b, int at, int n) => throw new IOException(_why); }
+        /// <summary>คัดลอกพร้อมคำนวณ SHA-256 (base64 แบบที่ Microsoft ใช้) แล้วเทียบ; more = เปิดต่อจากไบต์ที่ระบุเมื่อขาดกลางทาง; คืน SHA-256; sha ที่ยาว 28 ตัวคือ SHA-1</summary>
+        static string Save(Stream from, string to, string sha, string what, long size, Ctx x, Func<long, Stream> more = null)
         {
             using (var h = SHA256.Create()) using (var h1 = SHA1.Create()) using (var o = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                var b = new byte[1 << 20]; long done = 0; for (int n; (n = from.Read(b, 0, b.Length)) > 0;) { x.Check(); o.Write(b, 0, n); h.TransformBlock(b, 0, n, null, 0); h1.TransformBlock(b, 0, n, null, 0); done += n; x.Say($"{what} · {Util.Size(done)}" + (size > 0 ? $" จาก {Util.Size(size)}" : "")); }
-                h.TransformFinalBlock(b, 0, 0); h1.TransformFinalBlock(b, 0, 0); o.Flush(true); var got = Convert.ToBase64String(h.Hash); if (sha != "" && sha != (sha.Length == 28 ? Convert.ToBase64String(h1.Hash) : got)) throw new UserError($"{Path.GetFileName(to)} ไม่ตรงกับต้นฉบับ อาจเสียระหว่างทาง ลองใหม่อีกครั้ง"); return got;
+                var b = new byte[1 << 20]; long done = 0; int bad = 0;
+                int Next()
+                {
+                    while (true)
+                        try { int n = from.Read(b, 0, b.Length); if (n == 0 && done < size && more != null) throw new IOException("ได้ไฟล์ไม่ครบ"); bad = 0; return n; }
+                        catch (Exception e) when (more != null && (e is IOException || e is WebException))
+                        {
+                            from.Dispose(); if (++bad > 10) throw new UserError("การดาวน์โหลดขาดกลางทาง ลองใหม่อีกครั้ง\n" + e.Message.Trim());
+                            x.Say($"{what} · การเชื่อมต่อขาด จะต่อจาก {Util.Size(done)} (ครั้งที่ {bad} จาก 10)"); if (x.Ct.WaitHandle.WaitOne(bad * 3000)) x.Check(); from = more(done);
+                        }
+                }
+                for (int n; (n = Next()) > 0;) { x.Check(); o.Write(b, 0, n); h.TransformBlock(b, 0, n, null, 0); h1.TransformBlock(b, 0, n, null, 0); done += n; x.Say($"{what} · {Util.Size(done)}" + (size > 0 ? $" จาก {Util.Size(size)}" : "")); }
+                h.TransformFinalBlock(b, 0, 0); h1.TransformFinalBlock(b, 0, 0); from.Dispose(); o.Flush(true); var got = Convert.ToBase64String(h.Hash); if (sha != "" && sha != (sha.Length == 28 ? Convert.ToBase64String(h1.Hash) : got)) throw new UserError($"{Path.GetFileName(to)} ไม่ตรงกับต้นฉบับ อาจเสียระหว่างทาง ลองใหม่อีกครั้ง"); return got;
             }
         }
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool CreateHardLink(string to, string from, IntPtr zero);
@@ -193,15 +210,14 @@ namespace ITToolbox
             var root = Check(Root); var to = Path.Combine(root, $"{s.Win} {s.Arch}", s.Kb); if (File.Exists(Path.Combine(to, Info))) return "มีในคลังแล้ว"; var links = Links(s.Id); if (links.Count == 0) throw new UserError("Microsoft ไม่มีไฟล์ .msu ของรายการนี้"); Room(root, s.Bytes); s.Files.Clear(); var have = List(root, x).SelectMany(o => o.Files.Select(f => (file: Path.Combine(o.Dir, f.Name), f))).ToList(); // Windows หลายรุ่นใช้ไฟล์เดียวกัน เช่น 11 24H2 กับ 25H2
             Fresh(root, to, tmp =>
             {
-                foreach (var (url, sha) in links) // shortcut: หลุดกลางไฟล์ต้องเริ่มไฟล์นั้นใหม่, ต่อจากเดิมด้วย Range เมื่อมีคนใช้เน็ตช้ากับไฟล์หลาย GB
+                foreach (var (url, sha) in links) // shortcut: เน็ตขาดเกินราว 3 นาทีหรือปิดโปรแกรม ต้องเริ่มไฟล์นั้นใหม่, เก็บไฟล์ที่ค้างไว้ต่อเมื่อมีคนเจอบ่อย
                     try
                     {
                         var name = url.Split('/').Last(); var same = have.FirstOrDefault(h => h.f.Name == name); // ชื่อไฟล์ของ Microsoft มีรหัสของเนื้อหาอยู่แล้ว
                         if (same.f != null && CreateHardLink(Path.Combine(tmp, name), same.file, IntPtr.Zero)) { s.Files.Add(same.f); continue; }
-                        using (var a = Ask(url).GetResponse()) using (var i = a.GetResponseStream()) s.Files.Add(new Msu { Name = name, Size = a.ContentLength, Sha = Save(i, Path.Combine(tmp, name), sha, $"ดาวน์โหลด {s.Kb} ({s.Win})", a.ContentLength, x) });
+                        using (var a = Ask(url).GetResponse()) using (var i = a.GetResponseStream()) s.Files.Add(new Msu { Name = name, Size = a.ContentLength, Sha = Save(i, Path.Combine(tmp, name), sha, $"ดาวน์โหลด {s.Kb} ({s.Win})", a.ContentLength, x, at => More(url, at)) });
                     }
                     catch (WebException e) { throw Web(e); }
-                    catch (IOException e) when (e.InnerException is System.Net.Sockets.SocketException) { throw new UserError("การดาวน์โหลดขาดกลางทาง ลองใหม่อีกครั้ง\n" + e.Message.Trim()); }
                 Finish(s, tmp, x);
             });
             return $"เก็บแล้ว {s.Files.Count} ไฟล์ {Util.Size(s.Bytes)}";
