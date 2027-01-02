@@ -82,10 +82,17 @@ namespace ITToolbox
         /// <summary>อัปเดตข้ามรุ่น เช่น "Windows 11, version 26H2" ไม่ใช่อัปเดตรายเดือน "2026-12 Cumulative Update for Windows 11, version 26H2"</summary>
         internal static bool IsFeature(string title) => Regex.IsMatch(title, @"^(Feature update to )?Windows 1\d,? version \d\dH\d\b", RegexOptions.IgnoreCase);
         static dynamic Com(string id) => Activator.CreateInstance(Type.GetTypeFromProgID(id) ?? throw new UserError("Windows เครื่องนี้ไม่มี " + id));
-        static string WuError(COMException e) => ((uint)e.ErrorCode == 0x80070422 ? "บริการ Windows Update ถูกปิดไว้ (เปิดที่ services.msc > Windows Update)" : (uint)e.ErrorCode == 0x80240016 ? "Windows กำลังติดตั้งอัปเดตอื่นหรือรอรีสตาร์ต ลองใหม่หลังรีสตาร์ต" : e.Message.Trim()) + $" (0x{e.ErrorCode:X8})";
+        static string WuError(COMException e) => WuError((uint)e.ErrorCode, e.Message.Trim());
+        internal static string WuError(uint code, string other) => (code == 0x80070422 ? "บริการ Windows Update ถูกปิดไว้ (เปิดที่ services.msc > Windows Update)" : code == 0x80240016 ? "Windows กำลังติดตั้งอัปเดตอื่นหรือรอรีสตาร์ต ลองใหม่หลังรีสตาร์ต" : other) + $" (0x{code:X8})";
+        /// <summary>ระหว่างที่ตั้งหยุดอัปเดตไว้ Windows Update ตอบเหมือนไม่มีอัปเดต ต้องบอกเอง; ends = เวลาสิ้นสุด (UTC) จาก Registry</summary>
+        internal static string Paused(IEnumerable<string> ends, DateTime now)
+        {
+            var end = ends.Select(e => DateTime.TryParse(e, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : DateTime.MinValue).DefaultIfEmpty().Max();
+            return end <= now ? "" : $"เครื่องนี้ตั้งหยุดอัปเดตไว้ถึง {end.ToLocalTime():yyyy-MM-dd} จึงอาจไม่แสดงอัปเดตรายเดือนและรุ่นใหม่ เปิด Settings > Windows Update แล้วกด Resume updates ก่อนตรวจสอบใหม่";
+        }
         static List<Upd> WindowsUpdate(Ctx x, List<string> notes = null)
         {
-            var list = new List<Upd>(); int.TryParse(new Reg(new Target()).Str(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber"), out int build); x.Say("ถาม Windows Update (อาจใช้เวลา 1 ถึง 3 นาที)");
+            var list = new List<Upd>(); int.TryParse(new Reg(new Target()).Str(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber"), out int build); var reg = new Reg(new Target()); var paused = Paused(new[] { "PauseUpdatesExpiryTime", "PauseQualityUpdatesEndTime", "PauseFeatureUpdatesEndTime" }.Select(n => reg.Str(@"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings", n)), DateTime.UtcNow); if (paused != "") notes?.Add(paused); x.Say("ถาม Windows Update (อาจใช้เวลา 1 ถึง 3 นาที)");
             try
             {
                 dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; const string all = "IsInstalled=0 and IsHidden=0"; dynamic q = s.CreateUpdateSearcher(), found; // ไดรเวอร์และอัปเดตเสริมเป็น OptionalInstallation ซึ่งปกติไม่ถูกค้น
@@ -119,7 +126,7 @@ namespace ITToolbox
         {
             dynamic up = u.Tag; dynamic s = Com("Microsoft.Update.Session"); s.ClientApplicationID = "IT Toolbox"; dynamic c = Com("Microsoft.Update.UpdateColl"); if (!(bool)up.EulaAccepted) up.AcceptEula(); c.Add(up);
             if (!(bool)up.IsDownloaded) { x.Say("ดาวน์โหลด " + u.Name); dynamic d = s.CreateUpdateDownloader(); d.Updates = c; int dr = (int)d.Download().ResultCode; if (dr != 2 && dr != 3) throw new UserError("ดาวน์โหลดไม่สำเร็จ"); }
-            x.Check(); x.Say("ติดตั้ง " + u.Name); dynamic n = s.CreateUpdateInstaller(); n.Updates = c; dynamic r = n.Install(); int code = (int)r.ResultCode; if (code != 2 && code != 3) throw new UserError($"ติดตั้งไม่สำเร็จ (0x{(int)r.GetUpdateResult(0).HResult:X8})");
+            x.Check(); x.Say("ติดตั้ง " + u.Name); dynamic n = s.CreateUpdateInstaller(); n.Updates = c; dynamic r = n.Install(); int code = (int)r.ResultCode; if (code != 2 && code != 3) throw new UserError(WuError((uint)(int)r.GetUpdateResult(0).HResult, "ติดตั้งไม่สำเร็จ"));
             // Microsoft: ถ้าไม่ Commit อัปเดตข้ามรุ่นจะไม่ถูกทำให้เสร็จตอนรีสตาร์ต และเรียกได้ครั้งเดียวก่อนรีสตาร์ต (IUpdateInstaller4::Commit)
             if (u.Feature && (bool)r.RebootRequired) try { n.Commit(0); } catch (Exception e) when (e is COMException || e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { throw new UserError("ติดตั้งแล้ว แต่ตั้งให้เปลี่ยนรุ่นตอนรีสตาร์ตไม่ได้\nเปิด Settings > Windows Update แล้วกด Restart now จากหน้านั้น\n" + e.Message); }
             return (bool)r.RebootRequired ? "ติดตั้งแล้ว ต้องรีสตาร์ตเครื่องจึงจะมีผล" : "ติดตั้งแล้ว";

@@ -11,12 +11,16 @@ if ($winget) { winget install --id $id -e -v $old --force --silent --accept-pack
 $script:list = @()
 T 'find updates' {
   for ($i = 0; $i -lt 3 -and ($i -eq 0 -or $wu -ne $s.Count); $i++) { # Defender อัปเดตตัวเองระหว่างค้นสองครั้งได้ จึงเทียบใหม่เมื่อจำนวนไม่ตรง
-    $f = $U::Find($me, $x); $script:list = $f.Item1; $s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and DeploymentAction=*").Updates; $wu = @($list | Where-Object Via -eq 'wu').Count
+    $script:f = $f = $U::Find($me, $x); $script:list = $f.Item1; $s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and DeploymentAction=*").Updates; $wu = @($list | Where-Object Via -eq 'wu').Count
   }
   if ($wu -ne $s.Count) { throw "Windows Update: app $wu, windows $($s.Count)" }
   if ($winget) { $say = (winget upgrade --include-unknown --accept-source-agreements --disable-interactivity | Select-String '^(\d+) upgrades available').Matches.Groups[1].Value; $app = @($list | Where-Object Via -eq 'winget').Count; if ($app -ne $say) { throw "winget: app $app, winget $say" } }
   elseif ($f.Item2 -notmatch 'winget') { throw "should say winget is missing: $($f.Item2)" }
   "$wu + $app  $($f.Item2)"; $s | ForEach-Object { "`n      size: $([int]($_.MinDownloadSize / 1MB)) to $([int]($_.MaxDownloadSize / 1MB)) MB  $($_.Title)" }; $list | ForEach-Object { "`n      $($_.Need) | $($_.Kind) | $($_.Name) | $($_.From) -> $($_.To) | $($_.What) | $([int]$_.SizeMb) MB | $($_.Reboot) | $($_.Url)" }
+}
+T 'says that updates are paused' {
+  $k = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'; if (!(Test-Path $k)) { $null = New-Item $k -Force }; if ($f.Item2 -match 'หยุดอัปเดต') { throw "paused already: $($f.Item2)" }; Set-ItemProperty $k PauseUpdatesExpiryTime '2035-12-29T12:00:00Z'
+  try { $n = $U::Find($me, $x).Item2 } finally { Remove-ItemProperty $k PauseUpdatesExpiryTime }; if ($n -notmatch '2035-12-') { throw $n }; $n -replace '\s+', ' '
 }
 T 'details' { foreach ($i in @($list | Where-Object Via -eq wu | Select-Object -First 1) + @($list | Where-Object Id -eq $id)) { $r = $U::Detail($me, $i, $x).Rows[0]; foreach ($c in $r.Table.Columns) { $v = "$($r[$c])"; if ($v) { "`n      $c = $($v.Substring(0, [Math]::Min(220, $v.Length)) -replace "`n", ' / ')" } } } }
 if ($winget) {
@@ -30,7 +34,8 @@ function Defender { $m = Get-MpComputerStatus; "      Defender: signature $($m.A
 Defender
 T 'Windows Update: install one' {
   $s = $list | Where-Object { $_.Via -eq 'wu' -and $_.SizeMb -lt 120 -and $_.Name -match 'Defender|Malicious' } | Sort-Object SizeMb | Select-Object -First 1; if (!$s) { return 'nothing small enough on this machine' }
-  $r = $U::Install($me, (Pick $s), $x).Rows[0]; if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; $left = @($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name); if ($left) { throw 'still offered' }; "$($s.Name)  $($r['รายละเอียดผล'])"
+  $r = $U::Install($me, (Pick $s), $x).Rows[0]; if ($r['รายละเอียดผล'] -match '80240016') { $r['รายละเอียดผล']; for ($i = 0; $i -lt 30 -and (@($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name)); $i++) { Start-Sleep 20 }; if ($i -lt 30) { return 'Windows was installing the same update itself' } } # Defender อัปเดตตัวเองพร้อมกัน
+  if ($r['ผล'] -ne 'สำเร็จ') { throw $r['รายละเอียดผล'] }; $left = @($U::Find($me, $x).Item1 | Where-Object Name -eq $s.Name); if ($left) { throw 'still offered' }; "$($s.Name)  $($r['รายละเอียดผล'])"
 }
 if ($bad) { # หาว่าใครทำให้ไม่สำเร็จ: Defender อัปเดตตัวเองพร้อมกัน หรือตัวติดตั้งพัง
   Defender; foreach ($q in @{ LogName = 'Microsoft-Windows-Windows Defender/Operational' }, @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient' }) { Get-WinEvent -FilterHashtable $q -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { "      $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $(($_.Message -replace '\s+', ' ') -replace '^(.{400}).*', '$1')" } }
