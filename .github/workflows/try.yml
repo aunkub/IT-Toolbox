@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4]
+        n: [5, 6, 7, 8, 9]
         set: [{ way: hang-dism, hv: "" }, { way: hang-prog, hv: "" }, { way: hang-dism, hv: "N" }]
     name: ${{ matrix.set.way }}${{ matrix.set.hv && '-nohv' }} ${{ matrix.n }}
     runs-on: ubuntu-latest
