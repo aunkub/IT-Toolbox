@@ -34,7 +34,9 @@ namespace ITToolbox
             ("Windows 11 26H2", "Windows 11 version 26H2", 26300, false), ("Windows 11 25H2", "Windows 11 version 25H2", 26200, false), ("Windows 11 24H2", "Windows 11 version 24H2", 26100, false), ("Windows 11 23H2", "Windows 11 version 23H2", 22631, false),
             ("Windows 10 22H2", "Windows 10 version 22H2", 19045, false), ("Windows 10 21H2", "Windows 10 version 21H2", 19044, false), ("Windows 10 1809", "Windows 10 version 1809", 17763, false) };
         /// <summary>ไฟล์เล็กที่เปลี่ยน Windows เป็นรุ่นใหม่ (enablement package) ต้องไม่ลงปนกับรายเดือน; rev = เลขหลังจุดของ build ที่ Microsoft กำหนดว่าต้องมีก่อน (0 = คลังไม่ติดตั้งให้)</summary>
-        static readonly (string kb, string win, int rev)[] Jumps = { ("KB5121794", "Windows 11 26H2", 9546), ("KB5054156", "Windows 11 25H2", 0), ("KB5027397", "Windows 11 23H2", 0), ("KB5015684", "Windows 10 22H2", 0) }; // shortcut: รู้จักเฉพาะเลข KB ที่เขียนไว้ เพราะอ่านชนิดจากในไฟล์ของ Windows 11 24H2 ขึ้นไปไม่ได้, เติมเมื่อ Microsoft ออกรุ่นใหม่
+        static readonly (string kb, string win, int rev)[] Jumps = { ("KB5121794", "Windows 11 26H2", 9546), ("KB5054156", "Windows 11 25H2", 0), ("KB5027397", "Windows 11 23H2", 0), ("KB5015684", "Windows 10 22H2", 0) }; // รุ่นใหม่ต้องเติมที่นี่จึงจะใช้เปลี่ยนรุ่นได้ ระหว่างนั้น Single กันไม่ให้นำเข้าเป็นรายเดือน
+        /// <summary>รายเดือนชื่อ Package_for_RollupFix เสมอ ชื่อตามเลข KB คืออัปเดตเดี่ยว เช่น ไฟล์เปลี่ยนรุ่น</summary>
+        internal static bool Single(string pack) => Regex.IsMatch(pack, @"^Package_for_KB\d");
         static (string kb, string win, int rev) Jumper(IEnumerable<string> names) => Jumps.FirstOrDefault(j => names.Any(n => Has(n, j.kb + "-")));
         /// <summary>build ที่เครื่องต้องมีก่อนเปลี่ยนรุ่นด้วยรายการนี้; 0 = ใช้เปลี่ยนรุ่นไม่ได้ (รุ่น 1.6.0 อาจเก็บรวมกับไฟล์อื่น)</summary>
         static int From(Stock s) => s.Kind == Jump && s.Files.Count == 1 ? Jumper(s.Files.Select(f => f.Name)).rev : 0;
@@ -268,6 +270,7 @@ namespace ITToolbox
             string Kb(string f) => "KB" + Regex.Match(Path.GetFileName(f), @"kb(\d+)", RegexOptions.IgnoreCase).Groups[1].Value; var main = files.OrderByDescending(f => long.Parse(Kb(f).Substring(2))).First(); var name = Path.GetFileName(main); /* ชื่อโฟลเดอร์อาจมี -arm64 หรือ -ndp */ x.Say("อ่าน " + name); Genuine(main, x); // ตัวประกอบ (checkpoint) ออกก่อนเสมอ เลข KB จึงน้อยกว่า
             var (pack, version, _) = Identity(main, x); var net = pack.Contains("DotNet") || Has(name, "-ndp"); var s = new Stock { Kb = Kb(name), Arch = Regex.Match(name, @"-(x64|arm64)", RegexOptions.IgnoreCase).Groups[1].Value.ToLowerInvariant(), Win = jump.win ?? win, Kind = jump.kb != null ? Jump : net ? Net : pack.Contains("ServicingStack") ? Stack : Os, Date = File.GetLastWriteTime(main).Date };
             if (s.Win == "") { int b = Version.TryParse(version, out var v) ? v.Major : 0; var fit = Known.Where(k => k.build == b).ToList(); if (fit.Count != 1) throw new UserError((fit.Count == 0 ? "อ่านรุ่น Windows จากไฟล์นี้ไม่ได้" : "ไฟล์นี้ใช้ได้กับ " + string.Join(" และ ", fit.Select(k => k.name))) + "\nเลือกรุ่น Windows เองแล้วลองอีกครั้ง"); s.Win = fit[0].name; }
+            if (s.Kind == Os && Single(pack) && !Known.First(k => k.name == s.Win).server) throw new UserError($"{s.Kb} ไม่ใช่อัปเดตรายเดือน และอาจเปลี่ยนรุ่น Windows คลังจึงไม่เก็บ\nใช้หน้า \"อัปเดตและไดรเวอร์\" ของเครื่องนั้นแทน (ต้องออกอินเทอร์เน็ตได้หรือมี WSUS)"); // ไม่รวม Server เพราะ Servicing Stack ของ 2016 อาจใช้ชื่อแบบเดียวกัน
             s.Title = "นำเข้าเอง: " + string.Join(", ", files.Select(Path.GetFileName)); var to = Path.Combine(root, $"{s.Win} {s.Arch}", s.Kb); if (File.Exists(Path.Combine(to, Info))) return $"{s.Kb} มีในคลังแล้ว"; Room(root, files.Sum(f => new FileInfo(f).Length));
             Fresh(root, to, tmp => { foreach (var f in files) using (var i = new Watched(f, x)) s.Files.Add(new Msu { Name = Path.GetFileName(f), Size = i.Length, Sha = Save(i, Path.Combine(tmp, Path.GetFileName(f)), "", "คัดลอก " + Path.GetFileName(f), i.Length, x) }); Finish(s, tmp, x); if (Mixed(s.Files)) throw new UserError("ไฟล์ที่เลือกเป็นคนละอัปเดตกัน เลือกนำเข้าทีละ KB"); });
             return s.Kind == Jump ? $"เก็บ {s.Label} แล้ว\nไฟล์นี้ไม่ลงพร้อมอัปเดตรายเดือน" : $"เก็บ {s.Label} ของ {s.Win} แล้ว";
@@ -275,12 +278,12 @@ namespace ITToolbox
 
         // ---------- เทียบกับเครื่องปลายทาง ----------
         const string Cbs = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing";
-        public class Machine { public int Build, Rev, Net; public string Win = "", Arch = ""; public bool Pending; public List<string> Packs = new List<string>(), Kbs = new List<string>(); public Dictionary<string, int> Undone = new Dictionary<string, int>(); } // Undone = แพ็กเกจที่ Windows ย้อนกลับหลังรีสตาร์ต และรหัส
+        public class Machine { public int Build, Rev, Net; public string Win = "", Arch = "", Edition = ""; public bool Pending; public List<string> Packs = new List<string>(), Kbs = new List<string>(); public Dictionary<string, int> Undone = new Dictionary<string, int>(); } // Undone = แพ็กเกจที่ Windows ย้อนกลับหลังรีสตาร์ต และรหัส
         public static Machine Look(Target t)
         {
-            if (Wmi.Far(t)) return Wmi.Watch(t, () => Look(t)); const string cv = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"; var g = new Reg(t); var m = new Machine { Rev = (int)(g.Dword(cv, "UBR") ?? 0), Net = (int)(g.Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) }; int.TryParse(g.Str(cv, "CurrentBuildNumber"), out m.Build);
+            if (Wmi.Far(t)) return Wmi.Watch(t, () => Look(t)); const string cv = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"; var g = new Reg(t); var m = new Machine { Edition = g.Str(cv, "EditionID"), Rev = (int)(g.Dword(cv, "UBR") ?? 0), Net = (int)(g.Dword(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release") ?? 0) }; int.TryParse(g.Str(cv, "CurrentBuildNumber"), out m.Build);
             m.Win = WinOf(m.Build, g.Str(cv, "InstallationType") != "Client"); m.Arch = g.Str(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE") == "ARM64" ? "arm64" : "x64"; if (m.Win == "") throw new Unsupported($"คลังยังไม่รองรับ Windows build {m.Build}");
-            m.Pending = g.Keys(Cbs).Contains("RebootPending"); foreach (var k in g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_(DotNet|RollupFix)")))
+            m.Pending = g.Keys(Cbs).Contains("RebootPending"); foreach (var k in g.Keys(Cbs + @"\Packages").Where(k => Regex.IsMatch(k, "^Package_for_(DotNet|RollupFix|KB)")))
             {
                 if (g.Dword(Cbs + @"\Packages\" + k, "CurrentState") >= 96) m.Packs.Add(k); else if (g.Dword(Cbs + @"\Packages\" + k, "LastError") is int bad && bad < 0) m.Undone[k] = bad;
             }
@@ -303,7 +306,7 @@ namespace ITToolbox
         /// <summary>ไฟล์เปลี่ยนรุ่นสำหรับเครื่องนี้ แยกจาก Need เพราะต้องเลือกเองทุกครั้ง; ว่าง = เป็นรุ่นนั้นหรือใหม่กว่าแล้ว</summary>
         internal static List<Stock> Change(Machine m, List<Stock> all)
         {
-            var s = all.FirstOrDefault(i => From(i) > 0 && i.Arch == m.Arch) ?? throw new UserError($"คลังยังไม่มีไฟล์เปลี่ยนรุ่น Windows สำหรับ {m.Arch}\nนำไฟล์เข้าที่หน้า \"คลังอัปเดต\" ก่อน"); if (!m.Win.StartsWith("Windows 11 ") || m.Build < 26100) throw new Unsupported($"{s.Kb} ใช้ได้เฉพาะ Windows 11 24H2 และ 25H2 เครื่องนี้เป็น {m.Win}");
+            var s = all.FirstOrDefault(i => From(i) > 0 && i.Arch == m.Arch) ?? throw new UserError($"คลังยังไม่มีไฟล์เปลี่ยนรุ่น Windows สำหรับ {m.Arch}\nนำไฟล์เข้าที่หน้า \"คลังอัปเดต\" ก่อน"); if (!m.Win.StartsWith("Windows 11 ") || m.Build < 26100) throw new Unsupported($"{s.Kb} ใช้ได้เฉพาะ Windows 11 24H2 และ 25H2 เครื่องนี้เป็น {m.Win}"); if (Regex.IsMatch(m.Edition, "^(IoT)?EnterpriseS")) throw new Unsupported("เครื่องนี้เป็น Windows รุ่น LTSC ซึ่งอยู่รุ่นเดิมตลอดอายุการใช้งาน จึงไม่เปลี่ยนรุ่นให้");
             if (m.Build >= Build(s.Win)) return new List<Stock>(); if (m.Rev < From(s)) throw new UserError($"ต้องลงอัปเดตรายเดือนให้ถึง {m.Build}.{From(s)} ก่อน (ตอนนี้ {m.Build}.{m.Rev})\nลงอัปเดตที่ขาด รีสตาร์ต แล้วลองใหม่"); return new List<Stock> { s };
         }
 

@@ -111,7 +111,7 @@ namespace ITToolbox
                         Url = urls.Concat(new[] { (string)(u.SupportUrl ?? "") }).FirstOrDefault(l => l.StartsWith("http")) ?? ""
                     };
                     o.Warn = Warn(build, title); if (o.Warn != "") o.Why += " · " + o.Warn; if (kbs.Count > 0 && !def && !drv) o.Url = "https://support.microsoft.com/help/" + kbs[0];
-                    if (IsFeature(title)) { o.Feature = true; o.Kind = "รุ่นใหม่"; o.To = Regex.Match(title, @"\d\dH\d").Value; o.From = Sys.Release(new Target()); o.Need = Upd.Should; o.What = "เปลี่ยน Windows เป็นรุ่นใหม่"; o.Why = "รุ่นเก่าจะหยุดได้รับอัปเดตความปลอดภัยเมื่อหมดอายุ สำรองข้อมูลก่อน"; o.Reboot = "ต้องรีสตาร์ต"; o.Undo = "ใช้ Settings > System > Recovery > Go back ของ Windows ถ้ายังมีให้"; }
+                    if (IsFeature(title)) { o.Feature = true; o.Kind = "รุ่นใหม่"; o.To = Regex.Match(title, @"\d\dH\d").Value; o.From = Sys.Release(new Target()); o.Need = Upd.Should; o.What = "เปลี่ยน Windows เป็นรุ่นใหม่"; o.Why = "รุ่นเก่าจะหยุดได้รับอัปเดตความปลอดภัยเมื่อหมดอายุ สำรองข้อมูลก่อน"; o.Reboot = "ต้องรีสตาร์ต"; o.Undo = "ถอนออกได้ที่หัวข้อ \"ประวัติและย้อนกลับ\" ถ้า Windows อนุญาต หรือใช้ Settings > System > Recovery > Go back ถ้ายังมีให้"; }
                     if (drv)
                     {
                         string hw = u.DriverHardwareID ?? ""; var cur = mine.FirstOrDefault(d => d.HardwareId.Equals(hw, StringComparison.OrdinalIgnoreCase)); o.From = cur?.Version ?? ""; o.About = $"{u.DriverManufacturer} · {u.DriverModel} · ลงวันที่ {(DateTime)u.DriverVerDate:yyyy-MM-dd}" + (cur != null ? $"\nใช้กับอุปกรณ์: {cur.Device}" : ""); o.Url = Catalog(hw); if (what == "") o.What = ClassName((string)u.DriverClass);

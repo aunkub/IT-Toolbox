@@ -3,7 +3,7 @@ on: { push: { branches: [try-160] } }
 permissions: { contents: read }
 jobs:
   up:
-    strategy: { fail-fast: false, matrix: { include: [ { v: 11l, way: plain, src: new }, { v: 11l, way: plain, src: new }, { v: 11l, way: plain, src: new }, { v: 11l, way: plain, src: new }, { v: "11", way: plain, src: new }, { v: "11", way: plain, src: new }, { v: "11", way: plain, src: new } ] } }
+    strategy: { fail-fast: false, matrix: { include: [ { v: "11", way: msu, src: new }, { v: "11", way: msu, src: new }, { v: "11", way: msu, src: new }, { v: "11", way: ctl, src: new } ] } }
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -15,3 +15,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "shots-${{ strategy.job-index }}", path: out }
+  lab: # 26H2 sent from another computer of a domain
+    strategy: { fail-fast: false, matrix: { n: [1, 2] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env: { PC: "11" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q >/dev/null; sudo apt-get install -yq nsis >/dev/null; dotnet build src -c Release -v q && mkdir -p dist && makensis -V2 installer/setup.nsi
+      - run: bash test/try/lab.sh dc pc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "lab-${{ strategy.job-index }}", path: out }

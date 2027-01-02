@@ -47,7 +47,7 @@ if ($role -eq 'dc') {
     New-Item -ItemType Directory C:\IT-Store | Out-Null; icacls C:\IT-Store /inheritance:r /grant 'LAB\Domain Admins:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' | Out-Null; $null = New-SmbShare -Name IT-Store -Path C:\IT-Store -FullAccess 'LAB\Domain Admins'
     $p = Start-Process C:\OEM\setup.exe /S -Wait -PassThru; Say "setup on the dc $($p.ExitCode)"; Set-Content "$share\dc-ready" "$env:COMPUTERNAME"; Say "domain is ready"
     Until 'the pc to join' 5400 { Test-Path "$share\pc-ready" }
-    schtasks /create /tn tests /sc once /st 00:00 /ru LAB\labadmin /rp $pw /rl highest /f /tr 'powershell -MTA -NoProfile -ExecutionPolicy Bypass -File C:\OEM\tests.ps1' | Out-Null; schtasks /run /tn tests | Out-Null
+    schtasks /create /tn tests /sc once /st 00:00 /ru LAB\labadmin /rp $pw /rl highest /f /tr 'powershell -MTA -NoProfile -ExecutionPolicy Bypass -File C:\OEM\up26.ps1' | Out-Null; schtasks /run /tn tests | Out-Null
     for ($i = 0; $i -lt 780 -and !(Test-Path C:\OEM\tests.done); $i++) { Start-Sleep 10; Push }; if (!(Test-Path C:\OEM\tests.done)) { Say 'FAIL tests did not finish' }; Say "end"; Start-Sleep 20; New-Item "$share\done" -Force | Out-Null
   }
 } else {

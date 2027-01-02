@@ -12,7 +12,8 @@ hung() { # what the machine is doing while it hangs: cpu, disk, and its own logs
   sudo modprobe ntfs3 2>/dev/null; l=$(sudo losetup -rPf --show $(ls $w/st/*.img $w/st/*/*.img 2>/dev/null | head -1)); sudo mkdir -p /mnt/win
   for p in ${l}p*; do sudo mount -t ntfs3 -o ro,force $p /mnt/win 2>/dev/null || sudo ntfs-3g -o ro,force $p /mnt/win 2>/dev/null || continue; if [ -d /mnt/win/Windows ]; then d=out/hung$resets; mkdir -p $d; sudo sh -c "cp /mnt/win/Windows/Logs/CBS/CBS.log /mnt/win/Windows/System32/winevt/Logs/Setup.evtx /mnt/win/Windows/System32/winevt/Logs/System.evtx /mnt/win/Windows/WinSxS/pending.xml* $d/"; sudo chmod -R a+r $d; ls -la $d; tail -3 $d/CBS.log | cut -c1-250; fi; sudo umount /mnt/win; done; sudo losetup -d $l
 }
-for i in $(seq 900); do sleep 15; n=$(cat $f 2>/dev/null | wc -l); [ "$n" -lt "$seen" ] && { echo "host $(date +%T) NEW LOG: Windows was installed again"; seen=0; resets=$((resets+1)); }
+for i in $(seq 900); do sleep 15; n=$(cat $f 2>/dev/null | wc -l); [ "$n" -lt "$seen" ] && { sleep 5; n=$(cat $f 2>/dev/null | wc -l); } # the share can be unreadable for a moment
+  [ "$n" -lt "$seen" ] && { echo "host $(date +%T) NEW LOG: Windows was installed again"; seen=0; resets=$((resets+1)); }
   [ "$n" -gt "$seen" ] && { sed -n "$((seen+1)),${n}p" $f | tr -d '\r'; seen=$n; quiet=0; }; quiet=$((quiet+1))
   limit=240; tail -1 $f 2>/dev/null | grep -q 'restarting for phase' && limit=120
   [ $quiet -ge $limit ] && { resets=$((resets+1)); echo "host $(date +%T) STUCK: nothing for $((limit/4)) minutes"; [ $resets -gt 3 ] && { echo "STUCK: it does not start after 3 resets"; break; }; hung; ask system_reset >/dev/null; echo "host $(date +%T) STUCK: machine reset (same disk), number $resets"; quiet=0; }

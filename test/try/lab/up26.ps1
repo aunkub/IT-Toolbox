@@ -1,0 +1,28 @@
+﻿# รันที่ dc เป็น LAB\labadmin: ใช้โค้ดของโปรแกรมกับ LAB-PC ในโดเมนจริง
+$ErrorActionPreference = 'Stop'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; Import-Module ActiveDirectory
+function Say($s) { "$s" -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Add-Content C:\OEM\log.txt "TRY $((Get-Date).ToString('HH:mm:ss')) $($_.TrimEnd())" -Encoding UTF8 } }
+function Why($e) { $e = $e.Exception; while ($e.InnerException) { $e = $e.InnerException }; "$($e.GetType().Name): $($e.Message -replace '\s+', ' ')" }
+function T($n, [scriptblock]$do) { $c = [Diagnostics.Stopwatch]::StartNew(); try { Say "ok    $n  $(& $do)  [$([int]$c.Elapsed.TotalSeconds) s]" } catch { Say "FAIL  $n  $(Why $_) $($_.ScriptStackTrace -replace '\s+', ' ')" } }
+function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $m = Why $_; if ($m -notlike "*$part*") { throw "wrong message: $m" }; return $m }; throw "should fail: $part" }
+$null = [Reflection.Assembly]::LoadFrom("$env:ProgramFiles\ITToolbox\ITToolbox.exe"); $x = New-Object ITToolbox.Ctx; $pw = 'Lab-' + 'Passw0rd!77'; $St = [ITToolbox.Store]; $Ins = [ITToolbox.Installer]; $U = [ITToolbox.Updates]
+function At($h, $u = '', $p = '') { $o = New-Object ITToolbox.Target; $o.Host = $h; $o.User = $u; $o.Pass = $p; $o }
+$t = At 'LAB-PC' 'LAB\labadmin' $pw; $share = "\\$env:COMPUTERNAME\IT-Store"; $msu = 'Windows11.0-KB5121794-x64_870a6b16d4e0e0eeeaa02b5306df5b4ecb39f563.msu'
+function All { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $St::List($St::Root, $x) | ForEach-Object { $l.Add($_) }; , $l }
+function Plan($go) { $c = $St::Plan($t, (All), (New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'), $x, [bool]$go); Say "plan (change version $([bool]$go)): now $($c.Now) | needs $($c.After) | skip $($c.Skip) | note $($c.Note)"; $c }
+function Send($c) { if ($c.Skip) { throw 'nothing to install' }; $l = New-Object 'Collections.Generic.List[ITToolbox.Installer+Check]'; $l.Add($c); $w = [Diagnostics.Stopwatch]::StartNew(); $r = $Ins::All([ITToolbox.Target[]]@($t), $l, $c.Pack, 1, $x)[0]; if ($r.Item2) { throw $r.Item2 }; "$($r.Item1 -replace "`n", ' ; ') in $([math]::Round($w.Elapsed.TotalMinutes, 1)) min" }
+function Restart { $up = Get-Date; $null = (Get-WmiObject Win32_OperatingSystem -ComputerName LAB-PC -EnableAllPrivileges).Win32Shutdown(6)
+  for ($i = 0; $i -lt 240; $i++) { Start-Sleep 15; try { $b = [Management.ManagementDateTimeConverter]::ToDateTime((Get-WmiObject Win32_OperatingSystem -ComputerName LAB-PC -ErrorAction Stop).LastBootUpTime); if ($b -gt $up) { $n = $St::Look($t); if (!$n.Pending) { Say "restarted in $([math]::Round(((Get-Date) - $up).TotalMinutes, 1)) min: $($n.Win) $($n.Build).$($n.Rev)"; return $n } } } catch { } }; throw 'did not come back in an hour' }
+Say "tests as $(whoami) on $env:COMPUTERNAME"
+try {
+  for ($i = 0; $i -lt 60; $i++) { try { $m = $St::Look($t); break } catch { if ($i -eq 59) { throw }; Start-Sleep 10 } }; Say "pc: $($m.Win) $($m.Arch) $($m.Build).$($m.Rev) $($m.Edition) pending $($m.Pending)"; if ($m.Build -ne 26200) { throw 'the image is not 25H2: no answer' }
+  $St::Spare = 1; $null = $St::Use($share, $false, $x); foreach ($s in $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x))) { Say "stored $($s.Label): $($St::Fetch($s, $x))" }
+  T 'group: 26H2 is refused before the monthly update' { $null = New-Item C:\in -ItemType Directory -Force; (New-Object Net.WebClient).DownloadFile("https://catalog.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/ad9dbefc-fd26-4e9f-80cf-16743b6c4faa/public/$msu", "C:\in\$msu"); Say "import: $($St::Import(@("C:\in\$msu"), '', $x))"; Fails '9546' { Plan $true } }
+  T 'group: monthly update over the network' { $c = Plan $false; if ($c.After -match '5121794') { throw 'the monthly plan holds 26H2' }; Send $c }
+  T 'restart after the monthly update' { $n = Restart; if ($n.Build -ne 26200 -or $n.Rev -lt 9546) { throw "$($n.Build).$($n.Rev)" }; "$($n.Build).$($n.Rev)" }
+  T 'group: 26H2 over the network' { $c = Plan $true; if ($c.After -notmatch '5121794') { throw $c.After }; Send $c }
+  T 'restart: 25H2 is now 26H2' { $n = Restart; if ($n.Build -ne 26300) { throw "$($n.Build).$($n.Rev)" }; if ($l = Get-ChildItem "$($t.Root)\ProgramData\ITToolbox" -Recurse -Filter *.msu) { throw "left $($l.FullName)" }; "$($n.Build).$($n.Rev) $([ITToolbox.Sys]::GetHealth($t).Os)" }
+  T 'still in the domain' { if (!(Get-WmiObject Win32_ComputerSystem -ComputerName LAB-PC).PartOfDomain) { throw 'not in the domain' }; 'yes' }
+  T 'undo over the network' { $r = $U::History($t, $x).Rows | Where-Object { "$($_['_undo'])" -match '5121794' } | Select-Object -First 1; if (!$r) { throw 'no undo row' }; $U::Undo($t, $r['_undo'], $x) }
+  T 'restart: back to 25H2' { $n = Restart; if ($n.Build -ne 26200) { throw "$($n.Build).$($n.Rev)" }; "$($n.Build).$($n.Rev)" }
+} catch { Say "FAIL tests $(Why $_) $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')" }
+New-Item C:\OEM\tests.done -Force | Out-Null
