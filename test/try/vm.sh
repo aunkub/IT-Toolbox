@@ -3,7 +3,7 @@
 echo ${2:-both} > test/try/oem/way.txt
 df -h / /mnt | cat; ls -l /dev/kvm; sudo mkdir -p /mnt/st /mnt/sh; sudo chmod 777 /mnt/st /mnt/sh
 w=/mnt; [ "$(df --output=avail / | tail -1)" -gt "$(df --output=avail /mnt | tail -1)" ] && { w=$HOME; mkdir -p ~/st ~/sh; chmod 777 ~/sh; }
-sudo docker run -d --name win -e VERSION=$1 -e RAM_SIZE=10G -e CPU_CORES=4 -e DISK_SIZE=90G $([[ $2 = up || $2 = wu || $2 = msu ]] && echo "-e TPM=Y -e BOOT_MODE=windows_secure") --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -v $w/st:/storage -v $w/sh:/shared -v $PWD/test/try/oem:/oem dockurr/windows >/dev/null
+sudo docker run -d --name win -e VERSION=$1 -e RAM_SIZE=10G -e CPU_CORES=4 -e DISK_SIZE=90G $([[ $2 = up || $2 = wu || $2 = msu || $1 = 11 ]] && echo "-e TPM=Y -e BOOT_MODE=windows_secure") --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -v $w/st:/storage -v $w/sh:/shared -v $PWD/test/try/oem:/oem dockurr/windows >/dev/null
 mkdir -p out; f=$w/sh/log.txt; seen=0; quiet=0; resets=0
 ask() { sudo docker exec win sh -c "echo '$1' | nc -q 1 -w 2 -U \"\$(find / -name monitor.sock -type s 2>/dev/null | head -1)\"" 2>/dev/null | tr -d '\r'; }
 shot() { ask 'screendump /shared/shot.ppm' >/dev/null; sudo mv $w/sh/shot.ppm out/$1.ppm 2>/dev/null; }

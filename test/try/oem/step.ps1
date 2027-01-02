@@ -18,7 +18,7 @@ try {
   }
   function Events { # what Windows itself wrote about the restart and the update
     $since = (Get-Date).AddHours(-3); foreach ($q in @{LogName='Setup';StartTime=$since}, @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power','Microsoft-Windows-Kernel-Boot','EventLog','User32','Microsoft-Windows-WindowsUpdateClient','Microsoft-Windows-WER-SystemErrorReporting';StartTime=$since}) { Get-WinEvent -FilterHashtable $q -MaxEvents 25 -ErrorAction SilentlyContinue | Where-Object Id -notin 6013, 105, 172 | Sort-Object TimeCreated | ForEach-Object { Say "  event $($_.TimeCreated.ToString('HH:mm:ss')) $($q.LogName) $($_.Id) $((("$($_.Message)" -replace '\s+', ' ') + (' ' * 200)).Substring(0, 200).Trim())" } }
-    Select-String -Path C:\Windows\Logs\CBS\CBS.log -Pattern ', Error |rollback|Startup: (Changing|Package)' -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { Say "  cbs $($_.Line.Substring(0, [Math]::Min(230, $_.Line.Length)))" }
+    if (Test-Path C:\Windows\Logs\CBS\CBS.log) { Select-String -Path C:\Windows\Logs\CBS\CBS.log -Pattern ', Error |rollback|Startup: (Changing|Package)' -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { Say "  cbs $($_.Line.Substring(0, [Math]::Min(230, $_.Line.Length)))" } }
   }
   function Inside($f) { # the package's own name, version and what it needs, read from the file
     $d = 'C:\inside'; $null = New-Item "$d\cab" -ItemType Directory -Force; expand.exe -F:* $f $d | Out-Null; Say "  in the msu: $((Get-ChildItem $d -File | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' ; ')"
@@ -26,7 +26,7 @@ try {
     dism.exe /online /english /get-packageinfo "/packagepath:$f" | Where-Object { $_ -match 'Identity|Applicable|State|Release Type|Restart|Error' } | ForEach-Object { Say "  dism file: $_" }
   }
   function Packs { dism.exe /online /english /get-packages /format:table | Where-Object { $_ -match 'Package_for' } | ForEach-Object { Say "  dism $($_.Trim() -replace '\s+', ' ')" } }
-  if ($way -eq 'plain') { if ($ph) { Events }; if ($ph -ge 8) { Say 'ok    8 plain restarts'; throw 'end' }; Next ($ph + 1) } # control: same image, same restart, no update
+  if ($way -eq 'plain') { if ($ph) { Get-WinEvent -FilterHashtable @{LogName='System';Id=41,6008,1001;StartTime=(Get-Date).AddHours(-2)} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { Say "  event $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.ProviderName)" } }; if ($ph -ge 15) { Say 'ok    15 plain restarts'; throw 'end' }; Next ($ph + 1) } # control: same image, same restart, no update
   if ($ph -eq 0) { # รายเดือนก่อน: 26H2 ต้องมี KB5124010 ขึ้นไป
     Diag; $ux = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'; (Get-Item $ux).Property | Where-Object { $_ -like '*Pause*' } | ForEach-Object { Remove-ItemProperty $ux $_ }; Restart-Service UsoSvc, wuauserv -Force -ErrorAction SilentlyContinue; Say 'updates are no longer paused'; Diag; if ($way -eq 'wu') { Next 1 }
     $m = $St::Look($me); $St::Spare = 1; Say $St::Use('C:\store', $true, $x); $all = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)) | Where-Object Kind -eq $St::Os; foreach ($s in $all) { Say "$($s.Label): $($St::Fetch($s, $x))" }; $t = Get-Date
