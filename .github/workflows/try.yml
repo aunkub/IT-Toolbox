@@ -3,7 +3,7 @@ on: { push: { branches: [try-160] } }
 permissions: { contents: read }
 jobs:
   up:
-    strategy: { fail-fast: false, matrix: { include: [{ v: "11", way: up }, { v: "11", way: up }, { v: 11l, way: store }, { v: 11l, way: dism }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ v: "11", way: up }, { v: "11", way: up }, { v: "11", way: up }, { v: 11l, way: store }, { v: 11l, way: store }, { v: 11l, way: dism }, { v: 11l, way: dism }] } }
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
