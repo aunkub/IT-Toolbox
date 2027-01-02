@@ -11,7 +11,7 @@ try {
   if ($ph -eq 0) {
     if ($b -ne 26200) { Say 'FAIL the image is not 25H2: no answer'; throw 'end' }
     $ux = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'; (Get-Item $ux).Property | Where-Object { $_ -like '*Pause*' } | ForEach-Object { Remove-ItemProperty $ux $_ }
-    Set-Content C:\OEM\get.ps1 '$null = [Reflection.Assembly]::LoadFrom("C:\OEM\ITToolbox.exe"); $S = [ITToolbox.Store]; $x = New-Object ITToolbox.Ctx; $m = $S::Look((New-Object ITToolbox.Target)); $S::Spare = 1; $null = $S::Use("C:\store", $true, $x); foreach ($s in ($S::Newest($S::Search([string[]]@($m.Win), $m.Arch, $x)) | Where-Object Kind -eq $S::Os)) { "$($s.Label): $($S::Fetch($s, $x))" }'
+    Set-Content C:\OEM\get.ps1 '$null = [Reflection.Assembly]::LoadFrom("C:\OEM\ITToolbox.exe"); $T = [ITToolbox.Store]; $x = New-Object ITToolbox.Ctx; $m = $T::Look((New-Object ITToolbox.Target)); $T::Spare = 1; $null = $T::Use("C:\store", $true, $x); foreach ($s in ($T::Newest($T::Search([string[]]@($m.Win), $m.Arch, $x)) | Where-Object Kind -eq $T::Os)) { "$($s.Label): $($T::Fetch($s, $x))" }'
     Say "monthly: $(powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\OEM\get.ps1 2>&1)"
     $null = New-Item C:\p, C:\e -ItemType Directory -Force; (New-Object Net.WebClient).DownloadFile("https://catalog.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/ad9dbefc-fd26-4e9f-80cf-16743b6c4faa/public/$msu", "C:\e\$msu"); $t = Get-Date
     if ($way -eq 'hang-prog') { Prog; $null = [ITToolbox.Store]::Use('C:\store', $false, $x); $r = Put $false; Say "import: $([ITToolbox.Store]::Import(@("C:\e\$msu"), '', $x) -replace "`n", ' ')" }
