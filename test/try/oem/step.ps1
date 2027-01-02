@@ -15,12 +15,13 @@ try {
     try { $q = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); foreach ($c in 'IsInstalled=0', "IsInstalled=0 and DeploymentAction='OptionalInstallation'") { Say "  ask [$c] $((@($q.Search($c).Updates) | ForEach-Object { $_.Title }) -join ' ; ')" } } catch { Say "  ask: $(Why $_)" }
   }
   if ($ph -eq 0) { # รายเดือนก่อน: 26H2 ต้องมี KB5124010 ขึ้นไป
-    Diag; $m = $St::Look($me); $St::Spare = 1; Say $St::Use('C:\store', $true, $x); $all = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)) | Where-Object Kind -eq $St::Os; foreach ($s in $all) { Say "$($s.Label): $($St::Fetch($s, $x))" }; $t = Get-Date
+    Diag; $ux = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'; (Get-Item $ux).Property | Where-Object { $_ -like '*Pause*' } | ForEach-Object { Remove-ItemProperty $ux $_ }; Restart-Service UsoSvc, wuauserv -Force -ErrorAction SilentlyContinue; Say 'updates are no longer paused'; Diag; if ($way -eq 'wu') { Next 1 }
+    $m = $St::Look($me); $St::Spare = 1; Say $St::Use('C:\store', $true, $x); $all = $St::Newest($St::Search([string[]]@($m.Win), $m.Arch, $x)) | Where-Object Kind -eq $St::Os; foreach ($s in $all) { Say "$($s.Label): $($St::Fetch($s, $x))" }; $t = Get-Date
     if ($way -eq 'dism') { Get-ChildItem C:\store -Recurse -Filter *.msu | Group-Object DirectoryName | ForEach-Object { $null = New-Item C:\p -ItemType Directory -Force; $_.Group | Move-Item -Destination C:\p; $f = Get-ChildItem C:\p | Sort-Object Length -Descending | Select-Object -First 1; Say "dism $($f.Name) of $((Get-ChildItem C:\p).Name -join ' ')"; $o = dism.exe /online /add-package "/packagepath:$($f.FullName)" /norestart /quiet; Say "dism $LASTEXITCODE $($o -join ' ')" } }
     else { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $St::List($St::Root, $x) | ForEach-Object { $l.Add($_) }; $c = $St::Plan($me, $l, (New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'), $x); Say "plan: now $($c.Now) | needs $($c.After)"; Say "install: $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", ' ; ')" }
     Say "took $([math]::Round(((Get-Date)-$t).TotalMinutes,1)) min $(Ver)"; Next 1
   }
-  if ($way -ne 'up') { Say "$(if ($b -ge 26100 -and (Get-ItemProperty $k).UBR -gt 9000) { 'ok    started with the new build' } else { 'FAIL old build' })"; throw 'end' }
+  if ($way -notin 'up', 'wu') { Say "$(if ($b -ge 26100 -and (Get-ItemProperty $k).UBR -gt 9000) { 'ok    started with the new build' } else { 'FAIL old build' })"; throw 'end' }
   if (Test-Path C:\OEM\asked) { # รีสตาร์ตหลังข้ามรุ่น
     $e = [Environment]::GetEnvironmentVariable('undone', 'Machine')
     if ($e) { Say "$(if ($b -eq 26200) { 'ok    back to 25H2' } else { 'FAIL still' }) $(Ver)"; Hist; throw 'end' }
@@ -33,7 +34,7 @@ try {
   $f = $U::Find($me, $x); $f.Item1 | ForEach-Object { Say "offer: $($_.Kind) | $($_.Need) | $($_.Name) | $($_.From) -> $($_.To) | $($_.SizeMb) MB | restart $($_.Reboot)" }; Say "note: $($f.Item2 -replace '\s+', ' ')"
   $new = [Collections.Generic.List[ITToolbox.Upd]]@($f.Item1 | Where-Object { $_.Feature }); $rest = [Collections.Generic.List[ITToolbox.Upd]]@($f.Item1 | Where-Object { !$_.Feature -and $_.Via -eq 'wu' -and $_.Name -match 'Cumulative Update for Windows|Security Update|\(2[56]\d\d\d\.' })
   if ($new.Count) { Put $new; Set-Content C:\OEM\asked 1; Next ($ph + 1) }
-  if ($ph -ge 3) { Diag }; if ($ph -ge 5) { throw 'FAIL 26H2 was never offered' }
+  if ($ph -ge 3) { Diag }; if ($ph -ge 7) { throw 'FAIL 26H2 was never offered' }
   if ($rest.Count) { Put $rest; Next ($ph + 1) }
   $w = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; $null = New-Item $w -Force; Set-ItemProperty $w TargetReleaseVersion 1 -Type DWord; Set-ItemProperty $w ProductVersion 'Windows 11'; Set-ItemProperty $w TargetReleaseVersionInfo '26H2'; Say 'not offered: policy set to target 26H2'; Next ($ph + 1)
 } catch { Say "$(if ("$_" -eq 'end') { 'done' } else { "STOP $(Why $_) $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')" })" }
