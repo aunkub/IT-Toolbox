@@ -8,6 +8,7 @@ $ph = if (Test-Path C:\OEM\phase.txt) { [int](Get-Content C:\OEM\phase.txt) } el
 try {
   $null = [Reflection.Assembly]::LoadFrom('C:\OEM\ITToolbox.exe'); $U = [ITToolbox.Updates]; $St = [ITToolbox.Store]; $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $b = (Get-ItemProperty $k).CurrentBuildNumber
   function Hist { $U::History($me, $x).Rows | ForEach-Object { Say "  history $($_['ช่องทาง']) | $($_['รายการ']) | $($_['เปลี่ยนแปลง']) | $($_['ผล']) | undo $($_['ย้อนกลับได้']) | $($_['_undo'])" } }
+  function Upds($a) { $r = New-Object 'Collections.Generic.List[ITToolbox.Upd]'; $a | ForEach-Object { if ($_) { $r.Add($_) } }; , $r }
   function Put($l) { $t = Get-Date; $r = $U::Install($me, $l, $x); $r.Rows | ForEach-Object { Say "install: $($_['ผล']) | $($_['รายการ']) | $($_['รายละเอียดผล'] -replace '\s+', ' ')" }; Say "took $([math]::Round(((Get-Date)-$t).TotalMinutes,1)) min $(Ver)" }
   function Diag {
     'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings', 'HKLM:\SYSTEM\Setup\LabConfig', 'HKLM:\SYSTEM\Setup\MoSetup' | Where-Object { Test-Path $_ } | ForEach-Object { $v = Get-ItemProperty $_; Say "  reg $_ $(($v.PSObject.Properties | Where-Object Name -notlike 'PS*' | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')" }
@@ -32,7 +33,7 @@ try {
   }
   if ($b -eq 26300) { throw 'the image is 26H2 already' }
   $f = $U::Find($me, $x); $f.Item1 | ForEach-Object { Say "offer: $($_.Kind) | $($_.Need) | $($_.Name) | $($_.From) -> $($_.To) | $($_.SizeMb) MB | restart $($_.Reboot)" }; Say "note: $($f.Item2 -replace '\s+', ' ')"
-  $new = [Collections.Generic.List[ITToolbox.Upd]]@($f.Item1 | Where-Object { $_.Feature }); $rest = [Collections.Generic.List[ITToolbox.Upd]]@($f.Item1 | Where-Object { !$_.Feature -and $_.Via -eq 'wu' -and $_.Name -match 'Cumulative Update for Windows|Security Update|\(2[56]\d\d\d\.' })
+  $new = Upds @($f.Item1 | Where-Object { $_.Feature }); $rest = Upds @($f.Item1 | Where-Object { !$_.Feature -and $_.Via -eq 'wu' -and $_.Name -match 'Cumulative Update for Windows|Security Update|\(2[56]\d\d\d\.' })
   if ($new.Count) { Put $new; Set-Content C:\OEM\asked 1; Next ($ph + 1) }
   if ($ph -ge 3) { Diag }; if ($ph -ge 7) { throw 'FAIL 26H2 was never offered' }
   if ($rest.Count) { Put $rest; Next ($ph + 1) }
