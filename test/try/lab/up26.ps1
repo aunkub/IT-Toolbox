@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; Import-Module ActiveDirectory
 function Say($s) { "$s" -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Add-Content C:\OEM\log.txt "TRY $((Get-Date).ToString('HH:mm:ss')) $($_.TrimEnd())" -Encoding UTF8 } }
 function Why($e) { $e = $e.Exception; while ($e.InnerException) { $e = $e.InnerException }; "$($e.GetType().Name): $($e.Message -replace '\s+', ' ')" }
-function T($n, [scriptblock]$do) { $c = [Diagnostics.Stopwatch]::StartNew(); try { Say "ok    $n  $(& $do)  [$([int]$c.Elapsed.TotalSeconds) s]" } catch { Say "FAIL  $n  $(Why $_) $($_.ScriptStackTrace -replace '\s+', ' ')" } }
+function T($n, [scriptblock]$do) { $c = [Diagnostics.Stopwatch]::StartNew(); try { Say "ok    $n  $(& $do)  [$([int]$c.Elapsed.TotalSeconds) s]" } catch { Say "FAIL  $n  $(Why $_) $($_.ScriptStackTrace -replace '\s+', ' ')"; throw 'stopped at the first failure' } }
 function Fails($part, [scriptblock]$do) { try { $null = & $do } catch { $m = Why $_; if ($m -notlike "*$part*") { throw "wrong message: $m" }; return $m }; throw "should fail: $part" }
 $null = [Reflection.Assembly]::LoadFrom("$env:ProgramFiles\ITToolbox\ITToolbox.exe"); $x = New-Object ITToolbox.Ctx; $pw = 'Lab-' + 'Passw0rd!77'; $St = [ITToolbox.Store]; $Ins = [ITToolbox.Installer]; $U = [ITToolbox.Updates]
 function At($h, $u = '', $p = '') { $o = New-Object ITToolbox.Target; $o.Host = $h; $o.User = $u; $o.Pass = $p; $o }

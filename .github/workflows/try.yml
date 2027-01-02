@@ -2,21 +2,8 @@ name: try
 on: { push: { branches: [try-160] } }
 permissions: { contents: read }
 jobs:
-  up:
-    strategy: { fail-fast: false, matrix: { include: [ { v: "11", way: msu, src: new }, { v: "11", way: msu, src: new }, { v: "11", way: msu, src: new }, { v: "11", way: ctl, src: new } ] } }
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@v4
-      - if: matrix.src == 'v1.6.0'
-        run: git fetch -q --depth 1 origin refs/tags/v1.6.0 && rm -rf src && git checkout -q FETCH_HEAD -- src
-      - run: dotnet build src -c Release -v q && cp src/bin/Release/net472/ITToolbox.exe test/try/oem/ && ls test/try/oem
-      - run: bash test/try/vm.sh ${{ matrix.v }} ${{ matrix.way }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "shots-${{ strategy.job-index }}", path: out }
   lab: # 26H2 sent from another computer of a domain
-    strategy: { fail-fast: false, matrix: { n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env: { PC: "11" }

@@ -60,6 +60,7 @@ if ($role -eq 'dc') {
     $c = New-Object Management.Automation.PSCredential 'LAB\Administrator', $sec; for ($i = 0; $i -lt 20; $i++) { try { Add-Computer -DomainName lab.test -NewName LAB-PC -Credential $c -Force -ErrorAction Stop; Say 'joined'; Next 1 } catch { Say "join: $($_.Exception.Message)"; Start-Sleep 30 } }; throw 'could not join'
   }
   Say "network $((Get-NetConnectionProfile | ForEach-Object { "$($_.InterfaceAlias)=$($_.NetworkCategory)" }) -join ' ')"; Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 1074 } -MaxEvents 2 -ErrorAction SilentlyContinue | ForEach-Object { Say "  restart asked by: $($_.Message -replace '\s+', ' ')" }
+  for ($i = 0; $i -lt 8 -and !(Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'DomainAuthenticated'); $i++) { Start-Sleep 30; Get-NetAdapter | Where-Object MacAddress -match '^52-54-00-77-00-0' | Restart-NetAdapter; Start-Sleep 15; Say "network again $((Get-NetConnectionProfile | ForEach-Object { "$($_.InterfaceAlias)=$($_.NetworkCategory)" }) -join ' ')" } # Windows sometimes looks for the domain too early and keeps the public profile
   New-Item "$share\pc-ready" -Force | Out-Null
   for ($i = 0; $i -lt 60; $i++) { Start-Sleep 120; Say "alive cpu=$((Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average) ping dc=$(Test-Connection 10.77.0.1 -Count 1 -Quiet)" }
 }
