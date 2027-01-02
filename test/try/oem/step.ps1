@@ -19,6 +19,12 @@ try {
     $since = (Get-Date).AddHours(-3); foreach ($q in @{LogName='Setup';StartTime=$since}, @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power','Microsoft-Windows-Kernel-Boot','EventLog','User32','Microsoft-Windows-WindowsUpdateClient','Microsoft-Windows-WER-SystemErrorReporting';StartTime=$since}) { Get-WinEvent -FilterHashtable $q -MaxEvents 25 -ErrorAction SilentlyContinue | Where-Object Id -notin 6013, 105, 172 | Sort-Object TimeCreated | ForEach-Object { Say "  event $($_.TimeCreated.ToString('HH:mm:ss')) $($q.LogName) $($_.Id) $((("$($_.Message)" -replace '\s+', ' ') + (' ' * 200)).Substring(0, 200).Trim())" } }
     Select-String -Path C:\Windows\Logs\CBS\CBS.log -Pattern ', Error |rollback|Startup: (Changing|Package)' -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { Say "  cbs $($_.Line.Substring(0, [Math]::Min(230, $_.Line.Length)))" }
   }
+  function Inside($f) { # the package's own name, version and what it needs, read from the file
+    $d = 'C:\inside'; $null = New-Item "$d\cab" -ItemType Directory -Force; expand.exe -F:* $f $d | Out-Null; Say "  in the msu: $((Get-ChildItem $d -File | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' ; ')"
+    Get-ChildItem $d -Filter *.cab | Where-Object Name -ne 'WSUSSCAN.cab' | ForEach-Object { expand.exe -F:update.mum $_.FullName "$d\cab" | Out-Null }; foreach ($m in @(Get-ChildItem $d -Filter *.xml -File) + @(Get-ChildItem $d -Recurse -Filter update.mum)) { Select-String -Path $m.FullName -Pattern '<assemblyIdentity[^>]*>|<package [^>]*>|<parent[^>]*>' -AllMatches | ForEach-Object { $_.Matches } | Select-Object -First 12 | ForEach-Object { Say "  $($m.Name): $($_.Value)" } }
+    dism.exe /online /english /get-packageinfo "/packagepath:$f" | Where-Object { $_ -match 'Identity|Applicable|State|Release Type|Restart|Error' } | ForEach-Object { Say "  dism file: $_" }
+  }
+  function Packs { dism.exe /online /english /get-packages /format:table | Where-Object { $_ -match 'Package_for' } | ForEach-Object { Say "  dism $($_.Trim() -replace '\s+', ' ')" } }
   if ($way -eq 'plain') { if ($ph) { Events }; if ($ph -ge 8) { Say 'ok    8 plain restarts'; throw 'end' }; Next ($ph + 1) } # control: same image, same restart, no update
   if ($ph -eq 0) { # รายเดือนก่อน: 26H2 ต้องมี KB5124010 ขึ้นไป
     Diag; $ux = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'; (Get-Item $ux).Property | Where-Object { $_ -like '*Pause*' } | ForEach-Object { Remove-ItemProperty $ux $_ }; Restart-Service UsoSvc, wuauserv -Force -ErrorAction SilentlyContinue; Say 'updates are no longer paused'; Diag; if ($way -eq 'wu') { Next 1 }
@@ -31,10 +37,11 @@ try {
   function Store1 { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $St::List($St::Root, $x) | ForEach-Object { $l.Add($_) }; $c = $St::Plan($me, $l, (New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'), $x); Say "plan: now $($c.Now) | needs $($c.After) | skip $($c.Skip)"; if (!$c.Skip) { $t = Get-Date; Say "install: $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", ' ; ') in $([math]::Round(((Get-Date)-$t).TotalMinutes,1)) min" }; $c }
   if ($way -eq 'msu' -and !(Test-Path C:\OEM\asked)) { # ไฟล์ 26H2 จากเซิร์ฟเวอร์ของ Microsoft ผ่านปุ่มนำเข้าของคลัง
     $f = 'C:\WindowsFile'; $null = New-Item $f -ItemType Directory -Force; $f += '\Windows11.0-KB5121794-x64_870a6b16d4e0e0eeeaa02b5306df5b4ecb39f563.msu'; (New-Object Net.WebClient).DownloadFile('https://catalog.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/ad9dbefc-fd26-4e9f-80cf-16743b6c4faa/public/Windows11.0-KB5121794-x64_870a6b16d4e0e0eeeaa02b5306df5b4ecb39f563.msu', $f)
-    Say "file $((Get-Item $f).Length) $((Get-AuthenticodeSignature $f).Status) $((Get-FileHash $f).Hash)"; Say $St::Use('C:\ekb', $false, $x); try { Say "import by itself: $($St::Import(@($f), '', $x))" } catch { Say "import by itself: $(Why $_)"; Say "import as 25H2: $($St::Import(@($f), 'Windows 11 25H2', $x))" }
+    Say "file $((Get-Item $f).Length) $((Get-AuthenticodeSignature $f).Status) $((Get-FileHash $f).Hash)"; Inside $f; Say $St::Use('C:\ekb', $false, $x); try { Say "import by itself: $($St::Import(@($f), '', $x))" } catch { Say "import by itself: $(Why $_)"; Say "import as 25H2: $($St::Import(@($f), 'Windows 11 25H2', $x))" }
     $St::List($St::Root, $x) | ForEach-Object { Say "stored: $($_.Win) $($_.Kb) $($_.Kind) rev $($_.Rev) $($_.Files[0].Pack) $($_.Files[0].Version)" }; $c = Store1; Set-Content C:\OEM\asked 1; Next ($ph + 1)
   }
   if (Test-Path C:\OEM\asked) { # รีสตาร์ตหลังข้ามรุ่น
+    Packs; Events
     $e = [Environment]::GetEnvironmentVariable('undone', 'Machine')
     if ($e) { Say "$(if ($b -eq 26200) { 'ok    back to 25H2' } else { 'FAIL still' }) $(Ver)"; Hist; throw 'end' }
     Say "$(if ($b -eq 26300) { 'ok    25H2 is now 26H2' } else { 'FAIL not 26H2' }) $(Ver) $([ITToolbox.Sys]::GetHealth($me).Os) store says $([ITToolbox.Store]::Look($me).Win)"; Hist
