@@ -193,14 +193,15 @@ namespace ITToolbox
 
         public const string NoAnswer = "RPC unavailable";
         public const string HowToOpen = "เครื่องปิดอยู่ ไม่ใช่ Windows หรือ Firewall ยังไม่เปิด\nถ้าเป็น Windows: รันตัวติดตั้ง IT Toolbox ที่เครื่องนั้น ติ๊ก \"ให้เครื่องอื่นดูข้อมูลเครื่องนี้ได้\" (Allow other PCs to inspect this PC) และตั้งเครือข่ายเป็น Private หรือ Domain";
+        const string Early = "\nถ้าเครื่องเพิ่งเปิด ให้รอ 2 ถึง 3 นาทีแล้วลองใหม่"; // หลังอัปเดตรายเดือน Windows รีสตาร์ตเองอีกรอบได้ ระหว่างนั้นบัญชีที่ถูกต้องก็ถูกปฏิเสธ
         public static string Explain(Target t, Exception e)
         {
             if (t.IsLocal) return "อ่าน WMI ของเครื่องนี้ไม่ได้: " + e.Message;
             if (e is UnauthorizedAccessException)
-                return (string.IsNullOrEmpty(t.User) ? $"{t.Host} ปฏิเสธสิทธิ์ของบัญชีที่เปิดโปรแกรมอยู่: ใส่บัญชีและรหัสผ่านผู้ดูแลก่อน แล้วลองอีกครั้ง\n" : $"{t.Host} ปฏิเสธสิทธิ์: ชื่อหรือรหัสผ่านไม่ถูก หรือบัญชีไม่มีสิทธิ์ · ") + $"ใช้บัญชีที่เป็น Administrator ของเครื่องนั้น (เครื่องที่ไม่อยู่ใน Domain อาจติด UAC remote restrictions)";
+                return (string.IsNullOrEmpty(t.User) ? $"{t.Host} ปฏิเสธสิทธิ์ของบัญชีที่เปิดโปรแกรมอยู่: ใส่บัญชีและรหัสผ่านผู้ดูแลก่อน แล้วลองอีกครั้ง\n" : $"{t.Host} ปฏิเสธสิทธิ์: ชื่อหรือรหัสผ่านไม่ถูก หรือบัญชีไม่มีสิทธิ์ · ") + "ใช้บัญชีที่เป็น Administrator ของเครื่องนั้น (เครื่องที่ไม่อยู่ใน Domain อาจติด UAC remote restrictions)" + Early;
             if (e is COMException c && (uint)c.ErrorCode == 0x800706BA)
                 return $"ติดต่อ WMI ของ {t.Host} ไม่ได้ ({NoAnswer}): {HowToOpen}";
-            return $"อ่าน WMI ของ {t.Host} ไม่ได้: {e.Message}";
+            return $"อ่าน WMI ของ {t.Host} ไม่ได้: {e.Message.Trim()}{Early}";
         }
 
         public static object V(ManagementObject o, string p) { try { return o[p]; } catch { return null; } }
@@ -230,12 +231,16 @@ namespace ITToolbox
         }
         object Call(string method, string key, string value, string result)
         {
-            using (var a = _p.GetMethodParameters(method))
+            try
             {
-                a["hDefKey"] = HKLM; a["sSubKeyName"] = key;
-                if (value != null) a["sValueName"] = value;
-                return Wmi.Watch(_t, () => { using (var r = _p.InvokeMethod(method, a, null)) return Convert.ToUInt32(r["ReturnValue"]) == 0 ? r[result] : null; });
+                using (var a = _p.GetMethodParameters(method))
+                {
+                    a["hDefKey"] = HKLM; a["sSubKeyName"] = key;
+                    if (value != null) a["sValueName"] = value;
+                    return Wmi.Watch(_t, () => { using (var r = _p.InvokeMethod(method, a, null)) return Convert.ToUInt32(r["ReturnValue"]) == 0 ? r[result] : null; });
+                }
             }
+            catch (Exception e) when (!(e is UserError)) { throw new UserError(Wmi.Explain(_t, e)); }
         }
         public string[] Keys(string key)
         {
