@@ -22,12 +22,22 @@ try {
     else { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $St::List($St::Root, $x) | ForEach-Object { $l.Add($_) }; $c = $St::Plan($me, $l, (New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'), $x); Say "plan: now $($c.Now) | needs $($c.After)"; Say "install: $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", ' ; ')" }
     Say "took $([math]::Round(((Get-Date)-$t).TotalMinutes,1)) min $(Ver)"; Next 1
   }
-  if ($way -notin 'up', 'wu') { Say "$(if ($b -ge 26100 -and (Get-ItemProperty $k).UBR -gt 9000) { 'ok    started with the new build' } else { 'FAIL old build' })"; throw 'end' }
+  if ($way -notin 'up', 'wu', 'msu') { Say "$(if ($b -ge 26100 -and (Get-ItemProperty $k).UBR -gt 9000) { 'ok    started with the new build' } else { 'FAIL old build' })"; throw 'end' }
+  function Store1 { $l = New-Object 'Collections.Generic.List[ITToolbox.Stock]'; $St::List($St::Root, $x) | ForEach-Object { $l.Add($_) }; $c = $St::Plan($me, $l, (New-Object 'Collections.Generic.Dictionary[string,ITToolbox.Package]'), $x); Say "plan: now $($c.Now) | needs $($c.After) | skip $($c.Skip)"; if (!$c.Skip) { $t = Get-Date; Say "install: $([ITToolbox.Installer]::Put($me, (New-Object ITToolbox.Package), $c, $x, $null) -replace "`n", ' ; ') in $([math]::Round(((Get-Date)-$t).TotalMinutes,1)) min" }; $c }
+  if ($way -eq 'msu' -and !(Test-Path C:\OEM\asked)) { # ไฟล์ 26H2 จากเซิร์ฟเวอร์ของ Microsoft ผ่านปุ่มนำเข้าของคลัง
+    $f = 'C:\WindowsFile'; $null = New-Item $f -ItemType Directory -Force; $f += '\Windows11.0-KB5121794-x64_870a6b16d4e0e0eeeaa02b5306df5b4ecb39f563.msu'; (New-Object Net.WebClient).DownloadFile('https://catalog.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/ad9dbefc-fd26-4e9f-80cf-16743b6c4faa/public/Windows11.0-KB5121794-x64_870a6b16d4e0e0eeeaa02b5306df5b4ecb39f563.msu', $f)
+    Say "file $((Get-Item $f).Length) $((Get-AuthenticodeSignature $f).Status) $((Get-FileHash $f).Hash)"; Say $St::Use('C:\ekb', $false, $x); try { Say "import by itself: $($St::Import(@($f), '', $x))" } catch { Say "import by itself: $(Why $_)"; Say "import as 25H2: $($St::Import(@($f), 'Windows 11 25H2', $x))" }
+    $St::List($St::Root, $x) | ForEach-Object { Say "stored: $($_.Win) $($_.Kb) $($_.Kind) rev $($_.Rev) $($_.Files[0].Pack) $($_.Files[0].Version)" }; $c = Store1; Set-Content C:\OEM\asked 1; Next ($ph + 1)
+  }
   if (Test-Path C:\OEM\asked) { # รีสตาร์ตหลังข้ามรุ่น
     $e = [Environment]::GetEnvironmentVariable('undone', 'Machine')
     if ($e) { Say "$(if ($b -eq 26200) { 'ok    back to 25H2' } else { 'FAIL still' }) $(Ver)"; Hist; throw 'end' }
     Say "$(if ($b -eq 26300) { 'ok    25H2 is now 26H2' } else { 'FAIL not 26H2' }) $(Ver) $([ITToolbox.Sys]::GetHealth($me).Os) store says $([ITToolbox.Store]::Look($me).Win)"; Hist
     $f = $U::Find($me, $x); $f.Item1 | ForEach-Object { Say "offer after: $($_.Kind) | $($_.Name)" }
+    if ($way -eq 'msu' -and $b -eq 26300) {
+      if (!(Test-Path C:\OEM\net)) { Set-Content C:\OEM\net 1; Say $St::Use('C:\store26', $false, $x); $St::Newest($St::Search([string[]]@('Windows 11 26H2'), 'x64', $x)) | ForEach-Object { Say "$($_.Label): $($St::Fetch($_, $x))" }; $c = Store1; if (!$c.Skip) { Next ($ph + 1) } }
+      else { $c = Store1; Say "$(if ($c.Skip) { 'ok    nothing is missing on 26H2' } else { 'FAIL still missing' }) $(Ver)" }
+    }
     $row = $U::History($me, $x).Rows | Where-Object { $_['_undo'] -and "$($_['เปลี่ยนแปลง'])$($_['_undo'])" -match '5121794' } | Select-Object -First 1; if (!$row) { Say 'undo: the program offers none for 26H2'; throw 'end' }
     Say "undo: $($U::Undo($me, $row['_undo'], $x))"; [Environment]::SetEnvironmentVariable('undone', '1', 'Machine'); Next ($ph + 1)
   }
