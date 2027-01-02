@@ -33,8 +33,8 @@ namespace ITToolbox
             ("Windows Server 2019", "Windows Server 2019", 17763, true), ("Windows Server 2016", "Windows Server 2016", 14393, true),
             ("Windows 11 26H2", "Windows 11 version 26H2", 26300, false), ("Windows 11 25H2", "Windows 11 version 25H2", 26200, false), ("Windows 11 24H2", "Windows 11 version 24H2", 26100, false), ("Windows 11 23H2", "Windows 11 version 23H2", 22631, false),
             ("Windows 10 22H2", "Windows 10 version 22H2", 19045, false), ("Windows 10 21H2", "Windows 10 version 21H2", 19044, false), ("Windows 10 1809", "Windows 10 version 1809", 17763, false) };
-        /// <summary>ไฟล์เล็กที่เปลี่ยน Windows 11 เป็นรุ่นใหม่ (enablement package) ต้องไม่ลงปนกับรายเดือน</summary>
-        static readonly (string kb, string win)[] Jumps = { ("KB5121794", "Windows 11 26H2"), ("KB5054156", "Windows 11 25H2") }; // shortcut: รู้จักเฉพาะเลข KB ที่เขียนไว้ เพราะอ่านชนิดจากในไฟล์ของ Windows 11 24H2 ขึ้นไปไม่ได้, เติมเมื่อ Microsoft ออกรุ่นใหม่
+        /// <summary>ไฟล์เล็กที่เปลี่ยน Windows เป็นรุ่นใหม่ (enablement package) ต้องไม่ลงปนกับรายเดือน</summary>
+        static readonly (string kb, string win)[] Jumps = { ("KB5121794", "Windows 11 26H2"), ("KB5054156", "Windows 11 25H2"), ("KB5027397", "Windows 11 23H2"), ("KB5015684", "Windows 10 22H2") }; // shortcut: รู้จักเฉพาะเลข KB ที่เขียนไว้ เพราะอ่านชนิดจากในไฟล์ของ Windows 11 24H2 ขึ้นไปไม่ได้, เติมเมื่อ Microsoft ออกรุ่นใหม่
         static (string kb, string win) Jumper(IEnumerable<string> names) => Jumps.FirstOrDefault(j => names.Any(n => Has(n, j.kb + "-")));
         public static readonly string[] Wins = Known.Select(k => k.name).ToArray();
         public static int Build(string win) => Known.FirstOrDefault(k => k.name == win).build;
