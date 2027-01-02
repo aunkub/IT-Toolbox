@@ -26,13 +26,16 @@ namespace ITToolbox
     /// <summary>คลังอัปเดต: เครื่องที่ออกอินเทอร์เน็ตได้ดึงไฟล์จาก Microsoft มาเก็บที่เดียว แล้วส่งให้เครื่องที่ออกไม่ได้เฉพาะตัวที่ขาด</summary>
     public static class Store
     {
-        public const string Os = "อัปเดตรายเดือน", Net = ".NET Framework", Stack = "Servicing Stack";
+        public const string Os = "อัปเดตรายเดือน", Net = ".NET Framework", Stack = "Servicing Stack", Jump = "เปลี่ยนรุ่น Windows";
         /// <summary>words = ข้อความในชื่อของ Microsoft; รุ่นใหม่ต้องเติมที่นี่</summary>
         static readonly (string name, string words, int build, bool server)[] Known = {
             ("Windows Server 2025", "Microsoft server operating system version 24H2", 26100, true), ("Windows Server 2022", "Microsoft server operating system version 21H2", 20348, true),
             ("Windows Server 2019", "Windows Server 2019", 17763, true), ("Windows Server 2016", "Windows Server 2016", 14393, true),
             ("Windows 11 26H2", "Windows 11 version 26H2", 26300, false), ("Windows 11 25H2", "Windows 11 version 25H2", 26200, false), ("Windows 11 24H2", "Windows 11 version 24H2", 26100, false), ("Windows 11 23H2", "Windows 11 version 23H2", 22631, false),
             ("Windows 10 22H2", "Windows 10 version 22H2", 19045, false), ("Windows 10 21H2", "Windows 10 version 21H2", 19044, false), ("Windows 10 1809", "Windows 10 version 1809", 17763, false) };
+        /// <summary>ไฟล์เล็กที่เปลี่ยน Windows 11 เป็นรุ่นใหม่ (enablement package) ต้องไม่ลงปนกับรายเดือน</summary>
+        static readonly (string kb, string win)[] Jumps = { ("KB5121794", "Windows 11 26H2"), ("KB5054156", "Windows 11 25H2") }; // shortcut: รู้จักเฉพาะเลข KB ที่เขียนไว้ เพราะอ่านชนิดจากในไฟล์ของ Windows 11 24H2 ขึ้นไปไม่ได้, เติมเมื่อ Microsoft ออกรุ่นใหม่
+        static (string kb, string win) Jumper(IEnumerable<string> names) => Jumps.FirstOrDefault(j => names.Any(n => Has(n, j.kb + "-")));
         public static readonly string[] Wins = Known.Select(k => k.name).ToArray();
         public static int Build(string win) => Known.FirstOrDefault(k => k.name == win).build;
         public static string WinOf(int build, bool server) => Known.FirstOrDefault(k => k.build == build && k.server == server).name ?? "";
@@ -102,7 +105,7 @@ namespace ITToolbox
                     if (Wins.Any(w => d.Name.StartsWith(w + " "))) foreach (var k in d.GetDirectories())
                         {
                             x.Check(); var f = Path.Combine(k.FullName, Info); if (!File.Exists(f)) continue; Stock s; try { using (var i = File.OpenRead(f)) s = (Stock)Xml.ReadObject(i); } catch (Exception e) when (e is SerializationException || e is System.Xml.XmlException) { continue; }
-                            s.Dir = k.FullName; if (s.Files.Count > 0 && s.Files.All(i => IsName(i.Name) && File.Exists(Path.Combine(s.Dir, i.Name)))) r.Add(s);
+                            s.Dir = k.FullName; if (Jumper(s.Files.Select(i => i.Name)).kb != null) s.Kind = Jump; /* รุ่น 1.6.0 เก็บไว้เป็นรายเดือน */ if (s.Files.Count > 0 && s.Files.All(i => IsName(i.Name) && File.Exists(Path.Combine(s.Dir, i.Name)))) r.Add(s);
                         }
                 }
             }
@@ -117,7 +120,7 @@ namespace ITToolbox
         public static DataTable Table(List<Stock> all)
         {
             var t = Util.Tab("เลือก:b", "รุ่น Windows", "ชนิด", "KB", "build", "ขนาด (MB):n", "ออกเมื่อ", "สถานะ", "รายการ", "_i:i");
-            for (int i = 0; i < all.Count; i++) { var s = all[i]; t.Rows.Add(false, $"{s.Win} {s.Arch}", s.Kind, s.Kb, s.Rev > 0 && s.Kind == Os ? $"{Build(s.Win)}.{s.Rev}" : "", Math.Round((double)s.Bytes / Util.MB, 1), s.Date > default(DateTime) ? s.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "", Latest(s, all) ? "ล่าสุด" : "มีตัวใหม่กว่า", s.Title, i); }
+            for (int i = 0; i < all.Count; i++) { var s = all[i]; t.Rows.Add(false, $"{s.Win} {s.Arch}", s.Kind, s.Kb, s.Rev > 0 && s.Kind == Os ? $"{Build(s.Win)}.{s.Rev}" : "", Math.Round((double)s.Bytes / Util.MB, 1), s.Date > default(DateTime) ? s.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "", s.Kind == Jump ? "คลังไม่ติดตั้งให้ ลบได้" : Latest(s, all) ? "ล่าสุด" : "มีตัวใหม่กว่า", s.Title, i); }
             return t;
         }
         public static void Drop(Stock s) { try { Directory.Delete(s.Dir, true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new UserError($"ลบ {s.Kb} ไม่ได้: {e.Message.Trim()}"); } }
@@ -259,6 +262,7 @@ namespace ITToolbox
         public static string Import(string[] files, string win, Ctx x)
         {
             var root = Check(Root); var bad = files.FirstOrDefault(f => !IsName(Path.GetFileName(f)) || !Regex.IsMatch(f, @"kb\d{6,8}-(x64|arm64)", RegexOptions.IgnoreCase)); if (files.Length == 0 || bad != null) throw new UserError("ใช้ได้เฉพาะไฟล์ .msu ชื่อเดิมจาก Microsoft เช่น windows10.0-kb5143582-x64_….msu" + (bad == null ? "" : "\nที่เลือกมา: " + Path.GetFileName(bad)));
+            var jump = Jumper(files.Select(Path.GetFileName)); if (jump.kb != null) throw new UserError($"{jump.kb} เปลี่ยน Windows เป็นรุ่นใหม่ ({jump.win}) ไม่ใช่อัปเดตรายเดือน คลังจึงไม่เก็บ\nถ้าต้องการเปลี่ยนรุ่น สำรองข้อมูลก่อน แล้วใช้หน้า \"อัปเดตและไดรเวอร์\" ของเครื่องนั้น (ต้องออกอินเทอร์เน็ตได้หรือมี WSUS)");
             string Kb(string f) => "KB" + Regex.Match(Path.GetFileName(f), @"kb(\d+)", RegexOptions.IgnoreCase).Groups[1].Value; var main = files.OrderByDescending(f => long.Parse(Kb(f).Substring(2))).First(); x.Say("อ่าน " + Path.GetFileName(main)); Genuine(main, x); // ตัวประกอบ (checkpoint) ออกก่อนเสมอ เลข KB จึงน้อยกว่า
             var (pack, version, _) = Identity(main, x); var net = pack.Contains("DotNet") || Has(main, "-ndp"); var s = new Stock { Kb = Kb(main), Arch = Regex.Match(main, @"-(x64|arm64)", RegexOptions.IgnoreCase).Groups[1].Value.ToLowerInvariant(), Win = win, Kind = net ? Net : pack.Contains("ServicingStack") ? Stack : Os, Date = File.GetLastWriteTime(main).Date };
             if (win == "") { int b = Version.TryParse(version, out var v) ? v.Major : 0; var fit = Known.Where(k => k.build == b).ToList(); if (fit.Count != 1) throw new UserError((fit.Count == 0 ? "อ่านรุ่น Windows จากไฟล์นี้ไม่ได้" : "ไฟล์นี้ใช้ได้กับ " + string.Join(" และ ", fit.Select(k => k.name))) + "\nเลือกรุ่น Windows เองแล้วลองอีกครั้ง"); s.Win = fit[0].name; }
@@ -288,7 +292,7 @@ namespace ITToolbox
         }
         public static List<Stock> Need(Machine m, List<Stock> all)
         {
-            var r = all.Where(s => s.Win == m.Win && s.Arch == m.Arch && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 ? !m.Kbs.Contains(s.Kb) : m.Rev < s.Rev : s.Kind == Stack ? !m.Kbs.Contains(s.Kb) : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
+            var r = all.Where(s => s.Win == m.Win && s.Arch == m.Arch && s.Kind != Jump && Latest(s, all) && (s.Kind == Os ? s.Rev == 0 ? !m.Kbs.Contains(s.Kb) : m.Rev < s.Rev : s.Kind == Stack ? !m.Kbs.Contains(s.Kb) : s.Files.Any(f => Lacks(m, f)))).OrderBy(s => s.Kind == Stack ? 0 : s.Kind == Net ? 1 : 2).ToList();
             if (!r.Any(s => s.Kind == Os)) r.RemoveAll(s => s.Kind == Stack); // Servicing Stack มีไว้ให้ลงรายเดือนได้เท่านั้น
             if (m.Build == 14393) r.RemoveAll(s => s.Kind == Net); // ดู Updates.Net2016
             return r;
@@ -301,7 +305,7 @@ namespace ITToolbox
         public static Installer.Check Plan(Target t, List<Stock> all, Dictionary<string, Package> ready, Ctx x)
         {
             if (t.Linux) throw new UserError("คลังนี้ใช้กับ Windows เท่านั้น"); Remote.Ready(t); var m = Look(t); var now = $"{m.Win} ({m.Build}.{m.Rev})"; if (m.Pending) throw new UserError("รอรีสตาร์ตจากการติดตั้งก่อนหน้า รีสตาร์ตเครื่องนั้นก่อน แล้วตรวจใหม่");
-            if (!all.Any(s => s.Win == m.Win && s.Arch == m.Arch)) throw new UserError($"คลังยังไม่มีอัปเดตของ {m.Win} {m.Arch}"); var need = Need(m, all); var old = m.Build == 14393 ? "คลังไม่รองรับอัปเดต .NET ของ Server 2016 เพราะ Windows อาจย้อนกลับหลังรีสตาร์ต (0x800F0922) อัปเดตรายเดือนใช้ได้ตามปกติ" : ""; if (need.Count == 0) return new Installer.Check { Skip = true, Now = now, After = "ไม่ขาดอัปเดตในคลัง", Note = old };
+            if (!all.Any(s => s.Win == m.Win && s.Arch == m.Arch && s.Kind != Jump)) throw new UserError($"คลังยังไม่มีอัปเดตของ {m.Win} {m.Arch}"); var need = Need(m, all); var old = m.Build == 14393 ? "คลังไม่รองรับอัปเดต .NET ของ Server 2016 เพราะ Windows อาจย้อนกลับหลังรีสตาร์ต (0x800F0922) อัปเดตรายเดือนใช้ได้ตามปกติ" : ""; if (need.Count == 0) return new Installer.Check { Skip = true, Now = now, After = "ไม่ขาดอัปเดตในคลัง", Note = old };
             long bytes = need.Sum(s => s.Bytes), free = Room(t); if (free < bytes * 3 + 8 * (long)Util.GB) throw new UserError($"ไดรฟ์ C: เหลือ {Util.Size(free)} ควรมีอย่างน้อย {Util.Size(bytes * 3 + 8 * Util.GB)} เพราะ Windows ต้องแตกไฟล์ก่อนติดตั้ง"); // shortcut: วัดจริง Server 2016 ใช้ 6.6 GB และ 2019 ใช้ 6.3 GB บวกไฟล์ที่ส่งไป, แยกตามรุ่นเมื่อมีตัวเลขครบทุกรุ่น
             Package p; lock (ready) { var key = string.Join("|", need.Select(s => s.Dir)); if (!ready.TryGetValue(key, out p)) ready[key] = p = Pack(need, x); }
             return new Installer.Check { Pack = p, Note = string.Join("\n", new[] { old, Failed(m, need) }.Where(n => n != "")), Now = now, After = string.Join(", ", need.Select(s => s.Label)), Back = "ถอนได้ที่หน้าอัปเดต > ประวัติและย้อนกลับ ถ้า Windows อนุญาต" };
