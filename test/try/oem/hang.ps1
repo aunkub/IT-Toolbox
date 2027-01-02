@@ -1,5 +1,5 @@
 ﻿# Does a restart after a change hang without IT Toolbox too? Monthly update once, then 26H2 on and off again, 5 times.
-# hang-dism: Windows' own DISM does every change; the program only downloads the monthly file, in a process of its own. hang-prog: the program does every change.
+# hang-wusa: like hang-dism, but 26H2 goes on by Windows' own wusa, as the program does it. hang-dism: Windows' own DISM does every change; the program only downloads the monthly file, in a process of its own. hang-prog: the program does every change.
 $kb = 'Package_for_KB5121794~31bf3856ad364e35~amd64~~26100.9544.1.2'; $msu = 'Windows11.0-KB5121794-x64_870a6b16d4e0e0eeeaa02b5306df5b4ecb39f563.msu'
 $ph = if (Test-Path C:\OEM\phase.txt) { [int](Get-Content C:\OEM\phase.txt) } else { 0 }; $v = Get-ItemProperty $k; $b = [int]$v.CurrentBuildNumber
 Say "way $way phase $ph up $((Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('HH:mm:ss')) $(Ver)"
@@ -22,6 +22,7 @@ try {
   $want = if ($ph % 2) { 26200 } else { 26300 }; if ($b -ne $want -or $v.UBR -lt 9546) { Say "FAIL phase $ph wants $want, is $b.$($v.UBR)"; throw 'end' }; Say "ok    phase $ph $b.$($v.UBR)"
   if ($ph -ge 11) { Say 'ok    5 times 26H2 and back'; throw 'end' }
   if ($way -eq 'hang-prog') { Prog; $null = [ITToolbox.Store]::Use('C:\store', $false, $x); $r = if ($ph % 2) { Put $true } else { $u = [ITToolbox.Updates]::History($me, $x).Rows | Where-Object { "$($_['_undo'])" -match '5121794' } | Select-Object -First 1; if (!$u) { throw 'FAIL no undo row' }; [ITToolbox.Updates]::Undo($me, $u['_undo'], $x) } }
+  elseif ($way -eq 'hang-wusa' -and $ph % 2) { $w = Start-Process "$env:windir\System32\wusa.exe" "`"C:\e\$msu`" /quiet /norestart" -Wait -PassThru; if ($w.ExitCode -notin 0, 3010) { throw "FAIL wusa $($w.ExitCode)" }; $r = "wusa $($w.ExitCode)" }
   else { $r = if ($ph % 2) { Dism '/add-package', "/packagepath:C:\e\$msu" } else { Dism '/remove-package', "/packagename:$kb" } }
   Say "change $(if ($ph % 2) { '26H2 on' } else { '26H2 off' }): $r in $([math]::Round(((Get-Date)-$t).TotalMinutes, 1)) min"; Next ($ph + 1)
 } catch { Say "$(if ("$_" -eq 'end') { 'done' } else { "STOP $(Why $_) $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')" })" }
