@@ -2,15 +2,20 @@ name: try
 on: { push: { branches: [try-160] } }
 permissions: { contents: read }
 jobs:
-  lab: # 26H2 sent from another computer of a domain
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+  hang: # 25H2: does a restart after a change hang without the program, and with Hyper-V features off?
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+        set: [{ way: hang-dism, hv: "" }, { way: hang-prog, hv: "" }, { way: hang-dism, hv: "N" }]
+    name: ${{ matrix.set.way }}${{ matrix.set.hv && '-nohv' }} ${{ matrix.n }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
-    env: { PC: "11" }
+    env: { HV: "${{ matrix.set.hv }}" }
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q >/dev/null; sudo apt-get install -yq nsis >/dev/null; dotnet build src -c Release -v q && mkdir -p dist && makensis -V2 installer/setup.nsi
-      - run: bash test/try/lab.sh dc pc
+      - run: dotnet build src -c Release -v q && cp src/bin/Release/net472/ITToolbox.exe test/try/oem/
+      - run: bash test/try/vm.sh 11 ${{ matrix.set.way }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "lab-${{ strategy.job-index }}", path: out }
+        with: { name: "shots-${{ strategy.job-index }}", path: out }

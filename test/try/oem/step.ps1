@@ -3,7 +3,7 @@ function Say($s) { Add-Content C:\OEM\log.txt "TRY $((Get-Date).ToString('HH:mm:
 function Ver { $v = Get-ItemProperty $k; "$($v.ProductName) $($v.CurrentBuildNumber).$($v.UBR) $($v.InstallationType) NET=$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Release) free=$([math]::Round((Get-PSDrive C).Free/1GB,1))GB pending=$(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')" }
 function Why($e) { $e = $e.Exception; while ($e.InnerException) { $e = $e.InnerException }; "$($e.GetType().Name): $($e.Message -replace '\s+', ' ')" }
 function Next($n) { Set-Content C:\OEM\phase.txt $n; Say "restarting for phase $n"; Restart-Computer -Force; exit }
-$way = (Get-Content C:\OEM\way.txt).Trim()
+$way = (Get-Content C:\OEM\way.txt).Trim(); if ($way -like 'hang-*') { . C:\OEM\hang.ps1; exit }
 $ph = if (Test-Path C:\OEM\phase.txt) { [int](Get-Content C:\OEM\phase.txt) } else { 0 }; if ($ph) { Start-Sleep 60 }; Say "way $way phase $ph $(Ver) $((Get-ItemProperty $k).DisplayVersion) $((Get-ItemProperty $k).EditionID)"
 try {
   $null = [Reflection.Assembly]::LoadFrom('C:\OEM\ITToolbox.exe'); $U = [ITToolbox.Updates]; $St = [ITToolbox.Store]; $me = New-Object ITToolbox.Target; $x = New-Object ITToolbox.Ctx; $b = (Get-ItemProperty $k).CurrentBuildNumber
